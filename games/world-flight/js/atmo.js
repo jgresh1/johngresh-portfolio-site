@@ -12,8 +12,10 @@ export const ATMO = {
   sunEl: 0, sunAz: 0,
   sunLight: 0,                // direct light strength (0 below the horizon)
   night: 0,                   // 0 day .. 1 full night
+  moon: 0,                    // 0 .. 1: how much of the night's own light (a film's moon) is on
   uniforms: {
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uMoon: { value: new THREE.Vector4(0, 1, 0, 0) },        // where the moon is, and how much of it there is
     uSunCol: { value: new THREE.Color(1, 0.95, 0.86) },
     uZenith: { value: new THREE.Color(0.11, 0.26, 0.66) },
     uHorizon: { value: new THREE.Color(0.62, 0.74, 0.9) },
@@ -99,11 +101,23 @@ export function setTime(hour, dayOfYear = ATMO.dayOfYear) {
   ATMO.clear.haze = U.uHaze.value; ATMO.clear.light = ATMO.sunLight;
   ATMO.night = THREE.MathUtils.clamp((2 - el) / 9, 0, 1);       // lights come on from just before sunset to -7 deg
   U.uNight.value = ATMO.night;
+  // The night has a moon. Not the real one (which is down half the time, and then a night flight is a black
+  // picture): a film's moon, always up once the sun is 6 degrees under, across the sky from where the sun went,
+  // higher the deeper the night. With no direct light at all an aircraft is one flat grey and the ground a murk;
+  // with it there is a lit side, a shaded side, and a glint on anything glossy. The direct light has stood at
+  // nothing since the sun was 3 degrees under, so it changes direction unseen.
+  ATMO.moon = THREE.MathUtils.clamp((-6 - el) / 5, 0, 1);
+  if (ATMO.moon > 0) {
+    const me = THREE.MathUtils.clamp(26 + 0.55 * (-el - 8), 24, 56) * D2R, ma = (az + 158) * D2R;
+    ATMO.sunDir.set(Math.cos(me) * Math.sin(ma), Math.sin(me), -Math.cos(me) * Math.cos(ma)).normalize();
+  }
+  U.uMoon.value.set(ATMO.sunDir.x, ATMO.sunDir.y, ATMO.sunDir.z, ATMO.moon);
 }
 
 /* ------------------------------------------------------------------ shared GLSL */
 export const ATMO_GLSL = /* glsl */`
 uniform vec3 uSunDir, uSunCol, uZenith, uHorizon;
+uniform vec4 uMoon;
 uniform float uHaze, uHazeH, uNight, uTime, uBake, uPaint, uLift;
 uniform vec4 uRelief;
 uniform sampler2D tCloud, tCloudZ, tCloudSh;
@@ -236,6 +250,8 @@ export function patch(material, key, parts = {}, extraUniforms = {}) {
   return material;
 }
 
+export const MOONLIGHT = 0.30;        // the moon's direct light, where the midday sun's is 3.3 (the picture is also exposed 1.45 times brighter at night)
+
 /* ------------------------------------------------------------------ cascaded sun shadows */
 // One sun, several shadow maps: each fragment takes the first (finest) map that contains it.
 let baseLights = null;
@@ -366,13 +382,13 @@ export class SunShadows {
     const d = ATMO.sunDir, c = U.uSunCol.value;
     this.right.crossVectors(new THREE.Vector3(0, 1, 0), d).normalize();
     this.up.crossVectors(d, this.right).normalize();
-    const m = Math.max(c.r, c.g, c.b, 1e-3);
+    const m = Math.max(c.r, c.g, c.b, 1e-3), moon = ATMO.moon > 0 && ATMO.sunLight < 1e-3;
     this.all.forEach((l, i) => {
-      l.color.setRGB(c.r / m, c.g / m, c.b / m);
+      if (moon) l.color.setRGB(0.56, 0.70, 1.0); else l.color.setRGB(c.r / m, c.g / m, c.b / m);
       // Every texture here is a photograph of an already sunlit surface, so the sun is kept modest:
       // at full strength roads and roofs come out twice as bright as they were photographed.
-      l.intensity = i === 0 ? 3.3 * ATMO.sunLight : 0;
-      l.castShadow = ATMO.sunLight > 0.02 && (l !== this.near || this.nearShadow);
+      l.intensity = i === 0 ? 3.3 * ATMO.sunLight + MOONLIGHT * ATMO.moon : 0;
+      l.castShadow = (ATMO.sunLight > 0.02 || ATMO.moon > 0.2) && (l !== this.near || this.nearShadow);
     });
     this.keys.fill('');
   }
@@ -436,6 +452,8 @@ export function makeSky() {
         float day = 1.0 - uNight;
         // sun disc and stars
         col += uSunDisc * uSunCol * ( 60.0 * smoothstep( 0.99990, 0.99996, mu ) + 1.2 * pow( max( mu, 0.0 ), 1200.0 ) );
+        float mm = dot( d, uMoon.xyz );
+        col += uSunDisc * uMoon.w * vec3( 0.80, 0.86, 1.0 ) * ( 2.6 * smoothstep( 0.999962, 0.999982, mm ) + 0.07 * pow( max( mm, 0.0 ), 1600.0 ) + 0.014 * pow( max( mm, 0.0 ), 60.0 ) );
         vec3 sd = d * 420.0; vec3 cell = floor( sd );
         float st = step( 0.9965, apHash3( cell ) ) * smoothstep( 0.45, 0.0, length( fract( sd ) - 0.5 ) );
         col += vec3( 0.9, 0.95, 1.0 ) * st * 0.5 * smoothstep( 0.6, 1.0, uNight ) * smoothstep( 0.0, 0.25, d.y );

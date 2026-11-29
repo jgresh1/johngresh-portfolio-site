@@ -11,11 +11,11 @@ import { patch } from '../atmo.js';
 import { grab, fetchBin, clearMaterial, NOISE } from './jet.js';
 import { shadowProxies } from './merge.js';
 
-const MODEL_V = 2;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
+const MODEL_V = 3;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
 const D2R = Math.PI / 180;
-const LIMIT = { ail: 20, elev: 20, rud: 22, sweep: 60 };      // degrees
+const LIMIT = { ail: 20, elev: 20, rud: 22, sweep: 60, flap: 30 };      // degrees
 export const AD1_VIEW = { dist: 19, height: 3.3, min: 10.5, size: 1.9 };      // the chase camera's arm for an aircraft 11.8 m long
-export const AD1_BYTES = { hi: 4.03e6, lo: 1.64e6 };          // for the progress read-out where the server gives no length
+export const AD1_BYTES = { hi: 4.04e6, lo: 1.65e6 };          // for the progress read-out where the server gives no length
 
 const f = (v) => Number(v).toFixed(5);
 const v3 = (c) => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
@@ -25,9 +25,23 @@ float aline(float d, float w){ float px = max(fwidth(d), 1e-6), a = abs(d); retu
 // distance to the edge of a rectangle with rounded corners (negative inside)
 float arrect(vec2 p, vec2 c, vec2 h, float r){ vec2 q = abs(p - c) - (h - r); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 `;
-const BASE = { vertPars: 'varying vec3 vKp;', vert: 'vKp = position;', fragPars: 'varying vec3 vKp;' + PARS };
-// a glass-fibre skin under gloss paint: clean, with a slow unevenness in its sheen; joints are dark, dull lines
-const SHEEN = (seam) => `roughnessFactor = clamp( roughnessFactor + 0.06 * ( kfbm( vKp * 1.4 ) - 0.5 )${seam ? ' + 0.4 * ' + seam : ''}, 0.05, 1.0 );`;
+const BASE = { vertPars: 'varying vec3 vKp; varying vec3 vKn;', vert: 'vKp = position; vKn = normal;', fragPars: 'varying vec3 vKp; varying vec3 vKn;' + PARS };
+// What the light has to work with. The aircraft is glass fibre under gloss paint, and by lamp or moon a perfectly even
+// white skin is one flat tone. A real one is never even:
+//   the lay-up is not quite fair (a slow swell, a millimetre over half a metre: it is what makes a highlight wander),
+//   the cloth prints through a little (a finer, shallower one), the paint has orange peel (seen from close to),
+//   joints are grooves, and the white is not one white (it yellows unevenly, and it is dirty where air and hands go).
+// `kH` is the skin's height in metres; SKIN_BUMP bends the light by it. `seam` is the joints' share (0..1).
+const SKIN_H = (seam) => /* glsl */`
+      float sSlow = kfbm( vKp * vec3( 1.6, 2.1, 2.1 ) + 4.0 ), sMid = kvn( vKp * 26.0 + 9.0 ), sFine = kvn( vKp * 55.0 );
+      float sPeel = kvn( vKp * 900.0 ) * knear( vKp );
+      float kH = 0.0017 * sSlow + 0.00006 * sMid + 0.000030 * sFine * kmid( vKp ) + 0.0000045 * sPeel - 0.00045 * ${seam};
+      diffuseColor.rgb *= ( 0.978 + 0.040 * sMid ) * ( 0.975 + 0.05 * sSlow ) * mix( vec3( 1.0 ), vec3( 1.0, 0.985, 0.95 ), 0.6 * smoothstep( 0.30, 0.80, kvn( vKp * 0.9 + 2.0 ) ) );`;
+const SKIN_R = (seam) => `roughnessFactor = clamp( roughnessFactor + 0.10 * ( sSlow - 0.5 ) + 0.07 * ( sMid - 0.5 ) + 0.03 * sPeel${seam ? ' + 0.4 * ' + seam : ''}, 0.05, 1.0 );`;
+const SKIN_BUMP = /* glsl */`{
+      vec3 sPx = dFdx( - vViewPosition ), sPy = dFdy( - vViewPosition ); float sHx = dFdx( kH ), sHy = dFdy( kH );
+      vec3 sR1 = cross( sPy, normal ), sR2 = cross( normal, sPx ); float sDet = dot( sPx, sR1 );
+      normal = normalize( abs( sDet ) * normal - sign( sDet ) * ( sHx * sR1 + sHy * sR2 ) ); }`;
 
 // The canopy is long and lies nearly flat, so most of it is seen at a glancing angle, from outside and from the
 // seat alike. Glass hides and mirrors most at such angles; left at that, the pilot's own view ahead was a white veil.
@@ -58,6 +72,8 @@ const DARK_GLOSS = /Helmet|Visor/;
 function paintParts(kind, C) {
   const JOINT = v3(C.JOINT), p = { ...BASE };
   const joint = (s) => `diffuseColor.rgb = mix( diffuseColor.rgb, ${JOINT}, ${s} * ${f(C.SEAM_DARK)} );`;
+  const dirt = (s) => `diffuseColor.rgb *= 1.0 - ${s};`;
+  const P2 = C.POD;
   if (kind === 'body') {
     // the blue band and its two gold lines: each point knows how far it is from the band's upper and lower edge.
     // Past the band's tip the two edges cross over, which leaves the gold lines running together to a point.
@@ -73,26 +89,53 @@ function paintParts(kind, C) {
       float bSeam = aline( bD, ${f(C.SEAM)} );
       bSeam = max( bSeam, aline( vDo, ${f(C.SEAM)} ) * step( ${f(C.DORSAL_X[0])}, vKp.x ) * step( vKp.x, ${f(C.DORSAL_X[1])} ) );
       bSeam = max( bSeam, aline( arrect( vKp.xz, vec2( ${f((P.x0 + P.x1) / 2)}, ${f((P.z0 + P.z1) / 2)} ), vec2( ${f((P.x1 - P.x0) / 2)}, ${f((P.z1 - P.z0) / 2)} ), ${f(P.r)} ), ${f(C.SEAM)} ) * step( 0.15, abs( vKp.y ) ) );
-      ${joint('bSeam')}`;
-    p.rough = SHEEN('bSeam');
+      // the shell is two halves joined along the keel (seen from below), and the tail cone unbolts
+      bSeam = max( bSeam, aline( vKp.y, ${f(C.SEAM)} ) * step( vKn.z, -0.6 ) * step( 0.9, vKp.x ) );
+      ${joint('bSeam')}
+      // where it gets dirty: the belly, behind the wheels; and a grey breath of soot along the tail cone from each
+      // jet pipe, which lies just outboard of it
+      float bBelly = ( 1.0 - smoothstep( -0.9, -0.2, vKn.z ) ) * ( 0.05 + 0.10 * kvn( vKp * vec3( 3.0, 14.0, 14.0 ) ) );
+      float bSoot = smoothstep( ${f(P2.x1 - 0.05)}, ${f(P2.x1 + 0.9)}, vKp.x ) * ( 1.0 - smoothstep( 0.05, 0.26, abs( vKp.z - ${f(P2.z + 0.02)} ) ) ) * smoothstep( 0.10, 0.24, abs( vKp.y ) )
+        * ( 0.10 + 0.16 * kvn( vKp * vec3( 1.8, 21.0, 21.0 ) ) ) * ( 1.0 - 0.6 * smoothstep( 9.4, 10.9, vKp.x ) );
+      ${dirt('( bBelly + bSoot ) * ( 1.0 - bBlue * 0.5 )')}` + SKIN_H('bSeam');
+    p.rough = SKIN_R('bSeam') + ' roughnessFactor = clamp( roughnessFactor + 1.6 * ( bBelly + bSoot ), 0.05, 1.0 );';
+    p.normal = SKIN_BUMP;
   } else if (kind === 'wing') {
-    // the panel over the pivot, drawn on the wing's top
-    const P = C.WING_PANEL;
-    p.vertPars += 'varying vec3 vKn;'; p.vert += 'vKn = normal;'; p.fragPars += 'varying vec3 vKn;';
+    // the panel over the pivot, drawn on the wing's top; the joint where the nose of the section is bonded on, top
+    // and bottom; the joint of each tip cap. (The flaps' and ailerons' gaps are real gaps.)
+    const P = C.WING_PANEL, W = C.WING || { qc: 5.965, c0: 1.30, c1: 0.47, b2: 4.9, tip: 0.93 };
     p.color = /* glsl */`
+      float wEta = abs( vKp.y ) / ${f(W.b2)}, wC = ${f(W.c0)} + ${f(W.c1 - W.c0)} * wEta, wF = ( vKp.x - ${f(W.qc)} ) / wC + 0.25;
       float wSeam = aline( arrect( vKp.xy, vec2( ${f(P.x)}, 0.0 ), vec2( ${f(P.hx)}, ${f(P.hy)} ), ${f(P.r)} ), ${f(C.SEAM)} ) * step( 0.2, vKn.z );
-      ${joint('wSeam')}`;
-    p.rough = SHEEN('wSeam');
+      wSeam = max( wSeam, aline( ( wF - 0.115 ) * wC, ${f(C.SEAM)} ) * step( wEta, ${f(W.tip - 0.004)} ) );
+      wSeam = max( wSeam, aline( ( wEta - ${f(W.tip)} ) * ${f(W.b2)}, ${f(C.SEAM)} ) );
+      ${joint('wSeam')}
+      // flies on the nose of the wing, and the fine grey that collects behind any joint in the airflow
+      float wBugs = ( 1.0 - smoothstep( 0.0, 0.035, wF ) ) * smoothstep( 0.62, 0.80, kvn( vKp * vec3( 60.0, 28.0, 60.0 ) ) ) * 0.22;
+      float wTrail = smoothstep( 0.115, 0.118, wF ) * ( 1.0 - smoothstep( 0.118, 0.30, wF ) ) * 0.05 * kvn( vKp * vec3( 2.2, 44.0, 6.0 ) );
+      ${dirt('wBugs + wTrail')}` + SKIN_H('wSeam');
+    p.rough = SKIN_R('wSeam') + ' roughnessFactor = clamp( roughnessFactor + 1.4 * wBugs, 0.05, 1.0 );';
+    p.normal = SKIN_BUMP;
   } else if (kind === 'pod') {
-    // two joints round each engine drum and the small plate low on its outer side
+    // two joints round each engine drum and the small plate low on its outer side; heat and soot towards the pipe
     const P = C.POD;
     p.color = /* glsl */`
       float pAng = atan( vKp.z - ${f(P.z)}, abs( vKp.y ) - ${f(P.y)} );
       float pSeam = max( aline( min( abs( vKp.x - ${f(P.seams[0])} ), abs( vKp.x - ${f(P.seams[1])} ) ), ${f(C.SEAM)} ),
         aline( arrect( vec2( vKp.x, pAng * ${f(P.r)} ), vec2( ${f(P.door_x)}, ${f(P.door_a * P.r)} ), vec2( ${f(P.door_hx)}, ${f(P.door_ha * P.r)} ), 0.006 ), ${f(C.SEAM * 0.8)} ) );
-      ${joint('pSeam')}`;
-    p.rough = SHEEN('pSeam');
-  } else p.rough = SHEEN('');
+      ${joint('pSeam')}
+      float pHot = smoothstep( ${f(P.x1 - 0.42)}, ${f(P.x1)}, vKp.x );
+      diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.80, 0.74, 0.62 ), pHot * ( 0.35 + 0.4 * kvn( vKp * vec3( 4.5, 27.0, 27.0 ) ) ) );
+      float pLip = ( 1.0 - smoothstep( ${f(P.x0)}, ${f(P.x0 + 0.05)}, vKp.x ) ) * 0.10;
+      ${dirt('pLip')}` + SKIN_H('pSeam');
+    p.rough = SKIN_R('pSeam') + ' roughnessFactor = clamp( roughnessFactor + 0.30 * pHot, 0.05, 1.0 );';
+    p.normal = SKIN_BUMP;
+  } else {
+    // tail, fin, control surfaces, the wing's turntable: the same skin, no joints of their own
+    p.color = SKIN_H('0.0');
+    p.rough = SKIN_R('');
+    p.normal = SKIN_BUMP;
+  }
   return p;
 }
 
@@ -191,6 +234,7 @@ class AD1Model {
   apply(c) {
     this.turn('wing', (c.sweep || 0) * LIMIT.sweep);
     this.turn('ail_R', -c.ail * LIMIT.ail); this.turn('ail_L', c.ail * LIMIT.ail);
+    const fd = (c.flap || 0) * LIMIT.flap; this.turn('flap_R', fd); this.turn('flap_L', fd);
     const e = -c.elev * LIMIT.elev;
     this.turn('elev_R', e); this.turn('elev_L', e);
     this.turn('rudder', c.rud * LIMIT.rud);

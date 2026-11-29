@@ -359,7 +359,7 @@ export class Jet {
     this.toBody = M.clone().multiply(new THREE.Matrix4().makeTranslation(-CG.x, -CG.y, -CG.z));
     this.uHeat = { value: 0 }; this.uLamp = { value: 0 };
     this.models = {}; this.active = null; this.lod = null; this.env = null; this.envK = 1; this.inside = false;
-    this.ctl = { ail: 0, elev: 0, rud: 0, thr: 0, parked: 1, look: 0, rolled: 0, sweep: 0 };
+    this.ctl = { ail: 0, elev: 0, rud: 0, thr: 0, parked: 1, look: 0, rolled: 0, sweep: 0, flap: 0 };
     this.hands = null; this._pilot = null;
   }
   // one pilot is built; each level of detail gets its own copy of him (same meshes)
@@ -398,12 +398,12 @@ export class Jet {
   }
 
   // roll, pitch, yaw commands -1..1 (right, nose up, nose right), throttle 0..1, parked 0..1 (elevators hang as built),
-  // wheel = metres rolled since the last call; sweep 0..1 = how far a wing that can turn has been turned
-  pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0 } = {}) {
+  // wheel = metres rolled since the last call; sweep 0..1 = how far a wing that can turn has been turned; flap 0..1 = how far down the flaps are
+  pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0, flap = 0 } = {}) {
     const c = this.ctl, k = dt > 0 ? 1 - Math.exp(-dt * 14) : 1;
     c.ail += (roll - c.ail) * k; c.elev += (pitch - c.elev) * k; c.rud += (yaw - c.rud) * k;
     c.thr += (throttle - c.thr) * k; c.parked += (parked - c.parked) * k; c.look += (look - c.look) * (dt > 0 ? 1 - Math.exp(-dt * 3) : 1);
-    c.rolled += wheel; c.sweep = sweep;
+    c.rolled += wheel; c.sweep = sweep; c.flap = flap;
     this.active?.apply(c);
   }
 

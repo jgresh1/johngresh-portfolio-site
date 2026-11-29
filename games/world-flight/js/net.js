@@ -20,14 +20,18 @@ export const WX = local ? location.origin : 'https://tokyo.johngresh.org';
 export const NET = { photo: 0, height: 0, map: 0, fails: 0, bytes: 0 };
 // Esri answers with this exact little picture ("Map data not yet available") where it has nothing sharper
 export const PHOTO_BLANK = 2521;
-export const PHOTO_MAX = 19;
+export const PHOTO_MAX = 20;            // the sharpest level asked for (12 cm a pixel at 40 degrees north); where the source stops sooner it says so, tile by tile
 
-const PHOTO = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
+// The photo service answers over HTTP/1.1, where a browser keeps six downloads going per address and no more: about
+// 40 tiles a second however many are asked for (measured). It has two addresses for the same tiles, so they are
+// shared between the two: twice the tiles a second. Which address a tile comes from never changes (its row and
+// column decide), so the browser's own store of them still works.
+const PHOTO = ['https://server.arcgisonline.com', 'https://services.arcgisonline.com'].map((h) => h + '/ArcGIS/rest/services/World_Imagery/MapServer/tile/');
 const HEIGHT = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
 const MAPS = 'https://tiles.openfreemap.org/planet';
 
 const wrap = (x, z) => { const n = 2 ** z; return ((x % n) + n) % n; };
-export const photoUrl = (z, x, y) => `${PHOTO}${z}/${y}/${wrap(x, z)}`;
+export const photoUrl = (z, x, y) => { const c = wrap(x, z); return `${PHOTO[(c + y) & 1]}${z}/${y}/${c}`; };
 export const heightUrl = (z, x, y) => `${HEIGHT}${z}/${wrap(x, z)}/${y}.png`;
 
 // The vector tiles' address carries the date of the weekly build, so it is read from the service's own

@@ -195,14 +195,25 @@
   .t-btn { position: absolute; pointer-events: auto; touch-action: none; height: 46px; min-width: 76px; padding: 0 14px; border-radius: 23px; display: flex; align-items: center; justify-content: center; border: 1.5px solid rgba(255, 255, 255, 0.32); background: rgba(10, 14, 18, 0.34);
     font-size: 11px; letter-spacing: 0.18em; transition: transform 0.24s cubic-bezier(0.3, 1.8, 0.5, 1), background 0.12s; }
   .t-btn.held { transform: scale(0.92); background: rgba(255, 179, 92, 0.42); transition-duration: 0.04s; }
-  .t-brake { right: calc(84px + var(--sr)); bottom: calc(118px + var(--sb)); } .t-view { right: calc(84px + var(--sr)); bottom: calc(174px + var(--sb)); }
+  .t-brake { right: calc(84px + var(--sr)); bottom: calc(118px + var(--sb)); } .t-view { right: calc(84px + var(--sr)); bottom: calc(174px + var(--sb)); } .t-flap { right: calc(84px + var(--sr)); bottom: calc(230px + var(--sb)); } .t-flap.none { display: none; }
   body.touch #bView { display: none; } body.touch #gSpd { left: calc(20px + var(--sl)); bottom: calc(14px + var(--sb)); } body.touch #gAlt { bottom: calc(14px + var(--sb)); }
   body.touch #hint { bottom: auto; top: calc(78px + var(--st)); } body.touch .gauge b { font-size: clamp(24px, 5vw, 34px); } body.touch #gAlt { right: calc(22px + var(--sr)); } body.touch #credit { display: none; }
 
   /* ---- menu */
   #menu { display: none; align-items: center; justify-content: center; background: rgba(4, 6, 8, 0.52); pointer-events: auto; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   #menu.on { display: flex; }
-  #card { width: min(560px, calc(100% - 28px)); max-height: calc(var(--app-h) - 28px); overflow-y: auto; background: rgba(16, 20, 24, 0.94); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px 18px; }
+  #card { width: min(560px, calc(100% - 28px)); max-height: calc(var(--app-h) - 28px); overflow-y: auto; overscroll-behavior: contain; background: rgba(16, 20, 24, 0.94); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px 18px; }
+  /* on a wide screen the card is two columns, so nothing has to scroll */
+  @media (min-width: 1000px) and (min-height: 560px) { #card { width: min(1060px, calc(100% - 48px)); padding: 24px 28px 20px; } #cols { columns: 2; column-gap: 36px; } #cols .sec { break-inside: avoid; } #cols h3 { margin-top: 18px; } }
+  #cols { margin-top: 16px; } #cols .sec:first-child h3 { margin-top: 0; }
+  /* scroll bars, where a small screen still needs one: slim, dark, no arrows */
+  #card, #gCard, #gHits { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
+  @supports selector(::-webkit-scrollbar) { #card, #gCard, #gHits { scrollbar-width: auto; scrollbar-color: auto; } }
+  #card::-webkit-scrollbar, #gCard::-webkit-scrollbar, #gHits::-webkit-scrollbar { width: 10px; height: 10px; }
+  #card::-webkit-scrollbar-track, #gCard::-webkit-scrollbar-track, #gHits::-webkit-scrollbar-track { background: transparent; margin: 12px 0; }
+  #card::-webkit-scrollbar-thumb, #gCard::-webkit-scrollbar-thumb, #gHits::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.20); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+  #card::-webkit-scrollbar-thumb:hover, #gCard::-webkit-scrollbar-thumb:hover, #gHits::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.36); border: 3px solid transparent; background-clip: padding-box; }
+  #card::-webkit-scrollbar-button, #gCard::-webkit-scrollbar-button, #gHits::-webkit-scrollbar-button, #card::-webkit-scrollbar-corner { display: none; width: 0; height: 0; }
   #card h2 { margin: 0 0 14px; font-size: 18px; letter-spacing: 0.2em; font-weight: 600; }
   #card h3 { margin: 16px 0 8px; font-size: 10.5px; letter-spacing: 0.24em; color: var(--dim); font-weight: 600; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -211,7 +222,7 @@
   .opt.on { background: rgba(255, 179, 92, 0.2); border-color: rgba(255, 179, 92, 0.7); color: #ffd9a8; }
   .padfocus { outline: 2px solid var(--hot); outline-offset: 3px; }          /* where a controller's cross is */
   .opt.main { background: var(--hot); color: #17130c; border-color: var(--hot); font-weight: 600; letter-spacing: 0.1em; padding: 10px 22px; }
-  #places { max-height: 148px; overflow-y: auto; } #mWhere { margin-top: 8px !important; } #wxOpts { max-height: 132px; overflow-y: auto; } #hour { flex: 1; min-width: 150px; accent-color: var(--hot); } #hourOut { width: 46px; font-variant-numeric: tabular-nums; }
+  #mWhere { margin-top: 8px !important; } #hour { flex: 1; min-width: 150px; accent-color: var(--hot); } #hourOut { width: 46px; font-variant-numeric: tabular-nums; }
   #card p { margin: 6px 0 0; color: var(--dim); font-size: 12px; } #card a { color: var(--hot); } #card kbd { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 
   #warn { position: absolute; display: none; cursor: pointer; pointer-events: auto; left: 50%; top: 14px; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255, 138, 106, 0.6); background: rgba(60, 20, 12, 0.9); font-size: 13px; z-index: 5; }
@@ -305,26 +316,42 @@
     <div id="card">
       <h2>PAUSED</h2>
       <div class="row"><button class="opt main" id="mResume">RESUME</button><button class="opt" id="mFilm">Watch the opening</button><button class="opt" id="mSound">Sound on</button><button class="opt" id="mMusic">Music on</button></div>
+      <div id="cols">
+      <div class="sec">
       <h3>AIRCRAFT</h3>
       <div class="row" id="planes"><button class="opt on" data-p="ad1">NASA AD-1 oblique wing</button><button class="opt" data-p="katy">Payen Katy</button></div>
+      </div>
+      <div class="sec">
       <h3>WHERE</h3>
       <div class="row" id="places"><button class="opt" id="mGlobe">The globe: fly somewhere else</button><button class="opt" id="mRunway">Nearest runway: take off</button><button class="opt" id="mAir">Back up in the air here</button></div>
       <p id="mWhere"></p>
+      </div>
+      <div class="sec">
       <h3>TIME OF DAY</h3>
       <div class="row"><output id="hourOut">09:00</output><input id="hour" type="range" min="4.5" max="22" step="0.05" value="9" aria-label="Time of day">
         <button class="opt" data-h="5.4">Dawn</button><button class="opt" data-h="12.75">Noon</button><button class="opt" data-h="17.8">Dusk</button><button class="opt" data-h="20.5">Night</button><button class="opt" id="hNow">Now: the sun where it really is</button></div>
+      </div>
+      <div class="sec">
       <h3>WEATHER</h3>
       <div class="row" id="wxOpts"></div>
       <p id="wxSrc"></p>
+      </div>
+      <div class="sec">
       <h3>HOW IT FLIES</h3>
       <div class="row" id="assist"><button class="opt" data-a="easy">Easy: it holds the turn and the climb</button><button class="opt" data-a="real">Real: stick and rudder</button></div>
+      </div>
+      <div class="sec">
       <h3>CONTROLS</h3>
       <div class="row" id="resp"><button class="opt" data-r="gentle">Gentle</button><button class="opt" data-r="normal">Normal</button><button class="opt" data-r="sharp">Sharp</button></div>
       <div class="row" style="margin-top:8px"><button class="opt" id="mMouse">Mouse looks around</button><button class="opt" id="mPad">Controller: none found</button><button class="opt" id="mInvert">Up = nose down</button><button class="opt" id="mUnits">km/h · metres</button><button class="opt" id="mMap">Map on</button><button class="opt" id="mFps" style="display:none">Frame rate shown</button></div>
       <p id="keys"></p>
+      </div>
+      <div class="sec">
       <h3>DETAIL</h3>
       <div class="row" id="tiers"></div>
       <p id="gfx"></p>
+      </div>
+      </div>
 <p id="mCredit" style="margin-top:14px"></p>
     </div>
   </div>

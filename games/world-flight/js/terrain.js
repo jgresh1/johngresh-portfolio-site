@@ -1,5 +1,6 @@
 // terrain.js — the ground, anywhere on Earth: a quadtree of map tiles, each one a small height mesh with a photograph on it.
-//   photo      Esri World Imagery, zoom 7 to 19 (a metre a pixel or better over most land)
+//   photo      Esri World Imagery, zoom 7 to 20 (a metre a pixel or better over most land; 12 cm in much of the
+//              United States and western Europe)
 //   elevation  Terrain Tiles on AWS ("terrarium"), at zoom 6, 9 and 12 only. A tile holds 256 x 256 heights and a ground
 //              square is 33 x 33 points, so one height tile serves every square it covers three levels down (and at
 //              zoom 12, one height every 30 m, everything below: that is as fine as most of the world was measured).
@@ -22,6 +23,8 @@ export const MASK_Z = [7, 10];             // the zoom levels a water mask is dr
 const MASK_NEAR_Z = 14;                    // and close to the camera, the level the buildings' own map tiles are at (fetched anyway): 5 m a dot
 const NONE = 0, QUEUED = 1, LOADING = 2, READY = 3;
 const OCEAN = 191;                         // mask value from which a spot counts as open sea (maps.js draws the sea at 255, inland water at 128)
+const BLANK = Symbol('blank');             // "the source has no photograph at this zoom here": final, unlike a fetch that failed
+const pause = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(t); rej(Object.assign(new Error('aborted'), { name: 'AbortError' })); }, { once: true }); });
 
 /* ------------------------------------------------------------------ elevation records */
 const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(DS, DS) : Object.assign(document.createElement('canvas'), { width: DS, height: DS });
@@ -151,6 +154,8 @@ class Node {
     this.z = z; this.x = x; this.y = y; this.parent = parent; this.children = null;
     this.state = NONE; this.mesh = null; this.dem = null; this.wat = null; this.tex = null; this.ownsTex = false; this.ownsDem = false; this.ownsWat = false;
     this.seen = 0; this.shown = 0; this.pri = 0; this.abort = null; this.masking = false;
+    this.bare = false;            // no photograph of its own and none to be had (open sea, or sharper than the source goes here)
+    this.miss = 0; this.missed = 0; this.fixing = false;      // its photograph failed to arrive: the frame to ask again at, and how often that has happened
     this.lon0 = tileLon(x, z); this.lon1 = tileLon(x + 1, z); this.lat1 = tileLat(y, z); this.lat0 = tileLat(y + 1, z);
     this.latC = (this.lat0 + this.lat1) / 2; this.lonC = (this.lon0 + this.lon1) / 2;
     this.size = tileMetres(z, this.latC);
@@ -185,10 +190,16 @@ export class Terrain {
     this.flatten = null;          // optional (lat, lon, height) -> height, applied to every ground vertex as it is built (runways)
     this.water = null;            // optional (z, x, y) -> Promise of { mask, size } or null: the water outlines for a tile (maps.js)
     this.maskNear = 5000;         // metres from the camera within which the sharp outlines are asked for
+    this.around = 4000;           // metres round the camera within which ground out of view is kept, a level or so coarser, ready for a turn of the head
+    this.lead = 1.6;              // seconds: the ground is made as sharp as it will need to be this far ahead along the way the camera is moving
+    this.dwell = 0.5;             // seconds: a tile the camera would cross in less than this is not asked for
+    this.vel = new THREE.Vector3(); this._last = new THREE.Vector3(); this._had = false; this._t = 0; this._a1 = new THREE.Vector3(); this._a2 = new THREE.Vector3(); this._dv = new THREE.Vector3();
+    this.aroundK = 2;             // how many times coarser than it would be in view
     this.aniso = 8;
     this.changed = 0;             // bumps whenever a tile appears: shadows and the roof lookup re-render
     this.kinds = 0;               // which ground surfaces exist so far (1 with its photo, 2 without): each is its own shader
-    this.stats = { tiles: 0, loading: 0, masks: 0 };
+    this.nearR = 2500; this.wait = 0; this.wait2 = 0;       // how much of the ground in view within this many metres of the camera is still on its way (stats.near), and how much of that is more than one level from sharp (stats.blurred)
+    this.stats = { tiles: 0, loading: 0, masks: 0, near: 0, blurred: 0, ph: { ok: 0, blank: 0, http: 0, net: 0, again: 0, lost: 0 }, byZ: new Array(22).fill(0) };
     this.maxAniso = renderer.capabilities.getMaxAnisotropy();
     this._fr = new THREE.Frustum(); this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._g = {};
     this.setRoots(ORIGIN.lat, ORIGIN.lon);
@@ -203,7 +214,7 @@ export class Terrain {
     const want = new Set();
     for (let y = Math.max(cym - ry, 0); y <= Math.min(cym + ry, n - 1); y++) for (let x = cxm - rx; x <= cxm + rx; x++) {
       const k = x + '_' + y; want.add(k);
-      if (!this.roots.has(k)) { const r = new Node(ROOT_Z, x, y, null); this.roots.set(k, r); this.request(r, -Math.hypot(x - cxm, y - cym) * 1e5); }
+      if (!this.roots.has(k)) { const r = new Node(ROOT_Z, x, y, null); this.roots.set(k, r); this.request(r, -10 - Math.hypot(x - cxm, y - cym)); }
     }
     for (const [k, r] of this.roots) {
       if (want.has(k)) continue;
@@ -218,9 +229,10 @@ export class Terrain {
 
   pump() {
     if (!this.queue.length || this.active >= this.maxActive) return;
-    // drop requests nobody has asked for lately, nearest first for the rest
+    // drop requests nobody has asked for lately; of the rest the one needed most goes first (the highest `pri`:
+    // the nearest, and of two equally near the coarser). The far ground gets what is left of the connection.
     this.queue = this.queue.filter((n) => { if (this.frame - n.seen > 20 && n.parent) { n.state = NONE; return false; } return true; });
-    this.queue.sort((a, b) => b.pri - a.pri);
+    this.queue.sort((a, b) => a.pri - b.pri);
     while (this.queue.length && this.active < this.maxActive) {
       const n = this.queue.pop();
       this.active++; n.state = LOADING;
@@ -236,17 +248,8 @@ export class Terrain {
     // water first of all from above: a tile wholly at sea needs neither a photograph nor heights
     n.wat = parent ? half(parent.wat, x, y) : { rec: DRY, ox: 0, oy: 0, s: 1 };
     const sea = parent && parent.z >= 8 && allSea(n.wat);
-    const noPhoto = sea || z > PHOTO_MAX || (parent && !parent.ownsTex && parent.z >= 10);      // the parent already found nothing sharper here
-    const photoP = noPhoto ? Promise.resolve(null) : (async () => {
-      try {
-        const r = await fetchTile(photoUrl(z, x, y), { signal: ac.signal, mode: 'cors' });
-        if (!r.ok) return null;
-        const b = await r.blob();
-        if (b.size === PHOTO_BLANK) return null;
-        NET.photo++; NET.bytes += b.size;
-        return await createImageBitmap(b, { colorSpaceConversion: 'none' });
-      } catch (e) { if (e.name === 'AbortError') throw e; return null; }
-    })();
+    const noPhoto = sea || z > PHOTO_MAX || (parent && parent.bare && parent.z >= 10);      // the source already had nothing sharper one level up
+    const photoP = noPhoto ? Promise.resolve(BLANK) : this.photo(z, x, y, ac.signal);
     photoP.catch(() => {});
     let dem = null;
     if (!sea) {
@@ -261,25 +264,70 @@ export class Terrain {
       } else if (parent && parent.dem) { dem = half(parent.dem, x, y); n.lo = parent.lo; n.hi = parent.hi; }
     }
     if (!dem) { dem = { rec: FLAT, ox: 0, oy: 0, s: 1 }; n.lo = 0; n.hi = 0; }
-    const bmp = await photoP;
+    const got = await photoP, bmp = got === BLANK ? null : got;
     if (ac.signal.aborted) bmp?.close?.();
     alive();
-    let photoST;
-    if (bmp) {
-      const t = new THREE.Texture(bmp);
-      t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(this.aniso, this.maxAniso);
-      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.needsUpdate = true;
-      n.tex = t; n.ownsTex = true; photoST = new THREE.Vector3(1, 0, 0);
-    } else if (parent) {
-      // nothing at this zoom (open water, or beyond what was photographed): stretch the parent's
-      n.tex = parent.tex; const p = parent.photoST;
-      photoST = new THREE.Vector3(p.x / 2, p.y + (x & 1) * p.x / 2, p.z + (y & 1) * p.x / 2);
-    } else { n.tex = null; photoST = new THREE.Vector3(1, 0, 0); }
-    n.dem = dem; n.photoST = photoST;
+    n.bare = got === BLANK;
+    if (got === null) { n.missed = 1; n.miss = this.frame + 240; }       // it did not arrive: shown with the photo from above meanwhile, asked for again in a few seconds
+    if (bmp) this.own(n, bmp); else this.borrow(n);
+    n.dem = dem;
     this.build(n);
     n.state = READY; n.abort = null;
     if (MASK_Z.includes(z) && this.water && !sea) this.mask(n);
+  }
+
+  // A tile's photograph: the picture; BLANK where the source has nothing at this zoom (it answers with its "not yet
+  // available" card, always the same 2521 bytes); or null when it could not be fetched after three tries. Telling the
+  // last two apart matters: a tile that is BLANK is as sharp as this place gets and nothing under it is asked for,
+  // but one lost to a bad moment on the connection must not leave the ground under it blurred for good.
+  async photo(z, x, y, signal) {
+    const ph = this.stats.ph;
+    for (let k = 0; k < 3; k++) {
+      if (k) await pause(300 * 3 ** (k - 1), signal);
+      try {
+        const r = await fetchTile(photoUrl(z, x, y), { signal, mode: 'cors' });
+        if (!r.ok) { if (r.status === 404) { ph.blank++; return BLANK; } ph.http++; continue; }
+        const b = await r.blob();
+        if (b.size === PHOTO_BLANK) { ph.blank++; return BLANK; }
+        const bmp = await createImageBitmap(b, { colorSpaceConversion: 'none' });
+        NET.photo++; NET.bytes += b.size; ph.ok++; this.stats.byZ[z]++;
+        return bmp;
+      } catch (e) { if (e.name === 'AbortError') throw e; ph.net++; }
+    }
+    ph.lost++; NET.fails++;
+    return null;
+  }
+  own(n, bmp) {
+    const t = new THREE.Texture(bmp);
+    t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(this.aniso, this.maxAniso);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.needsUpdate = true;
+    n.tex = t; n.ownsTex = true; n.photoST = new THREE.Vector3(1, 0, 0);
+  }
+  // no photograph of its own (open water, sharper than was photographed, or not arrived yet): its part of the one above, stretched
+  borrow(n) {
+    const up = n.parent;
+    if (!up) { n.tex = null; n.photoST = new THREE.Vector3(1, 0, 0); return; }
+    const p = up.photoST; n.tex = up.tex;
+    n.photoST = new THREE.Vector3(p.x / 2, p.y + (n.x & 1) * p.x / 2, p.z + (n.y & 1) * p.x / 2);
+  }
+  // A tile whose photograph was lost asks again (a little longer between tries each time). When it comes, the tile
+  // and every loaded tile under it that was showing a stretched part of the same borrowed picture is drawn again.
+  again(n) {
+    n.miss = 0; n.fixing = true; this.active++; this.stats.ph.again++;
+    const ac = new AbortController(); n.abort = ac;
+    this.photo(n.z, n.x, n.y, ac.signal).then((got) => {
+      if (n.state !== READY || ac.signal.aborted) { if (got && got !== BLANK) got.close?.(); return; }
+      if (got === null) { n.missed++; n.miss = this.frame + Math.min(300 * 2 ** n.missed, 3600); return; }
+      if (got === BLANK) { n.bare = true; return; }
+      this.own(n, got);
+      const down = (k) => {
+        if (k !== n) { if (k.ownsTex) return; this.borrow(k); }
+        if (k.mesh) this.rebuild(k);
+        if (k.children) for (const c of k.children) if (c.state === READY) down(c);
+      };
+      down(n); this.changed++;
+    }).catch(() => {}).finally(() => { this.active--; n.fixing = false; if (n.abort === ac) n.abort = null; });
   }
 
   // one tile of heights, shared by every ground square that lies in it (the last 150 used are kept)
@@ -404,12 +452,14 @@ export class Terrain {
     if (n.ownsTex && n.tex) { n.tex.dispose(); n.tex.image?.close?.(); }
     if (n.ownsWat && n.wat) n.wat.rec.tex.dispose();
     n.tex = null; n.dem = null; n.wat = null; n.ownsTex = n.ownsDem = n.ownsWat = false; n.state = NONE;
+    n.bare = false; n.miss = 0; n.missed = 0;
   }
 
   // the page has moved its origin: every tile goes back where it belongs in the new frame
   rebase() {
     const walk = (n) => { n.place(); if (n.children) for (const c of n.children) walk(c); };
     for (const r of this.roots.values()) walk(r);
+    this._had = false;
     this.changed++;
   }
 
@@ -419,23 +469,46 @@ export class Terrain {
     const pxK = viewportH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     const splitK = (DS * this.errPx) / pxK;                    // split while tile size > splitK * distance
     const cam = camera.position, show = [];
+    // how the camera is moving (a cut or a move of the origin is not movement), and where it will be shortly
+    const now = performance.now(), dtv = (now - this._t) / 1000; this._t = now;
+    if (this._had && dtv > 0.002 && dtv < 0.3) { const v = this._dv.copy(cam).sub(this._last).divideScalar(dtv); if (v.length() < 600) this.vel.lerp(v, Math.min(dtv * 4, 1)); else this.vel.set(0, 0, 0); }
+    else if (!this._had) this.vel.set(0, 0, 0);
+    this._last.copy(cam); this._had = true;
+    const speed = this.vel.length();
+    const ahead = this.lead > 0 && speed > 10, a1 = this._a1.copy(cam).addScaledVector(this.vel, this.lead * 0.5), a2 = this._a2.copy(cam).addScaledVector(this.vel, this.lead);
     if (this.frame % 30 === 1) { const g = worldToGeo(cam, this._g); this.setRoots(g.lat, g.lon); }
     const visit = (n) => {
       n.seen = this.frame;
       if (n.state !== READY) return;
-      const d = Math.max(n.box.distanceToPoint(cam), 1);
+      let d = n.box.distanceToPoint(cam);
+      if (ahead && d > 20) d = Math.min(d, n.box.distanceToPoint(a1), n.box.distanceToPoint(a2));
+      d = Math.max(d, 1);
       const inView = fr.intersectsBox(n.box);
       if (n.z === MASK_NEAR_Z && d < this.maskNear && this.water && !n.ownsWat && !n.masking && !n.dry && inView) { if (allSea(n.wat)) n.dry = true; else this.mask(n); }
-      const want = n.z < this.maxZ && n.size > splitK * d && inView;
+      if (n.miss && this.frame >= n.miss && !n.fixing && inView && this.active < this.maxActive) this.again(n);
+      // Split while a photo pixel covers more than `errPx` screen pixels. Ground that is out of view but close is
+      // kept too, a level or so coarser, so a turn of the head or of the aircraft does not find it blurred. A tile
+      // with no photograph of its own is not split past the level the heights give out at: there is nothing to gain.
+      const over = n.size / (splitK * d);
+      const want = n.z < this.maxZ && !(n.bare && n.z >= 15) && (inView ? over > 1 : d < this.around && over > this.aroundK);
       if (want) {
         if (!n.children) n.children = [0, 1, 2, 3].map((q) => new Node(n.z + 1, n.x * 2 + (q & 1), n.y * 2 + (q >> 1), n));
+        // What goes first: the tile furthest from sharp (each doubling of blur counts one), with up to a level and
+        // a half's start for the ground close to the camera, which fills most of the picture when low. So the whole
+        // view comes in together, near ground a step ahead, and the far ground is never starved by the near.
+        const pri = inView ? Math.log2(over) + 1.5 / (1 + d / 600) : Math.log2(over / this.aroundK) - 0.75;
         let all = true;
-        for (const c of n.children) if (c.state !== READY) { all = false; this.request(c, -d); } else c.seen = this.frame;
+        // (not asked for when the camera would be past them in under half a second: at 400 km/h and 100 m up the
+        // sharpest level is 30 m squares, gone before they are seen, and they were over half of everything fetched)
+        const fast = n.size * 0.5 < speed * this.dwell;
+        for (const c of n.children) if (c.state !== READY) { all = false; if (!fast) { this.request(c, pri); if (d < this.nearR && inView) { this.wait++; if (over > 2) this.wait2++; } } } else c.seen = this.frame;
         if (all) { for (const c of n.children) visit(c); return; }
       }
       show.push(n);
     };
-    for (const r of this.roots.values()) { if (r.state === NONE) this.request(r, -1e7); visit(r); }
+    this.wait = 0; this.wait2 = 0;
+    for (const r of this.roots.values()) { if (r.state === NONE) this.request(r, -50); visit(r); }
+    this.stats.near = this.wait; this.stats.blurred = this.wait2;
     // swap visibility
     let changed = false;
     for (const n of show) n.shown = this.frame;

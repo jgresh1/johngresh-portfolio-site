@@ -5,12 +5,12 @@ on the title, the globe and in the menu (`CREDITS` in `site/js/net.js`).
 
 | What | Source | Terms | Note |
 |---|---|---|---|
-| Ground and globe photographs | Esri World Imagery (`server.arcgisonline.com`) | Esri Master License Agreement; attribution required | **Read before publishing.** The tiles answer without a key and are widely used that way, but I could not confirm that an unkeyed public site is within Esri's terms. Esri's developer pages ask for "Powered by Esri" and the data providers' names to be shown, and offer a free developer account with a key. If it has to change, it is one address in `net.js`. Alternatives checked: EOX Sentinel-2 cloudless 2016 (CC BY 4.0, 10 m a pixel: soft below 2,000 m), USGS imagery (public domain, United States only) |
+| Ground and globe photographs | Esri World Imagery (`server.arcgisonline.com` and `services.arcgisonline.com`, two addresses of the one service; the ground's tiles are shared between them) | Esri Master License Agreement; attribution required | **Read before publishing.** The tiles answer without a key and are widely used that way, but I could not confirm that an unkeyed public site is within Esri's terms. Esri's developer pages ask for "Powered by Esri" and the data providers' names to be shown, and offer a free developer account with a key. If it has to change, it is one address in `net.js`. Alternatives checked: EOX Sentinel-2 cloudless 2016 (CC BY 4.0, 10 m a pixel: soft below 2,000 m), USGS imagery (public domain, United States only) |
 | Ground heights | Terrain Tiles on AWS Open Data ("terrarium", from Mapzen) | Open; attribution to the underlying sets (SRTM, GMTED, GEBCO, national surveys) | |
 | Water, buildings, names | OpenFreeMap vector tiles (OpenMapTiles layout) of OpenStreetMap | OpenStreetMap: ODbL. OpenMapTiles: CC BY 4.0. OpenFreeMap's public server: free, no key, no limit stated | Credit: "OpenFreeMap © OpenMapTiles, data from OpenStreetMap" |
 | Airports and runways | OurAirports (`ourairports.com`) | Public domain | Cut down by `tools/build_airports.py` into `site/data/airports.json` |
 | Live weather | Open-Meteo | CC BY 4.0, free for non-commercial use | |
-| Airport weather reports | NOAA Aviation Weather Center | Public domain | Only through `serve.py` here; a published copy needs a small route of its own or does without them |
+| Airport weather reports | NOAA Aviation Weather Center | Public domain | Through `serve.py` here, and on the site through the route Tokyo Flight's Worker has at tokyo.johngresh.org |
 | Clouds on the globe | NASA GIBS, VIIRS (NOAA-20) corrected reflectance | Public domain; NASA asks to be credited | Credited as "NASA EOSDIS GIBS" |
 | City lights on the globe | NASA GIBS, VIIRS Black Marble 2016 | Public domain; NASA asks to be credited | Same |
 | Place search | Open-Meteo geocoding (GeoNames data) | CC BY 4.0 | What is typed in the search box is sent to it |

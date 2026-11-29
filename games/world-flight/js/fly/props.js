@@ -132,6 +132,17 @@ export const PAINT = {
   rough: /* glsl */`
     roughnessFactor = clamp( roughnessFactor - 0.10 * pT + 0.25 * pLow * pGr + 0.30 * pTop + 0.35 * pChip, 0.2, 0.96 );`,
 };
+const CARTON = {
+  color: /* glsl */`
+    // board: a slow change of tone, the flutes inside showing as faint upright lines, the fibre, and a few patches
+    // rubbed darker. The fine parts fade out before they are smaller than a pixel, so nothing sparkles from across the floor.
+    float cPx = length( fwidth( vWp ) ), cNear = 1.0 - smoothstep( 0.0012, 0.0050, cPx ), cMid = 1.0 - smoothstep( 0.003, 0.012, cPx );
+    float cT = apFbm( vWp.xz * 7.0 + vWp.y * 5.0 );
+    float cF = apNoise( vec2( ( vWp.x + vWp.z ) * 165.0, vWp.y * 2.5 ) ), cG = apNoise( vec2( vWp.x * 410.0 + vWp.z * 370.0, vWp.y * 390.0 ) );
+    diffuseColor.rgb *= ( 0.91 + 0.14 * cT ) * ( 1.0 + 0.055 * cMid * ( cF - 0.5 ) ) * ( 1.0 + 0.09 * cNear * ( cG - 0.5 ) );
+    diffuseColor.rgb *= 1.0 - 0.10 * smoothstep( 0.60, 0.88, apNoise( vec2( vWp.x * 9.0 + vWp.z * 11.0, vWp.y * 8.0 ) + 3.7 ) );`,
+  rough: 'roughnessFactor = clamp( roughnessFactor + 0.08 * ( cT - 0.5 ), 0.6, 1.0 );',
+};
 const TYRE = {
   color: /* glsl */`
     float tD = apNoise( vWp.xz * 43.0 + vWp.y * 31.0 );
@@ -141,10 +152,18 @@ const TYRE = {
 /* ------------------------------------------------------------------ pictures: dials, lettering, signs */
 // One canvas, several parts. `uv` gives each part as [u0, v0, u1, v1].
 function makeArt() {
-  const W = 1024, Hh = 1024, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const W = 1024, Hh = 1280, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
   const c = cv.getContext('2d'), uv = {};
-  const part = (name, x, y, w, h, draw) => { c.save(); c.translate(x, y); c.beginPath(); c.rect(0, 0, w, h); c.clip(); draw(w, h); c.restore(); uv[name] = [x / W, 1 - (y + h) / Hh, (x + w) / W, 1 - y / Hh]; };
-  const text = (s, x, y, px, col = '#e9e6dc', align = 'center', weight = '700') => { c.font = `${weight} ${px}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; c.textAlign = align; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); };
+  let PW = 1e9;                                       // the width of the part being drawn: lettering is made to fit inside it
+  const part = (name, x, y, w, h, draw) => { c.save(); c.translate(x, y); c.beginPath(); c.rect(0, 0, w, h); c.clip(); PW = w; draw(w, h); PW = 1e9; c.restore(); uv[name] = [x / W, 1 - (y + h) / Hh, (x + w) / W, 1 - y / Hh]; };
+  // A device without the narrow face draws the same words wider, and they ran off the plate's edge: so a line that
+  // would not fit is set smaller until it does.
+  const text = (s, x, y, px, col = '#e9e6dc', align = 'center', weight = '700') => {
+    const f = (q) => `${weight} ${q}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; c.font = f(px);
+    const room = align === 'center' ? 2 * Math.min(x, PW - x) - 10 : align === 'left' ? PW - x - 6 : x - 6, m = c.measureText(s).width;
+    if (room > 0 && m > room) c.font = f(Math.max(6, Math.floor(px * room / m)));
+    c.textAlign = align; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y);
+  };
   const worn = (w, h, n, r) => { c.save(); c.globalCompositeOperation = 'destination-out'; let q = 7; for (let i = 0; i < n; i++) { q = (q * 16807) % 2147483647; const x = q % w; q = (q * 16807) % 2147483647; const y = q % h; q = (q * 16807) % 2147483647; c.globalAlpha = 0.25 + (q % 60) / 100; c.beginPath(); c.arc(x, y, 0.6 + (q % 100) / 100 * r, 0, 7); c.fill(); } c.restore(); };
 
   // the power unit's control panel
@@ -190,12 +209,51 @@ function makeArt() {
   notice('ears', 250, '#1c57a8', 'NOTICE', ['EAR PROTECTION', 'when engines', 'are running'], (x, y) => { c.fillStyle = '#1c57a8'; c.beginPath(); c.arc(x, y, 50, 0, 7); c.fill(); c.strokeStyle = '#f4f1e6'; c.lineWidth = 8; c.beginPath(); c.arc(x, y - 2, 27, PI, 0); c.stroke(); c.fillStyle = '#f4f1e6'; c.fillRect(x - 38, y - 6, 16, 32); c.fillRect(x + 22, y - 6, 16, 32); });
   notice('smoke', 500, '#b3251c', 'NO SMOKING', ['NO NAKED LIGHTS', 'Fuel and oxygen', 'in this building'], (x, y) => { c.fillStyle = '#191919'; c.fillRect(x - 36, y - 5, 58, 12); c.fillStyle = '#8b8b8b'; c.fillRect(x + 22, y - 5, 14, 12); c.strokeStyle = '#b3251c'; c.lineWidth = 9; c.beginPath(); c.arc(x, y, 50, 0, 7); c.stroke(); c.beginPath(); c.moveTo(x - 35, y - 35); c.lineTo(x + 35, y + 35); c.stroke(); });
   part('fire', 750, 550, 150, 200, (w, h) => { c.fillStyle = '#b3251c'; c.fillRect(0, 0, w, h); c.fillStyle = '#f4f1e6'; c.fillRect(56, 60, 38, 84); c.beginPath(); c.arc(75, 60, 19, PI, 0); c.fill(); c.fillRect(66, 28, 18, 16); c.fillRect(84, 30, 30, 7); text('FIRE POINT', w / 2, 172, 22, '#f4f1e6'); });
+  // what is stuck and stencilled on the stores: a carrier's label, the two usual stickers, a tin's label, lettering
+  part('ship', 310, 410, 220, 130, (w, h) => {
+    c.fillStyle = '#efece2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#1a1a1a'; c.lineWidth = 2; c.strokeRect(3, 3, w - 6, h - 6);
+    c.fillStyle = '#1a1a1a'; c.fillRect(3, 3, w - 6, 20); text('PRIORITY  ·  AOG', w / 2, 14, 14, '#efece2');
+    text('TO: HANGAR 3, STORES', 12, 40, 13, '#1a1a1a', 'left'); text('P/N 805-2291-04    QTY 2', 12, 58, 12, '#1a1a1a', 'left', '400'); text('HANDLE WITH CARE', 12, 75, 12, '#1a1a1a', 'left', '400');
+    let q = 5; for (let x = 12; x < w - 14;) { q = (q * 16807) % 2147483647; const bw = 1 + (q % 4); c.fillRect(x, 88, bw, 32); x += bw + 1 + ((q >> 3) % 3); }
+  });
+  part('fragile', 540, 410, 200, 130, (w, h) => {
+    c.fillStyle = '#b3251c'; c.fillRect(0, 0, w, h); c.strokeStyle = '#f4f1e6'; c.lineWidth = 3; c.strokeRect(6, 6, w - 12, h - 12); text('FRAGILE', w / 2 + 22, 50, 40, '#f4f1e6'); text('HANDLE WITH CARE', w / 2 + 22, 92, 16, '#f4f1e6');
+    c.strokeStyle = '#f4f1e6'; c.lineWidth = 4; c.beginPath(); c.moveTo(22, 32); c.lineTo(52, 32); c.lineTo(46, 62); c.lineTo(28, 62); c.closePath(); c.stroke(); c.beginPath(); c.moveTo(37, 62); c.lineTo(37, 92); c.moveTo(24, 94); c.lineTo(50, 94); c.stroke();
+  });
+  part('up', 750, 410, 130, 130, (w, h) => {
+    c.fillStyle = '#efece2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#1a1a1a'; c.lineWidth = 4; c.strokeRect(4, 4, w - 8, h - 8); c.fillStyle = '#1a1a1a';
+    for (const x of [44, 86]) { c.beginPath(); c.moveTo(x, 18); c.lineTo(x + 20, 46); c.lineTo(x + 7, 46); c.lineTo(x + 7, 88); c.lineTo(x - 7, 88); c.lineTo(x - 7, 46); c.lineTo(x - 20, 46); c.closePath(); c.fill(); }
+    c.fillRect(22, 94, 86, 6); text('THIS WAY UP', w / 2, 114, 15, '#1a1a1a');
+  });
+  part('haz', 890, 410, 130, 130, (w, h) => {
+    c.fillStyle = '#efece2'; c.fillRect(0, 0, w, h); c.save(); c.translate(w / 2, h / 2); c.rotate(Math.PI / 4); c.fillStyle = '#c0261c'; c.fillRect(-42, -42, 84, 84); c.strokeStyle = '#1a1a1a'; c.lineWidth = 3; c.strokeRect(-42, -42, 84, 84); c.restore();
+    text('FLAMMABLE', w / 2, h / 2 + 12, 13, '#f4f1e6'); text('3', w / 2, h / 2 + 34, 16, '#f4f1e6'); c.fillStyle = '#f4f1e6'; c.beginPath(); c.moveTo(w / 2, 34); c.quadraticCurveTo(w / 2 + 14, 52, w / 2, 62); c.quadraticCurveTo(w / 2 - 14, 52, w / 2, 34); c.fill();
+  });
+  part('tinA', 900, 550, 124, 100, (w, h) => { c.fillStyle = '#d8d4c6'; c.fillRect(0, 0, w, h); c.fillStyle = '#1f4f8a'; c.fillRect(0, 0, w, 34); text('AERO', w / 2, 18, 22, '#f4f1e6'); text('ZINC CHROMATE', w / 2, 52, 13, '#1a1a1a'); text('PRIMER', w / 2, 70, 16, '#1a1a1a'); text('1 US GAL', w / 2, 88, 11, '#1a1a1a', 'center', '400'); });
+  part('tinB', 900, 660, 124, 100, (w, h) => { c.fillStyle = '#e6c21c'; c.fillRect(0, 0, w, h); c.fillStyle = '#1a1a1a'; c.fillRect(0, 62, w, 38); text('TURBINE', w / 2, 20, 20, '#1a1a1a'); text('OIL', w / 2, 44, 22, '#1a1a1a'); text('MIL-L-23699', w / 2, 80, 13, '#e6c21c'); });
+  part('stnA', 770, 230, 254, 40, (w, h) => { text('ENGINE SPARES', w / 2, h / 2 + 1, 30, '#e8e4d2'); worn(w, h, 90, 1.5); });
+  part('stnB', 770, 275, 254, 42, (w, h) => { text('GROUND KIT 2 OF 4', w / 2, h / 2 + 1, 27, '#e8e4d2'); worn(w, h, 90, 1.5); });
+  part('load', 750, 760, 150, 110, (w, h) => { c.fillStyle = '#e6c21c'; c.fillRect(0, 0, w, h); c.strokeStyle = '#1a1a1a'; c.lineWidth = 4; c.strokeRect(3, 3, w - 6, h - 6); text('MAX LOAD', w / 2, 26, 20, '#1a1a1a'); text('800 kg', w / 2, 60, 34, '#1a1a1a'); text('PER LEVEL, EVENLY SPREAD', w / 2, 92, 10, '#1a1a1a'); });
   // the bay's name: a painted board across the back wall, twenty years old
   part('bay', 0, 880, 1024, 144, (w, h) => {
     c.fillStyle = '#172330'; c.fillRect(0, 0, w, h); c.strokeStyle = '#d9d6ca'; c.lineWidth = 4; c.strokeRect(9, 9, w - 18, h - 18);
     text('HANGAR', 300, h / 2 + 5, 104, '#e4e1d6'); text('3', 560, h / 2 + 5, 128, '#e9a13b'); text('MAINTENANCE', 800, h / 2 - 20, 34, '#e4e1d6'); text('KEEP THE DOORS CLEAR', 800, h / 2 + 26, 24, '#e4e1d6');
     c.globalAlpha = 0.16; c.fillStyle = '#0a0f14'; let q = 11; for (let i = 0; i < 420; i++) { q = (q * 16807) % 2147483647; const x = q % w; q = (q * 16807) % 2147483647; const y = q % h; c.fillRect(x, y, 1 + (q % 3), 6 + (q % 40)); } c.globalAlpha = 1;
   });
+  // more of the same kinds, so that a wall of stores does not say one thing twenty times
+  [ 'WHEEL AND BRAKE', 'TIE-DOWN GEAR', 'PITOT COVERS', 'JACK PADS', 'CANOPY COVER', 'GROUND KIT 1 OF 4' ].forEach((t, i) =>
+    part('stn' + 'CDEFGH'[i], 2 + (i % 3) * 341, 1030 + Math.floor(i / 3) * 62, 336, 54, (w, h) => { text(t, w / 2, h / 2 + 1, 40, '#e8e4d2'); worn(w, h, 150, 1.9); }));
+  const ship = (name, x, head, band, lines, bars) => part(name, x, 1156, 220, 120, (w, h) => {
+    c.fillStyle = '#efece2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#1a1a1a'; c.lineWidth = 2; c.strokeRect(3, 3, w - 6, h - 6);
+    c.fillStyle = band; c.fillRect(3, 3, w - 6, 20); text(head, w / 2, 14, 14, '#efece2');
+    lines.forEach((t, i) => text(t, 12, 38 + i * 17, i ? 12 : 13, '#1a1a1a', 'left', i ? '400' : '700'));
+    let q = bars; for (let bx = 12; bx < w - 70;) { q = (q * 16807) % 2147483647; const bw = 1 + (q % 4); c.fillStyle = '#1a1a1a'; c.fillRect(bx, 84, bw, 28); bx += bw + 1 + ((q >> 3) % 3); }
+    c.strokeStyle = '#1a1a1a'; c.lineWidth = 2; c.strokeRect(w - 58, 80, 46, 34); text(String(bars % 90 + 10), w - 35, 98, 22, '#1a1a1a');
+  });
+  ship('ship2', 2, 'ROUTINE  ·  STOCK', '#1a1a1a', ['TO: HANGAR 3, STORES', 'P/N 805-0417-11    QTY 12', 'BATCH 26-0931'], 23);
+  ship('ship3', 228, 'SERVICEABLE', '#1f6b3a', ['INSPECTED AND RELEASED', 'P/N 49B-3306-02    QTY 1', 'SHELF LIFE: SEE TAG'], 57);
+  part('tinC', 456, 1156, 124, 100, (w, h) => { c.fillStyle = '#a3211a'; c.fillRect(0, 0, w, h); c.fillStyle = '#efece2'; c.fillRect(0, 36, w, 40); text('HYDRAULIC', w / 2, 14, 17, '#efece2'); text('FLUID', w / 2, 29, 13, '#efece2'); text('MIL-H-5606', w / 2, 56, 17, '#1a1a1a'); text('1 US GAL', w / 2, 88, 11, '#efece2', 'center', '400'); });
+  part('tinD', 584, 1156, 124, 100, (w, h) => { c.fillStyle = '#2f3a36'; c.fillRect(0, 0, w, h); c.fillStyle = '#d9d2b8'; c.fillRect(8, 10, w - 16, 52); text('AIRCRAFT', w / 2, 26, 16, '#1a1a1a'); text('GREASE', w / 2, 46, 18, '#1a1a1a'); text('MIL-G-81322', w / 2, 80, 13, '#d9d2b8'); });
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   return { tex, uv };
 }
@@ -207,12 +265,15 @@ export function propMaterials(std) {
   const decal = (extra = {}) => { const m = std('plain', 0xffffff, 0.62, 0); m.map = art.tex; m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.userData.flat = true; Object.assign(m, extra); return m; };
   const exit = decal(); exit.emissive = new THREE.Color(0xffffff); exit.emissiveMap = art.tex; exit.emissiveIntensity = 0.55; exit.transparent = false; exit.depthWrite = true;
   return {
-    art, decal: decal(), exit,
+    art, decal: decal(), exit, label: decal({ side: THREE.DoubleSide }),
     yellow: std('paint', 0xb98708, 0.46, 0.0, PAINT), red: std('paint', 0x8a1712, 0.42, 0.0, PAINT), green: std('paint', 0x1f4a33, 0.44, 0.0, PAINT), white: std('paint', 0xb9b6aa, 0.5, 0.0, PAINT), blue: std('paint', 0x23415f, 0.45, 0.0, PAINT),
     frame: std('paint', 0x1b1d20, 0.55, 0.3, PAINT), slat: std('plain', 0x26292c, 0.5, 0.5), black: std('plain', 0x08090a, 0.75, 0.1),
     tyre: std('tyre', 0x0b0b0c, 0.9, 0, TYRE), rim: std('paint', 0x6d7073, 0.5, 0.4, PAINT), zinc: std('plain', 0x8f9396, 0.42, 0.85), steel: std('plain', 0x4a4e52, 0.48, 0.8),
     hose: std('plain', 0x0d0d0e, 0.62, 0), rope: std('plain', 0x8f8468, 0.95, 0), amber: (() => { const m = std('plain', 0xc8780a, 0.25, 0); m.emissive = new THREE.Color(0x6a2c00); m.emissiveIntensity = 0.35; return m; })(),
     lens: std('plain', 0x7a0d0a, 0.2, 0.1), heat: std('plain', 0x2a2420, 0.7, 0.6),
+    carton: std('carton', 0x8d6a40, 0.86, 0, CARTON), carton2: std('carton', 0x9c7c52, 0.86, 0, CARTON), tape: std('plain', 0xb89a62, 0.42, 0), tapeC: std('plain', 0xcfd3d2, 0.25, 0),
+    toteGrey: std('plain', 0x50565c, 0.55, 0), toteBlue: std('plain', 0x1d3f6e, 0.5, 0), toteLid: std('plain', 0x23262a, 0.6, 0), binRed: std('plain', 0x8f1a14, 0.5, 0), binYel: std('plain', 0xb98708, 0.5, 0),
+    orange: std('paint', 0xb4450c, 0.5, 0.1, PAINT), deck: std('carton', 0x7d6038, 0.8, 0, CARTON), tin: std('plain', 0x9a9d9f, 0.32, 0.9),
   };
 }
 
@@ -436,5 +497,120 @@ export function jack(K, M, top = 0.74) {
   K.cyl(M.red, 0.058, 0.44, 0, 0.36, 0, 'y', 18).cyl(M.frame, 0.066, 0.05, 0, 0.555, 0, 'y', 18).cyl(M.zinc, 0.036, top - 0.62, 0, 0.58 + (top - 0.62) / 2, 0, 'y', 16).cyl(M.zinc, 0.022, 0.09, 0, top - 0.005, 0, 'y', 12);
   K.put(M.frame, new THREE.SphereGeometry(0.034, 14, 8, 0, PI * 2, 0, H), 0, top + 0.04, 0).cyl(M.frame, 0.034, 0.02, 0, top + 0.03, 0, 'y', 14);
   K.box(M.frame, 0.07, 0.07, 0.09, 0.085, 0.20, 0, 0.008).rod(M.zinc, [0.11, 0.21, 0], [0.42, 0.52, 0], 0.011, 8).rod(M.black, [0.36, 0.46, 0], [0.43, 0.53, 0], 0.016, 10);
+  return K;
+}
+
+/* ------------------------------------------------------------------ the stores */
+const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+// What stands on a shelf, built looking down -x (the aisle side); (x, y, z) is the middle of the foot of its front edge's
+// span: x across the shelf's depth (0 = shelf's front edge towards the aisle is at -0.42), z along it.
+function carton(K, M, w, h, d, x, y, z, seed) {
+  const m = rnd(seed) > 0.5 ? M.carton : M.carton2, ry = (rnd(seed + 1) - 0.5) * 0.14, c = Math.cos(ry), s = Math.sin(ry);
+  const at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  K.box(m, d, h, w, x, y + h / 2, z, 0.006, 0, ry);
+  // tape: along the top where the flaps meet, and down each end a hand's width
+  const clear = rnd(seed + 2) > 0.6, T = clear ? M.tapeC : M.tape;
+  K.box(T, 0.05, 0.0016, w + 0.002, x, y + h + 0.0006, z, 0.0005, 0, ry);
+  for (const e of [-1, 1]) { const [px, pz] = at(0, e * (w / 2 + 0.0006)); K.box(T, 0.05, 0.085, 0.0014, px, y + h - 0.042, pz, 0.0005, 0, ry); }
+  // the flaps' own joint across the top, each side of the tape
+  K.box(M.black, d - 0.01, 0.0008, 0.003, x, y + h + 0.0004, z, 0.0003, 0, ry);
+  // what is stuck on the face towards the aisle
+  const face = -d / 2 - 0.0012, r = rnd(seed + 3);
+  if (r > 0.25) { const lw = Math.min(0.17, w * 0.5), [px, pz] = at(face, (rnd(seed + 4) - 0.5) * (w - lw - 0.05)); K.plate(M.decal, lw, lw * 0.59, M.art.uv[['ship', 'ship2', 'ship3'][Math.floor(rnd(seed + 9) * 3)]], px, y + h * (0.52 + 0.2 * rnd(seed + 5)), pz, 0, ry - H + (rnd(seed + 10) - 0.5) * 0.06); }
+  if (r > 0.62 && h > 0.26) { const which = rnd(seed + 6) > 0.5 ? 'fragile' : 'up', lw = which === 'up' ? 0.09 : 0.13, lh = which === 'up' ? 0.09 : 0.085, [px, pz] = at(face, (rnd(seed + 7) > 0.5 ? 1 : -1) * (w / 2 - lw / 2 - 0.03)); K.plate(M.decal, lw, lh, M.art.uv[which], px, y + 0.03 + lh / 2, pz, 0, ry - H + (rnd(seed + 8) - 0.5) * 0.1); }
+}
+function tote(K, M, w, h, d, x, y, z, seed) {
+  const body = rnd(seed) > 0.5 ? M.toteGrey : M.toteBlue;
+  K.box(body, d - 0.03, h - 0.03, w - 0.03, x, y + (h - 0.03) / 2, z, 0.02, 0, 0, 0, 2).box(body, d, 0.03, w, x, y + h - 0.045, z, 0.008);
+  K.box(M.toteLid, d + 0.012, 0.028, w + 0.012, x, y + h - 0.014, z, 0.009);
+  for (const e of [-1, 1]) K.box(M.toteLid, 0.05, 0.03, 0.13, x, y + h - 0.075, z + e * (w / 2 - 0.004), 0.008);                  // grips at the ends
+  K.box(M.white, 0.004, 0.06, 0.11, x - d / 2 + 0.012, y + h * 0.5, z, 0.002);                                                    // card holder
+  for (const e of [-0.28, 0.28]) K.box(M.toteLid, 0.006, h - 0.10, 0.014, x - d / 2 + 0.014, y + (h - 0.03) / 2, z + e * w, 0.002);   // ribs
+}
+const STN = ['stnA', 'stnC', 'stnB', 'stnD', 'stnE', 'stnF', 'stnG', 'stnH'];
+let stnN = 0;
+function crate(K, M, w, h, d, x, y, z, seed) {
+  K.box(M.green, d, h, w, x, y + h / 2, z, 0.008, 0, 0, 0, 2);
+  for (const e of [-1, 1]) K.box(M.green, d + 0.012, 0.035, 0.035, x, y + h - 0.05, z + e * (w / 2 - 0.05), 0.006).box(M.green, d + 0.012, 0.035, 0.035, x, y + 0.05, z + e * (w / 2 - 0.05), 0.006);
+  K.box(M.black, d + 0.004, 0.004, w + 0.004, x, y + h * 0.72, z, 0.001);                                                          // the lid's joint
+  for (const e of [-0.25, 0.25]) K.box(M.zinc, 0.012, 0.07, 0.035, x - d / 2 - 0.004, y + h * 0.72, z + e * w, 0.003).box(M.black, 0.008, 0.02, 0.02, x - d / 2 - 0.011, y + h * 0.72 - 0.02, z + e * w, 0.002);
+  for (const e of [-1, 1]) K.tube(M.rope, [[x - 0.07, y + h * 0.5, z + e * (w / 2 + 0.004)], [x - 0.04, y + h * 0.5 - 0.05, z + e * (w / 2 + 0.03)], [x + 0.04, y + h * 0.5 - 0.05, z + e * (w / 2 + 0.03)], [x + 0.07, y + h * 0.5, z + e * (w / 2 + 0.004)]], 0.007, 6);
+  K.plate(M.decal, Math.min(w * 0.7, 0.44), Math.min(w * 0.7, 0.44) * 0.16, M.art.uv[STN[(stnN++ * 5 + 2) % 8]], x - d / 2 - 0.0012, y + h * 0.36, z, 0, -H);
+}
+function tins(K, M, n, x, y, z, seed) {
+  for (let i = 0; i < n; i++) {
+    const r = 0.085, h = 0.19, zz = z + (i - (n - 1) / 2) * 0.185, xx = x + (rnd(seed + i) - 0.5) * 0.05, two = rnd(seed + i + 9) > 0.6;
+    for (let k = 0; k < (two ? 2 : 1); k++) {
+      const yy = y + k * (h + 0.004), kind = ['tinA', 'tinB', 'tinC', 'tinD'][Math.floor(rnd(seed + i * 7 + k * 3) * 4)];
+      K.cyl(M.tin, r, h, xx, yy + h / 2, zz, 'y', 22).cyl(M.tin, r + 0.004, 0.008, xx, yy + h - 0.004, zz, 'y', 22).cyl(M.tin, r + 0.004, 0.008, xx, yy + 0.004, zz, 'y', 22).cyl(M.toteLid, r - 0.012, 0.004, xx, yy + h + 0.001, zz, 'y', 18);
+      // the label, bent round the side that faces the aisle
+      const g = new THREE.CylinderGeometry(r + 0.0012, r + 0.0012, h * 0.72, 14, 1, true, Math.PI + 0.5 * Math.PI - 1.15, 2.3), U = g.attributes.uv.array, uv = M.art.uv[kind];
+      for (let j = 0; j < U.length; j += 2) { U[j] = uv[0] + U[j] * (uv[2] - uv[0]); U[j + 1] = uv[1] + U[j + 1] * (uv[3] - uv[1]); }
+      K.put(M.label, g, xx, yy + h * 0.5, zz);
+      K.rod(M.zinc, [xx - 0.02, yy + h + 0.004, zz - r + 0.006], [xx - 0.02, yy + h + 0.004, zz + r - 0.006], 0.0025, 5);           // the wire handle, lying on the lid
+    }
+  }
+}
+function bins(K, M, n, x, y, z, seed) {
+  for (let i = 0; i < n; i++) {
+    const w = 0.15, h = 0.13, d = 0.30, zz = z + (i - (n - 1) / 2) * 0.165, col = [M.binRed, M.binYel, M.toteBlue][Math.floor(rnd(seed + i) * 3)];
+    K.box(col, d, h, w, x, y + h / 2, zz, 0.008).box(M.toteLid, d - 0.02, 0.006, w - 0.02, x - 0.01, y + h - 0.012, zz, 0.002);
+    K.box(col, 0.02, 0.05, w, x - d / 2 - 0.006, y + 0.04, zz, 0.006, 0, 0, -0.5).box(M.white, 0.003, 0.03, 0.08, x - d / 2 - 0.018, y + 0.055, zz, 0.001, 0, 0, -0.5);
+  }
+}
+// Pallet racking along a wall that is at +x of it, `bays` long from z0: blue frames, orange beams, board decks, loaded.
+// Everything on it is turned towards the aisle (-x).
+export function racking(K, M, x0, z0, bays = 3, bayLen = 2.9, levels = [0.14, 1.02, 1.90, 2.78]) {
+  const D = 0.90, top = 3.25, len = bays * bayLen;
+  stnN = 0;
+  K.mark(D + 0.9, len + 0.8, x0, z0 + len / 2, 0.9);
+  // frames: two uprights with a foot each, braced, one at every bay's end
+  for (let b = 0; b <= bays; b++) {
+    const z = z0 + b * bayLen;
+    for (const e of [-1, 1]) { K.box(M.blue, 0.075, top, 0.055, x0 + e * (D / 2 - 0.04), top / 2, z, 0.008); K.box(M.frame, 0.13, 0.008, 0.11, x0 + e * (D / 2 - 0.04), 0.004, z, 0.002); }
+    for (const y of [0.18, 1.2, 2.2, 3.1]) K.rod(M.blue, [x0 - D / 2 + 0.04, y, z], [x0 + D / 2 - 0.04, y, z], 0.012, 6);
+    for (const [ya, yb] of [[0.18, 1.2], [1.2, 2.2], [2.2, 3.1]]) K.rod(M.blue, [x0 - D / 2 + 0.04, ya, z], [x0 + D / 2 - 0.04, yb, z], 0.011, 6);
+    K.box(M.yellow, 0.14, 0.32, 0.14, x0 - D / 2 + 0.03, 0.16, z, 0.02);                                                           // the guard round the foot on the aisle side
+  }
+  // beams, decks and loads
+  let seed = 11;
+  for (let b = 0; b < bays; b++) {
+    const zc = z0 + (b + 0.5) * bayLen, L = bayLen - 0.07;
+    for (let k = 0; k < levels.length; k++) {
+      const y = levels[k], yd = y + 0.055;
+      if (k > 0) {
+        for (const e of [-1, 1]) { K.box(M.orange, 0.05, 0.10, L, x0 + e * (D / 2 - 0.04), y, zc, 0.01); for (const s2 of [-1, 1]) K.box(M.orange, 0.012, 0.16, 0.05, x0 + e * (D / 2 - 0.04) - e * 0.03, y - 0.01, zc + s2 * (L / 2 - 0.02), 0.003); }
+        for (let i = 0; i < 6; i++) K.box(M.deck, D - 0.10, 0.018, L / 6 - 0.012, x0, yd, zc - L / 2 + (i + 0.5) * L / 6, 0.003);
+        if (k === 2) K.plate(M.decal, 0.15, 0.11, M.art.uv.load, x0 - D / 2 + 0.014, y, zc + (b - 1) * 0.3, 0, -H);
+      }
+      // the load: items laid along the shelf until it is full, each kind with its own gap
+      const base = k === 0 ? 0.0 : yd + 0.009, room = (k + 1 < levels.length ? levels[k + 1] - 0.06 : top + 0.5) - base, xf = x0 - 0.06;
+      let z = zc - L / 2 + 0.10;
+      while (z < zc + L / 2 - 0.25) {
+        const r = rnd(seed++), left = zc + L / 2 - 0.08 - z;
+        if (r < 0.42) {
+          const w = Math.min(0.34 + 0.34 * rnd(seed++), left), h = Math.min(0.24 + 0.34 * rnd(seed++), room - 0.05), d = 0.44 + 0.2 * rnd(seed++);
+          if (w < 0.26) break;
+          carton(K, M, w, h, d, xf, base, z + w / 2, seed); seed += 9;
+          if (rnd(seed++) > 0.55 && h < room - 0.36 && w > 0.4) { const w2 = w * (0.6 + 0.3 * rnd(seed++)), h2 = Math.min(0.2 + 0.14 * rnd(seed++), room - h - 0.06); carton(K, M, w2, h2, d * 0.8, xf + 0.03, base + h + 0.002, z + w / 2 + (rnd(seed++) - 0.5) * (w - w2), seed); seed += 9; }
+          z += w + 0.05 + 0.08 * rnd(seed++);
+        } else if (r < 0.60) {
+          const w = Math.min(0.58, left); if (w < 0.5) break;
+          tote(K, M, w, 0.32, 0.40, xf, base, z + w / 2, seed++);
+          if (room > 0.72 && rnd(seed++) > 0.4) tote(K, M, w, 0.32, 0.40, xf, base + 0.305, z + w / 2, seed++);
+          z += w + 0.06;
+        } else if (r < 0.76) {
+          const w = Math.min(0.62 + 0.3 * rnd(seed++), left), h = Math.min(0.30 + 0.16 * rnd(seed++), room - 0.05); if (w < 0.5) break;
+          crate(K, M, w, h, 0.46, xf, base, z + w / 2, seed++); z += w + 0.07;
+        } else if (r < 0.90) {
+          const n = Math.min(2 + Math.floor(rnd(seed++) * 3), Math.floor(left / 0.19)); if (n < 1) break;
+          tins(K, M, n, xf - 0.16, base, z + n * 0.0925, seed); seed += 12; z += n * 0.185 + 0.07;
+        } else {
+          const n = Math.min(3 + Math.floor(rnd(seed++) * 3), Math.floor(left / 0.17)); if (n < 2) break;
+          bins(K, M, n, xf - 0.10, base, z + n * 0.0825, seed); seed += 6; z += n * 0.165 + 0.07;
+        }
+      }
+    }
+  }
   return K;
 }

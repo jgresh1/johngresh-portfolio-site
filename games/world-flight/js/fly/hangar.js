@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, makeSky, ATMO } from '../atmo.js';
-import { Kit, propMaterials, powerCart, towBar, chocks, cabinet, extinguisher, bottleTrolley, wheelRack, pallet, jack } from './props.js';
+import { Kit, propMaterials, powerCart, towBar, chocks, cabinet, extinguisher, bottleTrolley, wheelRack, pallet, jack, racking } from './props.js';
 
 const W = 42, ZF = -24, ZB = 22, H = 12.4, DOOR_W = 27, DOOR_H = 9.2;        // inside width, front and back walls, eaves, door opening
 const ROWS = [14, 5, -4, -13];                                                 // lamp banks, back to front
@@ -168,18 +168,6 @@ export class Hangar {
       B.cyl(M.red, 0.34, 0.14, sx * (W / 2 - 0.14), 1.35, -20.5, 0, Math.PI / 2, 22).cyl(M.dark, 0.1, 0.16, sx * (W / 2 - 0.14), 1.35, -20.5, 0, Math.PI / 2, 12).box(M.red, 0.05, 0.5, 0.42, sx * (W / 2 - 0.05), 2.05, -20.5);
       B.box(M.grey, 0.5, 0.06, ZB - ZF - 3, sx * (W / 2 - 1.6), H - 2.25, (ZB + ZF) / 2);
     }
-    // racking down the starboard wall: three bays of uprights and shelves, loaded with crates and tins
-    for (let b = 0; b < 3; b++) {
-      const z0 = -6 + b * 2.9, x0 = W / 2 - 1.15;
-      for (const dz of [0, 2.7]) for (const dx of [-0.4, 0.4]) B.box(M.steel, 0.06, 3.0, 0.06, x0 + dx, 1.5, z0 + dz);
-      for (let k = 0; k < 4; k++) {
-        B.box(M.steel, 0.9, 0.04, 2.76, x0, 0.25 + k * 0.85, z0 + 1.35);
-        for (let i = 0; i < 4; i++) {
-          const r = Math.abs(Math.sin((b * 17 + k * 7 + i * 3) * 12.9898) * 43758.5453) % 1, w = 0.38 + 0.22 * r, h = 0.26 + 0.34 * ((r * 7) % 1);
-          if (r > 0.18) B.box(r > 0.72 ? M.grey : r > 0.5 ? M.green : M.card, 0.6, h, w, x0, 0.27 + k * 0.85 + h / 2, z0 + 0.35 + i * 0.66, (r - 0.5) * 0.12);
-        }
-      }
-    }
     // an oil drum on a dolly, a row of cones
     B.cyl(M.dark, 0.29, 0.88, -13.2, 0.56, 9.4).box(M.steel, 0.7, 0.05, 0.7, -13.2, 0.1, 9.4);
     for (let i = 0; i < 5; i++) { B.add(M.orange, new THREE.ConeGeometry(0.13, 0.5, 14), -15.5, 0.27, -19 + i * 1.2); B.box(M.orange, 0.3, 0.03, 0.3, -15.5, 0.015, -19 + i * 1.2); }
@@ -207,6 +195,8 @@ export class Hangar {
     wheelRack(K.at(-12.2, 20.6, 0.04), P);
     pallet(K.at(-1.6, 20.0, 0.07), P, M.wood, M.card);
     jack(K.at(2.6, 20.4, 0.3), P); jack(K.at(4.1, 20.7, 1.4), P, 0.82);
+    // the stores along the starboard wall: three bays of pallet racking, loaded
+    racking(K.at(0, 0, 0), P, W / 2 - 1.15, -6, 3);
     // The shell's own detail. Rails along the walls between the columns; the back wall gets columns of its own with
     // wind bracing in the end bays, a way out with a lit sign over it, notices beside it, and the bay's name on a
     // painted board across the middle.

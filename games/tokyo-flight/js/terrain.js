@@ -462,8 +462,8 @@ export class GroundBake {
   constructor(renderer, terrain, res = [4096, 2048]) {
     this.renderer = renderer; this.terrain = terrain;
     this.levels = [
-      { size: 3600, res: res[0], tex: 'tGroundA', st: 'uGroundA', gap: 500, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
-      { size: 28000, res: res[1], tex: 'tGroundB', st: 'uGroundB', gap: 1500, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
+      { size: 3600, res: res[0], tex: 'tGroundA', st: 'uGroundA', gap: 900, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
+      { size: 28000, res: res[1], tex: 'tGroundB', st: 'uGroundB', gap: 3000, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
     ];
     for (const L of this.levels) {
       L.rt = new THREE.WebGLRenderTarget(L.res, L.res, { depthBuffer: true, type: THREE.UnsignedByteType });
@@ -502,12 +502,17 @@ export class GroundBake {
     camera.getWorldDirection(f);
     const alt = Math.max(camera.position.y - groundY, 5);
     const fl = Math.hypot(f.x, f.z) || 1;
+    let drawn = false;
     for (const L of this.levels) {
       const ahead = Math.min(L.size * 0.36, alt / Math.max(-f.y, 0.1));
       const G = L.size / 10;
       const cx = Math.round((camera.position.x + (f.x / fl) * ahead) / G) * G, cz = Math.round((camera.position.z + (f.z / fl) * ahead) / G) * G;
       const moved = cx !== L.cx || cz !== L.cz, stale = L.seen !== this.terrain.changed;
       if (!moved && !(stale && now - L.last > L.gap)) continue;
+      // one level a frame: each is a whole drawing of the ground, and two in one frame was a hitch (the other is
+      // drawn on the next frame; a level never drawn at all is not made to wait)
+      if (drawn && L.last > -1e8) continue;
+      drawn = true;
       L.cx = cx; L.cz = cz; L.last = now; L.seen = this.terrain.changed;
       L.cam.position.set(cx, 12000, cz); L.cam.lookAt(cx, 0, cz); L.cam.updateMatrixWorld();
       const r = this.renderer, prev = r.getRenderTarget(), sm = r.shadowMap.autoUpdate;

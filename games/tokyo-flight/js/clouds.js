@@ -96,7 +96,9 @@ const DN = 64;          // the detail's size each way
 class Noise {
   constructor(renderer) {
     this.renderer = renderer;
-    const o3 = { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter };
+    // (mipmaps: made once, with each picture's last slice. Asked for from the start they were made again after every
+    // one of the 161 slices, a whole 96-cubed picture each time.)
+    const o3 = { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter };
     this.shape = new THREE.WebGL3DRenderTarget(96, 96, 96, o3);
     this.detail = new THREE.WebGL3DRenderTarget(DN, DN, DN, o3);
     this.vary = new THREE.WebGLRenderTarget(256, 256, { ...o3 });
@@ -105,9 +107,9 @@ class Noise {
     this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: frag, uniforms: { uZ: { value: 0 }, uKind: { value: 0 } }, depthTest: false, depthWrite: false });
     this.mesh = new THREE.Mesh(tri, this.mat); this.mesh.frustumCulled = false;
     this.cam = new THREE.Camera();
-    this.jobs = [{ rt: this.vary, kind: 2, z: 0, n: 1 }];
-    for (let z = 0; z < DN; z++) this.jobs.push({ rt: this.detail, kind: 1, z, n: DN });
-    for (let z = 0; z < 96; z++) this.jobs.push({ rt: this.shape, kind: 0, z, n: 96 });
+    this.jobs = [{ rt: this.vary, kind: 2, z: 0, n: 1, last: true }];
+    for (let z = 0; z < DN; z++) this.jobs.push({ rt: this.detail, kind: 1, z, n: DN, last: z === DN - 1 });
+    for (let z = 0; z < 96; z++) this.jobs.push({ rt: this.shape, kind: 0, z, n: 96, last: z === 95 });
     this.total = this.jobs.length;
   }
   get done() { return this.jobs.length === 0; }
@@ -134,7 +136,9 @@ class Noise {
     for (let i = 0; i < n && this.jobs.length; i++) {
       const j = this.jobs.shift();
       this.mat.uniforms.uZ.value = (j.z + 0.5) / j.n; this.mat.uniforms.uKind.value = j.kind;
+      if (j.last) j.rt.texture.generateMipmaps = true;
       r.setRenderTarget(j.rt, j.z); r.render(this.mesh, this.cam);
+      if (j.last) j.rt.texture.generateMipmaps = false;
     }
     r.setRenderTarget(prev); r.autoClear = auto;
     return this.jobs.length === 0;
@@ -156,6 +160,20 @@ uniform float uEvo;          // the clouds' own slow change: a height the noise 
 const float SHAPE = 1.0 / 9600.0, DETAIL = 1.0 / 1100.0;       // the detail's cells: 275, 137 and 69 m across
 const float EMEAN = 0.47;                                       // the detail's average value
 float sat( float x ) { return clamp( x, 0.0, 1.0 ); }
+// The shape is one block of noise 9.6 km across, laid end to end. Read level, it showed: from high up the same heap
+// and the same gap came round every 9.6 km, and towards the horizon the copies stood in rows that read as lines
+// across the cloud. So it is not read level. It is read on a slant that wanders, which puts a different slice of the
+// block's depth under every place: the shapes themselves differ from one copy to the next, and it is some 250 km
+// before a slice comes round again. The ground it is laid on is also bent a little, and turned off the compass,
+// so nothing can line up with north or with the picture's edges. (A column of air still reads a column of the
+// block, so heaps stand upright.) No texture is read for it: a few sines whose lengths share no measure.
+// xy: where on the block; z: how deep in it, metres.
+vec3 unrepeat( vec2 q, float ph ) {
+  vec2 r = vec2( 0.8910 * q.x - 0.4540 * q.y, 0.4540 * q.x + 0.8910 * q.y );
+  r += 700.0 * vec2( sin( q.y * 2.651e-4 + 0.9 + ph ), sin( q.x * 2.0074e-4 + 2.3 + ph ) );
+  float z = dot( q, vec2( 0.371, 0.229 ) ) + 1700.0 * sin( q.x * 1.4996e-4 + q.y * 0.61e-4 + 1.7 + ph ) + 1300.0 * sin( q.y * 1.1004e-4 - q.x * 0.47e-4 + 0.4 + ph );
+  return vec3( r, z );
+}
 // what the report says about a place: r low, g middle, b high cover, a rain; and the slow variation there
 void placeAt( vec2 xz, out vec4 wx, out vec4 vary ) {
   wx = textureLod( tWx, xz * uWxST.xy + uWxST.zw, 0.0 );
@@ -177,12 +195,14 @@ float lowShape( vec3 p, vec4 wx, float lod ) {
   float cu = sat( uLow.z ), cb = sat( uLow.z - 1.0 ), c = wx.r;
   vec2 q = p.xz + uDrift.xy;
   // a sheet's lumps are flatter than they are wide; a tower's run up through it, so it stands as one column
-  vec4 n = textureLod( tShape, vec3( q, p.y * mix( mix( 0.5, 1.0, cu ), 0.6, cb ) + uEvo ) * SHAPE, lod );
+  vec3 un = unrepeat( q, 0.0 );
+  vec4 n = textureLod( tShape, vec3( un.xy, p.y * mix( mix( 0.5, 1.0, cu ), 0.6, cb ) + uEvo + un.z ) * SHAPE, lod );
   float open = 1.0 - c;
   // a sheet: the slab filled between a soft base and a soft top
   float sheet = n.r * smoothstep( 0.0, 0.10, h ) * ( 1.0 - smoothstep( 0.72, 1.0, h ) ) - open;
   // heaps: a level base, and a top that domes over the middle of each one. Some stand taller than others.
-  float tv = textureLod( tVary, q / 7300.0, 0.0 ).g;
+  // (how tall each heap stands: a field 7.3 km across that repeats too, so it is laid on ground bent further still)
+  float tv = textureLod( tVary, ( un.yx * vec2( 1.0, -1.0 ) + 2300.0 * vec2( sin( q.x * 1.1004e-4 + 0.7 ), sin( q.y * 1.4996e-4 + 2.9 ) ) ) / 7300.0, 0.0 ).g;
   float top = mix( 1.0, mix( 0.42, 1.0, tv ), uLow2.w );
   // (a heap is widest a little above its base: it bulges out over it)
   float heap = n.r - open - c * 0.93 * pow( sat( h / top ), 1.7 ) - 0.07 * c * ( 1.0 - smoothstep( 0.0, 0.22, h ) ) - ( 1.0 - smoothstep( 0.0, 0.03, h ) );
@@ -202,7 +222,8 @@ float midShape( vec3 p, vec4 wx, float lod ) {
   float c = wx.g * smoothstep( 0.04, 0.16, wx.g );                     // a trace of middle cloud is no cloud, not specks
   if ( h <= 0.0 || h >= 1.0 || c < 0.01 ) return -1.0;
   vec2 q = p.xz + uDrift.zw;
-  vec4 n = textureLod( tShape, vec3( q * 1.7, p.y * 1.3 + uEvo * 0.6 ) * SHAPE + 0.37, lod + 0.4 );
+  vec3 un = unrepeat( q * 1.7, 2.1 );
+  vec4 n = textureLod( tShape, vec3( un.xy, p.y * 1.3 + uEvo * 0.6 + un.z ) * SHAPE + 0.37, lod + 0.4 );
   // cells: rounded pads 1.4 km, 700 m and 350 m across with gaps between them (altocumulus); a sheet has none
   float u = mix( n.r, n.g * 0.45 + n.b * 0.35 + n.a * 0.2, 0.8 * uMid.z );
   float g = smoothstep( 0.0, 0.22, h ) * ( 1.0 - smoothstep( 0.55, 1.0, h ) );
@@ -309,6 +330,9 @@ void main() {
   vec3 air = skyAt( normalize( vec3( rd.x, abs( rd.y ) * 0.3 + 0.02, rd.z ) ) ) * 0.92;
 
   float T = 1.0; vec3 C = vec3( 0.0 ); float zW = 0.0, wSum = 0.0, zFirst = -1.0, zLast = 0.0;
+  // the same, kept apart for each thing the ray can meet (x the nearer slab, y the farther one, z the cirrus): how
+  // much of the picture each is, and that times how far off it is
+  vec3 lw = vec3( 0.0 ), lz = vec3( 0.0 );
   // cirrus: one thin sheet. Below it, it is the last thing the ray meets; above it, the first.
   float ciA = 0.0, ciT = 0.0; vec3 ciC = vec3( 0.0 );
   if ( uHigh.y > 0.0 ) {
@@ -331,7 +355,7 @@ void main() {
       }
     }
   }
-  if ( ciA > 0.0 && uCamAlt >= uHigh.x ) { C += ciC * ciA; T *= 1.0 - ciA; zFirst = ciT; zLast = ciT; zW += ciA * ciT; wSum += ciA; }
+  if ( ciA > 0.0 && uCamAlt >= uHigh.x ) { C += ciC * ciA; T *= 1.0 - ciA; zFirst = ciT; zLast = ciT; zW += ciA * ciT; wSum += ciA; lw.z += ciA; lz.z += ciA * ciT; }
 
   for ( int seg = 0; seg < 2; seg ++ ) {
     vec2 s = seg == 0 ? sA : sB; int n = seg == 0 ? nA : nB;
@@ -408,6 +432,7 @@ void main() {
         C += T * mix( Si, air * ( 1.0 - Tr ), hz );
         float w = T * ( 1.0 - Tr );
         zW += w * ( t + 0.5 * dt ); wSum += w;
+        if ( seg == 0 ) { lw.x += w; lz.x += w * ( t + 0.5 * dt ); } else { lw.y += w; lz.y += w * ( t + 0.5 * dt ); }
         if ( zFirst < 0.0 && 1.0 - T * Tr > 0.015 ) zFirst = t;
         zLast = t + dt;
         T *= Tr;
@@ -416,7 +441,7 @@ void main() {
       t += dt;
     }
   }
-  if ( ciA > 0.0 && uCamAlt < uHigh.x ) { C += T * ciC * ciA; float w = T * ciA; zW += w * ciT; wSum += w; if ( zFirst < 0.0 ) zFirst = ciT; zLast = ciT; T *= 1.0 - ciA; }
+  if ( ciA > 0.0 && uCamAlt < uHigh.x ) { C += T * ciC * ciA; float w = T * ciA; zW += w * ciT; wSum += w; lw.z += w; lz.z += w * ciT; if ( zFirst < 0.0 ) zFirst = ciT; zLast = ciT; T *= 1.0 - ciA; }
   if ( T < 0.012 ) T = 0.0;
 
   float op = 1.0 - T;
@@ -424,11 +449,25 @@ void main() {
   float zA = zFirst < 0.0 ? zM : min( zFirst, zM );
   vec4 cur = vec4( C, T ), curZ = vec4( zA * ZS * op, max( zM, zA + 5.0 ) * ZS * op, op, 1.0 );
   if ( uHistOn > 0.5 ) {
-    vec4 pc = uReproj * vec4( rd * zM, 1.0 );
+    // Where this point of the picture was a frame ago depends on how far off the cloud in it is, and a ray can pass
+    // through two layers at very different distances. Carried forward at the average of the two, as it used to be,
+    // neither was in the right place: flying fast above both, the nearer layer was dragged into streaks and seemed
+    // to race over the farther one. So the last frames are carried by whichever the picture here mostly is, and
+    // believed less the further the other would have put them and the more of the picture that other is.
+    vec3 ld = lz / max( lw, vec3( 1e-6 ) );
+    float wD = max( lw.x, max( lw.y, lw.z ) ), zD = wD < 1e-5 ? zM : lw.x >= wD ? ld.x : lw.y >= wD ? ld.y : ld.z;
+    vec4 pc = uReproj * vec4( rd * zD, 1.0 );
     vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
+    float off = 0.0;
+    if ( wD >= 1e-5 ) for ( int k = 0; k < 3; k ++ ) {
+      float wk = lw[ k ]; if ( wk < 1e-4 ) continue;
+      vec4 pk = uReproj * vec4( rd * ld[ k ], 1.0 );
+      if ( pk.w > 0.0 ) off += ( wk / max( wSum, 1e-5 ) ) * min( length( ( pk.xy / pk.w * 0.5 + 0.5 - puv ) * uRes ), 6.0 );
+    }
     if ( pc.w > 0.0 && puv.x > 0.0 && puv.x < 1.0 && puv.y > 0.0 && puv.y < 1.0 ) {
       vec4 h = texture( tHist, puv ), hz = texture( tHistZ, puv );
       float a = uAlpha + ( 1.0 - uAlpha ) * uAdapt * smoothstep( 0.5, 0.95, abs( h.a - cur.a ) );
+      a = max( a, min( uAlpha + 0.9 * off, 0.8 ) );
       cur = mix( h, cur, a ); curZ = mix( hz, curZ, a );
     }
   }
@@ -506,7 +545,7 @@ export class Clouds {
       ...this.field,
       uCam: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uRayX: { value: new THREE.Vector3() }, uRayY: { value: new THREE.Vector3() }, uRayZ: { value: new THREE.Vector3() },
       uCamAlt: A.uCamAlt, uRange: { value: this.q.range }, uFrame: { value: 0 }, uAlpha: { value: 1 }, uHistOn: { value: 0 }, uAdapt: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) },
-      uSunDir: A.uSunDir, uSunCol: A.uSunCol, uZenith: A.uZenith, uHorizon: A.uHorizon, uHaze: A.uHaze, uHazeH: A.uHazeH, uNight: A.uNight, uGrey: A.uGrey, uFogV: A.uFog,
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uZenith: A.uZenith, uHorizon: A.uHorizon, uHaze: A.uHaze, uHazeH: A.uHazeH, uNight: A.uNight, uGrey: A.uGrey, uFogV: A.uFog,
       uAmbHi: { value: new THREE.Color(0.5, 0.6, 0.75) }, uAmbLo: { value: new THREE.Color(0.3, 0.33, 0.38) }, uSunE: { value: 1 },
       uFlash: { value: new THREE.Vector4(0, 0, 0, 0) },
       tHist: { value: null }, tHistZ: { value: null }, uReproj: { value: new THREE.Matrix4() },
@@ -525,6 +564,40 @@ export class Clouds {
     this.drift = { lx: 0, lz: 0, mx: 0, mz: 0 }; this.evo = 0;
     this.cover = { low: 0, mid: 0, high: 0 };          // the report at the camera, for whoever wants it
     this.ms = 0;
+    this.built = false; this.primed = false;
+    this.warm();
+  }
+
+  // The four shaders here are large (the walk through the cloud above all), and none is in the scene the page
+  // builds ahead. Left to be built when cloud was first drawn they stopped the picture for three seconds in the
+  // first moments over a place. So they are handed to the graphics card at once, to be built in the background,
+  // and nothing is drawn with them until they are ready.
+  warm() {
+    if (!this.ok) return;
+    const g = new THREE.Group();
+    for (const m of [this.noise.mat, this.march, this.soft, this.shMat]) { const o = new THREE.Mesh(tri, m); o.frustumCulled = false; g.add(o); }
+    let done;
+    try { done = this.renderer.compileAsync(g, this.cam); } catch (e) { done = Promise.resolve(); }
+    this.whenBuilt = done.catch(() => {}).then(() => { this.built = true; });
+  }
+  // Call on frames when no flight is being drawn (title, film, globe): the noise is filled in a little at a time.
+  idle(n = 2) { if (this.ok && this.built && !this.noise.done) this.noise.step(n); }
+  // Draw the clouds once, unseen. Built in the background or not, the walk through the cloud holds the graphics
+  // card for a second or more the first time it is really drawn (it writes two pictures at once, and Chrome on
+  // Windows builds that form of a shader only when it is first used). So the page asks for that draw when nothing
+  // on screen is moving: before the title is shown, or behind the black just before a flight. True once done.
+  prime() {
+    if (!this.ok || !this.built || !this.rts.length) return false;
+    if (this.primed) return true;
+    if (!this.noise.done) this.noise.step(1000);
+    this.primed = true;
+    const A = ATMO.uniforms, on = this.on, c = this._pc || (this._pc = new THREE.PerspectiveCamera(50, 16 / 9, 1, 1e5));
+    c.position.set(0, 1500, 0); c.updateMatrixWorld(); c.updateProjectionMatrix();
+    this.on = true;
+    try { this.render(c, 1500, this._up.set(0, 1, 0)); } finally { this.on = on; }
+    this.hist = false; this.reset = true; this.shKey = ''; this.prevPos.set(1e9, 0, 0);
+    A.uCloudOn.value = 0; A.uShadeOn.value = 0;
+    return true;
   }
 
   // the picture is a share of the screen's size
@@ -533,12 +606,22 @@ export class Clouds {
     ATMO.uniforms.uCloudInv.value.set(1 / w, 1 / h);
     if (cw === this.w && ch === this.h) return;
     this.w = cw; this.h = ch;
-    for (const r of this.rts) r.dispose();
+    // The settled picture is kept through the change and read once more at its old size (it is looked up by place
+    // on the screen, not by pixel). The governor changes the size just when frames are already late: starting
+    // again from nothing then meant six walks through the cloud in that one frame, and a burst of grain.
+    const keep = this.hist && !this.reset && this.rts.length ? this.rts[this.cur] : null;
+    this.carry?.dispose(); this.carry = keep;
+    for (const r of this.rts) if (r !== keep) r.dispose();
     const mk = () => { const r = new THREE.WebGLRenderTarget(cw, ch, { count: 2, format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); for (const t of r.textures) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; } return r; };
-    this.rts = [mk(), mk()]; this.hist = false; this.reset = true;
+    this.rts = [mk(), mk()]; this.cur = 0; if (!keep) { this.hist = false; this.reset = true; }
     this.out?.dispose(); this.out = mk(); this.soft.uniforms.uPx.value.set(1 / cw, 1 / ch);
     this.u.uRes.value.set(cw, ch);
   }
+
+  // The page has moved its origin (M takes a place in the old frame to the same place in the new one): the last
+  // frame's view goes with it, so the settled picture is still good. Without this the move read as a jump of
+  // the camera, the picture was thrown away, and the cloud was walked six times in that frame.
+  rebase(M) { this.prevVP.multiply(this._t.copy(M).invert()); this.prevPos.applyMatrix4(M); }
 
   // the wind carries each layer; they also change slowly of themselves
   advance(dt, wind) {
@@ -552,8 +635,9 @@ export class Clouds {
   render(camera, camAlt, up) {
     const A = ATMO.uniforms;
     A.uCloudOn.value = 0; A.uShadeOn.value = 0;
-    if (!this.ok || !this.on || !this.rts.length) return;
-    if (!this.noise.done) { this.noise.step(8); if (!this.noise.done) return; }
+    if (!this.ok || !this.on || !this.rts.length || !this.built) return;
+    if (!this.noise.done) { this.noise.step(4); if (!this.noise.done) return; }
+    this.primed = true;
     const r = this.renderer, t0 = performance.now(), prev = r.getRenderTarget(), auto = r.autoClear, U = this.u;
     r.autoClear = true;
     // rays: the camera's own frame
@@ -561,11 +645,15 @@ export class Clouds {
     const tx = 1 / P[0], ty = 1 / P[5];
     U.uRayX.value.set(e[0], e[1], e[2]).multiplyScalar(tx); U.uRayY.value.set(e[4], e[5], e[6]).multiplyScalar(ty); U.uRayZ.value.set(-e[8], -e[9], -e[10]);
     U.uCam.value.copy(camera.position); U.uUp.value.copy(up);
+    // what lights them: the sun; once it is well down, the moon (atmo.js), from where the moon is, in its colour.
+    // Lit by nothing, a cloud deck seen from above at night was one flat tone with holes cut in it.
+    if (ATMO.moon > 0 && ATMO.sunLight < 1e-3) { U.uSunDir.value.copy(ATMO.sunDir); U.uSunCol.value.setRGB(0.56, 0.70, 1.0); }
+    else { U.uSunDir.value.copy(A.uSunDir.value); U.uSunCol.value.copy(A.uSunCol.value); }
     this.shadow(camera);
     const jump = this.prevPos.distanceTo(camera.position) > 220;
     const burst = this.reset || jump || !this.hist ? 6 : 1;
     for (let i = 0; i < burst; i++) {
-      const dst = this.rts[1 - this.cur], src = this.rts[this.cur];
+      const dst = this.rts[1 - this.cur], src = this.carry && burst === 1 ? this.carry : this.rts[this.cur];
       U.uFrame.value = (this.frame++) % 64;
       if (burst > 1) {
         // a new view: several walks at once, averaged, so it does not arrive as grain
@@ -581,6 +669,7 @@ export class Clouds {
       this.cur = 1 - this.cur;
     }
     this.hist = true; this.reset = false;
+    if (this.carry) { this.carry.dispose(); this.carry = null; }
     this.prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.prevPos.copy(camera.position);
     r.setRenderTarget(prev); r.autoClear = auto;
     const acc = this.rts[this.cur], out = this.out;

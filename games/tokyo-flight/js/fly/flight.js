@@ -49,6 +49,10 @@ export const AD1 = {
   easyKa: 8, easyLead: 0.10,
   sweepV: [68, 112], sweepCL: 0.40, sweepCD: -0.007, sweepK: 0.085,      // speeds (m/s) between which the wing turns; what full turn does to lift slope, drag and drag due to lift
   rotMax: 9, rotV: [28, 40], pullAt: 140,                                // a long tail: the nose comes up 9 degrees on the runway, no more; km/h to pull at
+  // Flaps (the real AD-1 had none: asked for here). Two notches, 15 and 30 degrees. Full, they add 0.44 to the lift
+  // coefficient at any angle (the stall comes 16 km/h slower) and more than double the drag at approach speed; they
+  // take 2.6 s to travel, and over 230 km/h they are brought up, which is also below where the wing starts to turn.
+  flap: { steps: 2, deg: 30, CL: 0.44, CD: 0.042, vMax: 64, time: 2.6 },
   hit: [[0, -0.3, -6.2], [0, 1.5, 4.5], [4.7, 0.4, 0.55], [-4.7, 0.4, 0.55]],
 };
 // nose, tail and both wing tips (body frame, metres from the centre of gravity): what is tried against the roofs
@@ -77,6 +81,7 @@ export class Flight {
     // the weather (weather.js sets these every frame): the air's own movement over the ground (m/s), and how rough it is (0 calm .. 1 a storm)
     this.wind = new Vector3(); this.rough = 0; this._va = new Vector3();
     this.sweep = 0;                                  // a wing that turns: 0 straight .. 1 fully turned
+    this.flap = 0; this.flapSet = 0;                 // flaps: how far down they are (0..1), and the notch asked for (0..steps)
   }
 
   // another aircraft takes over where this one is: same place, same speed
@@ -85,6 +90,17 @@ export class Flight {
     this.spec = spec;
     if (this.onGround) this.pos.y = this.world.ground(this.pos.x, this.pos.z).y + spec.gearH;
     this.sweep = spec.sweepV ? smooth(spec.sweepV[0], spec.sweepV[1], this.V) : 0;
+    this.flap = 0; this.flapSet = 0;
+  }
+
+  // Flaps one notch down (+1), one up (-1), or the next one round (0: down to full, then up). Says what happened:
+  // 'none' (this aircraft has none), 'fast' (over their limit speed), or the notch now asked for.
+  notch(dir) {
+    const F = this.spec.flap; if (!F) return 'none';
+    if (dir === 0) dir = this.flapSet >= F.steps ? -F.steps : 1;
+    if (dir > 0 && this.V > F.vMax && !this.onGround) return 'fast';
+    this.flapSet = clamp(this.flapSet + dir, 0, F.steps);
+    return this.flapSet;
   }
 
   // heading in degrees clockwise from north; speed in m/s along the nose
@@ -99,6 +115,7 @@ export class Flight {
     this.onGround = ground; this.crashed = false; this.events.length = 0; this.gammaT = ground ? 0 : pitch * D2R;
     if (ground) { this.pos.y = this.world.ground(x, z).y + this.spec.gearH; this.vel.y = 0; }
     this.sweep = this.spec.sweepV ? smooth(this.spec.sweepV[0], this.spec.sweepV[1], speed) : 0;
+    this.flap = 0; this.flapSet = 0;
     this.read();
   }
 
@@ -140,13 +157,18 @@ export class Flight {
     // a wing that turns is asked round by the speed and takes a few seconds to get there
     if (S.sweepV) this.sweep += (smooth(S.sweepV[0], S.sweepV[1], V) - this.sweep) * (1 - Math.exp(-h / 2.2)); else this.sweep = 0;
     const sw = this.sweep, CLa = S.CLa * (1 - (S.sweepCL || 0) * sw), CD0 = S.CD0 + (S.sweepCD || 0) * sw, kI = S.k + (S.sweepK || 0) * sw;
+    // flaps travel at their own pace towards the notch asked for; too fast, and they are brought up
+    const F = S.flap;
+    if (F) { if (this.flapSet > 0 && V > F.vMax + 3 && !this.onGround) { this.flapSet = 0; this.events.push('flaps-up'); } this.flap += clamp(this.flapSet / F.steps - this.flap, -h / F.time, h / F.time); }
+    else { this.flap = 0; this.flapSet = 0; }
+    const CLf = F ? F.CL * this.flap : 0;
 
     /* ---- lift, drag, side force */
     const aa = Math.abs(alpha), st = smooth(S.aStall - 4 * D2R, S.aStall + 7 * D2R, aa);
-    let CL = CLa * alpha * (1 - st) + Math.sign(alpha) * S.CLflat * Math.sin(2 * Math.min(aa, 1.4)) * st;
+    let CL = (CLa * alpha + CLf) * (1 - st) + Math.sign(alpha) * S.CLflat * Math.sin(2 * Math.min(aa, 1.4)) * st;
     CL *= 1 + 0.12 * smooth(S.span * 0.6, 0.6, agl);                       // the cushion close to the ground
     const sb = Math.sin(beta);
-    const CD = CD0 + kI * CL * CL + 1.3 * st * Math.sin(aa) ** 2 + S.CDbrake * I.brake + 0.8 * sb * sb;
+    const CD = CD0 + kI * CL * CL + 1.3 * st * Math.sin(aa) ** 2 + S.CDbrake * I.brake + 0.8 * sb * sb + (F ? F.CD * this.flap : 0);
     const L = qd * S.S * CL, D = qd * S.S * CD, Y = -qd * S.S * 0.9 * beta;
     const up = I.throttle > this.spool;
     this.spool += (I.throttle - this.spool) * (1 - Math.exp(-h / (up ? 1.9 : 1.2)));
@@ -207,7 +229,7 @@ export class Flight {
       let gdot = clamp(ask + (this.gammaT - gamma) * 1.6, -0.5, 0.5);
       if ((gamma > top && gdot > 0) || (gamma < -40 * D2R && gdot < 0)) gdot = (clamp(gamma, -40 * D2R, top) - gamma) * 1.6;
       const nCmd = clamp((Math.cos(gamma) + (Vs * gdot) / G) / Math.max(cb, 0.22), -0.6, 4.6);
-      const aCmd = clamp((nCmd * S.mass * G) / Math.max(qd * S.S, 50) / CLa, -9 * D2R, S.aStall - 6 * D2R);      // never past the stall
+      const aCmd = clamp(((nCmd * S.mass * G) / Math.max(qd * S.S, 50) - CLf) / CLa, -9 * D2R, S.aStall - 6 * D2R);      // never past the stall
       qc = (aCmd - alpha) * S.easyKa + gdot * cb;
       if (Math.abs(bank) < 1.4) qc += (G / Vs) * sbk * (sbk / Math.max(cb, 0.22)) * Math.cos(theta);      // the nose rate a level turn needs
       qc = clamp(qc, -qDn, qUp);

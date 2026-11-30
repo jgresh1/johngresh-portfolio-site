@@ -403,7 +403,7 @@ export class Weather {
     else { A.uHaze.value = Math.max(K.haze, sig); A.uFog.value.set(0, 120, 0); }
     // the clouds' own light: the sun on them, the sky above them, what comes up from below
     const u = C.u, day = K.light, n = ATMO.night;
-    u.uSunE.value = 1.75 * day;
+    u.uSunE.value = 1.75 * day + 0.26 * (ATMO.moon || 0);          // (the moon's share: a seventh of the sun's)
     const ah = 0.58;
     u.uAmbHi.value.setRGB(ah * lerp(K.zen.r * 0.55 + K.hor.r * 0.5, ov * 0.9, g * 0.5) + 0.004, ah * lerp(K.zen.g * 0.55 + K.hor.g * 0.5, ov * 0.92, g * 0.5) + 0.005, ah * lerp(K.zen.b * 0.5 + K.hor.b * 0.5, ov * 0.97, g * 0.5) + 0.008);
     const bl = lum * (0.34 - 0.2 * S.dark);                                             // undersides: grey, darker the thicker the sky; at night the city's glow

@@ -3,9 +3,10 @@
 // The cursor is never captured. Dragging the picture looks around (1:1, stays where it is left).
 //
 //   keyboard   A D / arrows roll · S / down = stick back (nose up), W / up = nose down · Q E rudder
-//              R F (or + -) throttle · Space air brake and wheel brakes · C view · V look ahead · P or Esc pause
+//              R F (or + -) throttle · Space air brake and wheel brakes · X flaps down a notch, Z up · C view · V look ahead · P or Esc pause
 //   controller left stick flies · right stick looks · triggers throttle up / down · bumpers rudder · A brake · Y view
-//              X or a click of the right stick looks ahead · the cross up / down moves the camera in and out · Start pause
+//              X or a click of the right stick looks ahead · the cross up / down moves the camera in and out, right / left is
+//              flaps down / up · Start pause
 //              In the menu and on the title: the cross or the left stick moves, A takes, B goes back, Start resumes.
 //              A controller is never taken up just for being plugged in: see `update`.
 //   touch      left thumb: a stick that appears where the thumb lands · right edge: throttle lever · drag elsewhere to look
@@ -57,6 +58,8 @@ export class Input {
       if (e.code === 'KeyC') this.on.view();
       if (e.code === 'KeyV') this.on.recentre();
       if (e.code === 'KeyM') this.on.map?.();
+      if (e.code === 'KeyX') this.on.flap?.(1);
+      if (e.code === 'KeyZ') this.on.flap?.(-1);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -93,6 +96,7 @@ export class Input {
     };
     btn('t-brake', 'BRAKE', null, (v) => { this.tBrake = v; });
     btn('t-view', 'VIEW', () => this.on.view());
+    this.flapBtn = btn('t-flap', 'FLAPS', () => this.on.flap?.(0));
   }
 
   down(e) {
@@ -221,6 +225,8 @@ export class Input {
         if (hit(3)) this.on.view();
         if (hit(2) || hit(11)) this.on.recentre();
         if (hit(8)) this.on.map?.();                      // Back / View: the map shows more or less
+        if (hit(15)) this.on.flap?.(1);
+        if (hit(14)) this.on.flap?.(-1);
         if (hit(9)) this.on.pause();
       }
       this.padBtn = now;

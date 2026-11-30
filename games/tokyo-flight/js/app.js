@@ -83,17 +83,23 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(55, 1, 1, 200000);
   const sky = makeSky(); scene.add(sky);
   const shadows = new SunShadows(scene, { radii: tier.cascades, sizes: tier.csize, near: { size: tier.jetShadow, radius: 7 } });
-  const fill = new THREE.AmbientLight(0xffdcb4, 0); scene.add(fill);
+  const fill = new THREE.HemisphereLight(0x8ea4cc, 0x8a6a4a, 0); scene.add(fill);         // the night's soft light: the sky's from above, the city's glow from below
   const bounce = new THREE.HemisphereLight(0xece9e2, 0xa89f90, 1); scene.add(bounce);
   for (const l of [...shadows.all, fill, bounce]) l.layers.enable(1);
   let envRT = null, envDue = 0, exposure = 1;
   // the sky's own light on the ground and how far the picture is opened up: both follow the weather (a closed sky
   // still lights the ground, evenly; a storm is dark)
   const applyLight = () => {
-    fill.intensity = 0.17 * ATMO.night;
+    fill.intensity = 0.30 * ATMO.night;
     bounce.intensity = 1.35 * (0.25 + 0.75 * ATMO.sunLight) * (1 - 0.8 * ATMO.night) * weather.ambient;
     exposure = (1.0 + 0.45 * ATMO.night) * weather.exposure;
   };
+  // What the sky map is made from, rounded: it is drawn again only when this has changed (the sky's colours by a
+  // few parts in a hundred, the light by a couple of degrees, the cloud overhead by a tenth).
+  const rq = (v, k = 40) => Math.round(Math.sqrt(Math.max(v, 0)) * k);
+  const skySig = () => { const A = ATMO.uniforms, z = A.uZenith.value, h = A.uHorizon.value, c = A.uSunCol.value, d = ATMO.sunDir, e = A.uEnvCloud.value, L = ATMO.sunLight;
+    return [rq(z.r), rq(z.g), rq(z.b), rq(h.r), rq(h.g), rq(h.b), rq(c.r * L, 30), rq(c.b * L, 30), Math.round(d.x * 25), Math.round(d.y * 25), Math.round(d.z * 25), Math.round(ATMO.night * 20), Math.round(e.x * 8), Math.round(e.y * 6), Math.round(e.z * 5)].join(); };
+  let envSig = '', envAt = 0;
   const applyTime = () => {
     shadows.sync();
     applyLight();
@@ -104,10 +110,10 @@ async function boot() {
   // drawn from it (clouds.js); when the sky closes or opens, the light and the reflection map follow.
   const clouds = new Clouds(renderer, tierName);
   // (the reflection map is redone at most every second and a half however fast the sky is changing)
-  const weather = new Weather(clouds, { changed: () => { applyLight(); if (!envDue) envDue = performance.now() + 1500; }, report: () => wxUI() });
+  const weather = new Weather(clouds, { changed: () => { applyLight(); if (!envDue && skySig() !== envSig) envDue = Math.max(performance.now() + 1500, envAt + 4000); }, report: () => wxUI() });
   let wxUI = () => {};
   { const w = Q.get('wx') || store.get('wx', 'live'); weather.choose(w === 'live' || CONDITIONS[w] ? w : 'live', true); }
-  const refreshEnv = () => { envRT = makeEnvironment(renderer, sky, envRT); scene.environment = envRT.texture; envDue = 0; if (jet.root.parent === scene) jet.setEnv(envRT.texture, 1.15); };
+  const refreshEnv = () => { envRT = makeEnvironment(renderer, sky, envRT); scene.environment = envRT.texture; envDue = 0; envSig = skySig(); envAt = performance.now(); if (jet.root.parent === scene) jet.setEnv(envRT.texture, 1.15); };
 
   const terrain = new Terrain(renderer);
   const runway = new Runway();                              // Haneda 16L/34R, modelled; the ground is pressed down under it
@@ -177,7 +183,27 @@ async function boot() {
   if (Q.has('nogov')) { gov.enabled = false; gov.res = gov.geo = 0; gov.trail.length = 0; }
   applyDetail();
   const glc = renderer.getContext(), px1 = new Uint8Array(4);
-  const gpuDone = () => glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, px1);        // returns when the graphics card has caught up
+  // How long the graphics card takes to finish what a frame sent it, for the governor, without waiting for it: a
+  // marker is put after the frame's last command and looked for again every few milliseconds until the card has
+  // passed it. (It used to read a pixel back, which stops the page until the card is done: 25 ms a time on a card
+  // drawing 140 frames a second. That was a hitch at every look, and the governor took it for the card's own time.)
+  let probe = null; const probeCh = new MessageChannel();
+  const gpuDone = () => {
+    if (probe || typeof glc.fenceSync !== 'function') return null;
+    const sync = glc.fenceSync(glc.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!sync) return null;
+    glc.flush();
+    const t0 = performance.now();
+    probe = new Promise((res) => {
+      // (looked for between the page's other tasks, which is every fraction of a millisecond, for the first 40 ms:
+      // a timer cannot come back sooner than 4 ms, and to the nearest 4 ms a fast card looked like a slow one)
+      const look = () => {
+        const dt = performance.now() - t0, done = glc.isContextLost() || glc.getSyncParameter(sync, glc.SYNC_STATUS) === glc.SIGNALED;
+        if (done || dt > 500) { glc.deleteSync(sync); probe = null; res(dt); } else if (dt < 40) probeCh.port2.postMessage(0); else setTimeout(look, 4);
+      };
+      probeCh.port1.onmessage = look; probeCh.port2.postMessage(0);
+    });
+    return probe;
+  };
 
   const size = new THREE.Vector2();
   const resize = () => {
@@ -299,7 +325,7 @@ async function boot() {
     el.vs.textContent = flight.onGround ? 'on the ground' : Math.abs(vs) < 0.6 ? 'level' : `${vs > 0 ? 'climbing' : 'sinking'} ${imp ? Math.round(Math.abs(vs) * 196.85) + ' ft/min' : Math.abs(vs).toFixed(0) + ' m/s'}`;
     // the keys for more and less power, under the bar, for whatever is in the player's hands (a thumb has its lever)
     if (input.device !== pwrDev) { pwrDev = input.device; el.pwrK.innerHTML = by('<kbd>RT</kbd>more power<i></i><kbd>LT</kbd>less', '', '<kbd>R</kbd>more power<i></i><kbd>F</kbd>less'); }
-    el.pwr.style.transform = `scaleX(${input.throttle.toFixed(3)})`; el.pwrT.textContent = `Power ${Math.round(input.throttle * 100)}%` + (flight.spec.sweepV ? ` · wing ${Math.round(flight.sweep * 60)}°` : '') + (input.brake ? ' · brake' : '');
+    el.pwr.style.transform = `scaleX(${input.throttle.toFixed(3)})`; el.pwrT.textContent = `Power ${Math.round(input.throttle * 100)}%` + (flight.spec.sweepV ? ` · wing ${Math.round(flight.sweep * 60)}°` : '') + (flight.spec.flap && (flight.flap > 0.01 || flight.flapSet) ? ` · flaps ${Math.round(flight.flap * flight.spec.flap.deg)}°` : '') + (input.brake ? ' · brake' : '');
     // nearest landmark
     let best = null, bd = 1e12;
     for (const p of PLACES) { if (p.id === 'all') continue; p.w ??= geoToWorld(p.lat, p.lon, 0); const d = Math.hypot(p.w.x - flight.pos.x, p.w.z - flight.pos.z); if (d < bd) { bd = d; best = p; } }
@@ -332,7 +358,9 @@ async function boot() {
   const POWER = () => by(`Hold <b>RT</b> for power (<b>LT</b> takes it off). Pull the stick back at <b>${pullAt()} km/h</b>. The stick steers, <b>A</b> brakes.`, `Push the <b>right lever</b> up to roll. Pull back on the left thumb at <b>${pullAt()} km/h</b>.`, `Hold <b>R</b> for power (<b>F</b> takes it off). Pull back (<b>S</b>) at <b>${pullAt()} km/h</b>. <b>A D</b> steer, <b>Space</b> brakes.`);
   const FLYING = () => by('<b>Left stick</b> flies · <b>RT</b> more power, <b>LT</b> less · <b>A</b> brake · <b>Y</b> view · <b>right stick</b> looks', '<b>Left thumb</b> flies · <b>right lever</b> is power · drag to look', '<b>A D</b> bank · <b>S</b> nose up, <b>W</b> down · <b>R</b> more power, <b>F</b> less · <b>C</b> view · drag to look');
   let rolled = true;
+  let flightAt = 0;          // when the stick was last handed over (the governor leaves the first seconds alone)
   function beginFlight() {
+    flightAt = performance.now();
     mode = 'fly'; toWorld(); document.body.classList.add('flying'); document.body.classList.remove('film');
     input.enabled = true; input.throttle = flight.input.throttle;
     setHud(1); setBars(0); $('skip').style.display = 'none'; $('warn').style.display = 'none';
@@ -347,6 +375,7 @@ async function boot() {
     for (const e of flight.events) {
       if (e === 'touchdown') { sound.hit('touch'); input.buzz(0.7, 110); mini.mark('touchdown'); hint('Down. <b>Brake</b> to stop, or power up and go again.', 5); }
       else if (e === 'liftoff') hint(by('Airborne. <b>RT</b> is more power, <b>LT</b> less.', 'Airborne.', 'Airborne. <b>R</b> is more power, <b>F</b> less.'), 6);
+      else if (e === 'flaps-up') hint('Too fast for flaps: they have come up.', 4);
       else if (e.startsWith('crash')) { sound.hit('crash'); input.buzz(1, 280); mini.mark('crash'); crashT = now; $('fade').classList.add('on'); }
     }
     flight.events.length = 0;
@@ -368,7 +397,7 @@ async function boot() {
     ad1: { name: 'NASA AD-1 oblique wing', spec: AD1, view: AD1_VIEW, key: () => 'ad1-' + ad1Lod },
   };
   let planeBusy = false, askedPlane = false;
-  const planeUI = (msg = '') => $('planes').querySelectorAll('.opt').forEach((b) => { b.classList.toggle('on', b.dataset.p === plane); if (b.dataset.p === 'ad1') b.textContent = PLANES.ad1.name + (msg ? ' · ' + msg : ''); });
+  const planeUI = (msg = '') => { $('planes').querySelectorAll('.opt').forEach((b) => { b.classList.toggle('on', b.dataset.p === plane); if (b.dataset.p === 'ad1') b.textContent = PLANES.ad1.name + (msg ? ' · ' + msg : ''); }); input.flapBtn?.classList.toggle('none', !PLANES[plane].spec.flap); };
   // Change aircraft where it is, in the air or on the ground: same place, same speed. The AD-1 is fetched the first
   // time it is asked for (the Katy flies on meanwhile), and its shaders are built before it is shown.
   async function setPlane(name) {
@@ -431,7 +460,7 @@ async function boot() {
     $('keys').innerHTML = keysText() + (input.padCount || input.padActive ? PADKEYS : '');
   };
   $('mPad').onclick = () => { input.allowPad(!input.padAllowed); padUI(); };
-  const PADKEYS = '<br>Controller: left stick flies · right stick looks · <kbd>RT</kbd> more power, <kbd>LT</kbd> less · <kbd>LB</kbd> <kbd>RB</kbd> rudder · <kbd>A</kbd> brakes · <kbd>Y</kbd> view · <kbd>X</kbd> look ahead · <kbd>Back</kbd> map · cross up and down moves the camera · <kbd>Start</kbd> menu. In the menu the cross moves, <kbd>A</kbd> presses, <kbd>B</kbd> goes back.';
+  const PADKEYS = '<br>Controller: left stick flies · right stick looks · <kbd>RT</kbd> more power, <kbd>LT</kbd> less · <kbd>LB</kbd> <kbd>RB</kbd> rudder · <kbd>A</kbd> brakes · <kbd>Y</kbd> view · <kbd>X</kbd> look ahead · <kbd>Back</kbd> map · cross up and down moves the camera, right and left is flaps down and up · <kbd>Start</kbd> menu. In the menu the cross moves, <kbd>A</kbd> presses, <kbd>B</kbd> goes back.';
   let toldPad = false;
   // a controller has appeared or gone: it is offered, not used (input.js)
   input.on.pads = (n) => {
@@ -483,14 +512,22 @@ async function boot() {
     const lighter = ORDER[i - 1]; store.set('easier', lighter);
     hint(`Running slowly here. <b>Menu</b>, then <b>${TIERS[lighter].label}</b> under Detail, will be smoother.`, 12);
   };
-  const keysText = () => (touch ? 'Left thumb: fly (it works wherever the thumb lands). Right lever: power. Turn and pull together for a tight turn. Drag anywhere else to look, pinch to move the camera in or out, double tap to look ahead again. Tap the map to show more or less of the trip.'
-    : '<kbd>A</kbd> <kbd>D</kbd> bank · <kbd>S</kbd> nose up · <kbd>W</kbd> nose down · <kbd>Q</kbd> <kbd>E</kbd> rudder · <kbd>R</kbd> more power, <kbd>F</kbd> less (also <kbd>+</kbd> <kbd>−</kbd> or Page Up and Page Down) · <kbd>Space</kbd> brakes · <kbd>C</kbd> view · <kbd>V</kbd> look ahead · <kbd>M</kbd> map · drag to look, wheel to move the camera. A tap on a key is a small correction; holding it is the full stick. Turn and pull together for a tight turn. A controller works too, once a button on it is pressed.');
+  const keysText = () => (touch ? 'Left thumb: fly (it works wherever the thumb lands). Right lever: power. FLAPS (the AD-1): a notch down each tap, then up. Turn and pull together for a tight turn. Drag anywhere else to look, pinch to move the camera in or out, double tap to look ahead again. Tap the map to show more or less of the trip.'
+    : '<kbd>A</kbd> <kbd>D</kbd> bank · <kbd>S</kbd> nose up · <kbd>W</kbd> nose down · <kbd>Q</kbd> <kbd>E</kbd> rudder · <kbd>R</kbd> more power, <kbd>F</kbd> less (also <kbd>+</kbd> <kbd>−</kbd> or Page Up and Page Down) · <kbd>Space</kbd> brakes · <kbd>X</kbd> flaps down a notch, <kbd>Z</kbd> up (the AD-1) · <kbd>C</kbd> view · <kbd>V</kbd> look ahead · <kbd>M</kbd> map · drag to look, wheel to move the camera. A tap on a key is a small correction; holding it is the full stick. Turn and pull together for a tight turn. A controller works too, once a button on it is pressed.');
   $('planes').querySelectorAll('.opt').forEach((b) => { b.onclick = () => setPlane(b.dataset.p); });
   $('mFilm').onclick = () => { setPaused(false); setPlane('katy'); startFilm(film.variant); };       // the opening is the Katy's film
   assistUI(); invertUI(); unitsUI(); soundUI(); respUI(); mouseUI(); showHour(); padUI(); fpsUI();
   input.on.pause = () => { if (mode === 'film') film.skip(); else setPaused(!paused); };
   input.on.view = () => { if (mode === 'fly' && !paused) hint('View: ' + rig.next(), 1.6); };
   input.on.map = mapNext;
+  // flaps: a notch down, a notch up, or (the touch button) the next one round
+  input.on.flap = (dir) => {
+    if (mode !== 'fly' || paused) return;
+    const F = flight.spec.flap, r = flight.notch(dir), sp = (v) => (units === 'ft' ? Math.round(v * 1.94384) + ' kt' : Math.round(v * 3.6 / 10) * 10 + ' km/h');
+    if (r === 'none') hint(`The ${PLANES[plane].name} has no flaps.`, 3);
+    else if (r === 'fast') hint(`Too fast for flaps: under <b>${sp(F.vMax)}</b> first.`, 4);
+    else hint(r === 0 ? 'Flaps up.' : `Flaps <b>${Math.round(r / F.steps * F.deg)}°</b>${r === F.steps ? ': all of it. Slower, steeper, more drag.' : '.'}`, 3);
+  };
   input.on.recentre = () => rig.recentre();
   input.on.look = (dx, dy) => { if (mode === 'fly' && !paused) rig.drag(dx, dy); };
   input.on.zoom = (k) => { if (mode === 'fly' && !paused && rig.mode === 'chase') rig.zoom(k); };
@@ -533,6 +570,8 @@ async function boot() {
     flight.wind.copy(weather.wind); flight.rough = weather.bump;
     for (let i = 0; i < perFrame && turns.length; i++) turns.shift()();
     input.update(dt);
+    // the clouds' noise, and their first draw (clouds.js, prime), while no flight is on screen
+    if (mode === 'title') clouds.prime(); else if (mode === 'film' && film.state.stage) clouds.idle();
     if (mode === 'title') {
       const a = -0.86 + 0.16 * Math.sin(clock * 0.11), r = 10.6, c = hangar.camera;
       c.position.set(Math.sin(a) * r, 1.25 + 0.2 * Math.sin(clock * 0.07), -Math.cos(a) * r - 0.4);
@@ -554,7 +593,7 @@ async function boot() {
         flight.step(dt);
         mini.track(flight, dt);
         jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat);
-        jet.pose(dt, { roll: input.roll, pitch: input.pitch, yaw: input.yaw, throttle: input.throttle, parked: 0, look: clamp(flight.bank * 0.9, -0.8, 0.8), sweep: flight.sweep,
+        jet.pose(dt, { roll: input.roll, pitch: input.pitch, yaw: input.yaw, throttle: input.throttle, parked: 0, look: clamp(flight.bank * 0.9, -0.8, 0.8), sweep: flight.sweep, flap: flight.flap,
           wheel: flight.onGround || wasOn ? Math.hypot(flight.pos.x - x0, flight.pos.z - z0) : 0 });
         jet.uHeat.value = 0.08 + 0.4 * flight.spool;
         events(now);
@@ -580,13 +619,16 @@ async function boot() {
     step(dt, now);
     if (shown < 2 && ++shown === 2) { document.body.classList.add('live'); BOOT.live = performance.now(); }      // the still picture gives way to the real one
     // the governor watches the flying and the film's shots over the city, so it has settled before the stick is handed over
-    if ((mode === 'fly' && !paused) || (mode === 'film' && !film.state.stage)) { gov.frame(dt, performance.now() - t0, gpuDone); if (gov.exhausted) tooMuch(); }
+    if ((mode === 'fly' && !paused) || (mode === 'film' && !film.state.stage)) { gov.frame(dt, performance.now() - t0, gpuDone, mode === 'fly' && now - flightAt < 3000); if (gov.exhausted) tooMuch(); }
   }
   // shaders for the aircraft under the city's lights, built now rather than at the cut
   scene.add(jet.root); jet.setEnv(envRT.texture, 1.15);
   try { await renderer.compileAsync(jet.root, camera, scene); } catch (e) { console.warn('precompile', e); }
   toStage();
   try { await renderer.compileAsync(hangar.scene, hangar.camera); } catch (e) { console.warn('precompile', e); }       // the title's first frame does not stop to build shaders
+  // the clouds' first draw, while the still picture is all there is to see. Not waited for long: if their shaders
+  // are not built yet it is done on the title instead.
+  try { await Promise.race([clouds.whenBuilt, new Promise((r) => setTimeout(r, 1500))]); clouds.prime(); } catch (e) { console.warn('clouds', e); }
   raf = requestAnimationFrame(frame);
 
   /* ---------------------------------------------------------------- console / test handle */

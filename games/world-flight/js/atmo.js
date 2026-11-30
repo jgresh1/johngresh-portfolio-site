@@ -301,6 +301,9 @@ export class SunShadows {
     this.D = 9000;
     this.dirty = radii.map(() => 0);        // time a re-render was last asked for
     this.sunOn = true; this.nearOn = true;  // the page can do without the cascades, or the tight map (setOn)
+    this.lit = true;                        // is there any direct light to shade from (sync)
+    this.turn = radii.map(() => false);     // maps to redraw because the light has crept round: one a frame
+    this._sd = new THREE.Vector3();         // where the light stood when the maps were last all redrawn
     this.sunParked = false; this.nearParked = false;
     this.last = radii.map(() => -1e9);
     this.near = null;
@@ -334,7 +337,7 @@ export class SunShadows {
   // keep the tight map on a point (call every frame the object moves)
   follow(p) {
     const l = this.near; if (!l) return;
-    if (this.nearShadow && !this.nearOn) {                 // parked: it only has to go on pointing the sun's way
+    if (this.nearShadow && (!this.nearOn || !this.lit)) {  // parked: it only has to go on pointing the sun's way
       if (!this.nearParked) { this.park(l); this.nearParked = true; }
       l.position.copy(l.target.position).addScaledVector(ATMO.sunDir, 10); l.updateMatrixWorld();
       return;
@@ -377,8 +380,9 @@ export class SunShadows {
     this.keys.fill('');
   }
 
-  // light colour / strength and direction follow ATMO
-  sync() {
+  // Light colour / strength and direction follow ATMO. `soft` is for the clock's own creep, asked for every few
+  // seconds of a flight: the maps are then redrawn only once the light has moved a sixth of a degree, one a frame.
+  sync(soft = false) {
     const d = ATMO.sunDir, c = U.uSunCol.value;
     this.right.crossVectors(new THREE.Vector3(0, 1, 0), d).normalize();
     this.up.crossVectors(d, this.right).normalize();
@@ -388,8 +392,17 @@ export class SunShadows {
       // Every texture here is a photograph of an already sunlit surface, so the sun is kept modest:
       // at full strength roads and roofs come out twice as bright as they were photographed.
       l.intensity = i === 0 ? 3.3 * ATMO.sunLight + MOONLIGHT * ATMO.moon : 0;
-      l.castShadow = (ATMO.sunLight > 0.02 || ATMO.moon > 0.2) && (l !== this.near || this.nearShadow);
     });
+    // With no direct light there is nothing to shade. The lights go on casting all the same (see setOn): when they
+    // stopped as the sun went down, the number of shadow maps changed, every lit shader was rebuilt in one frame
+    // and the picture stood still for six seconds. Their maps are parked instead (update, follow).
+    const lit = ATMO.sunLight > 0.02 || ATMO.moon > 0.2;
+    if (soft && lit === this.lit) {
+      if (this._sd.angleTo(d) < 0.003) return;
+      this._sd.copy(d); this.turn.fill(true);
+      return;
+    }
+    this.lit = lit; this._sd.copy(d); this.turn.fill(false);
     this.keys.fill('');
   }
 
@@ -402,11 +415,13 @@ export class SunShadows {
     const s = THREE.MathUtils.clamp(2 ** (Math.round(Math.log2(Math.max(alt / 260, 1)) * 2) / 2), 1, 8);
     if (Math.abs(s - this.scale) > 1e-3) this.setScale(s);
     const d = ATMO.sunDir, c = this._c, fwd = this._f, now = performance.now();
-    if (!this.sunOn) { if (!this.sunParked) { for (const l of this.lights) this.park(l); this.sunParked = true; } return; }
+    if (!this.sunOn || !this.lit) { if (!this.sunParked) { for (const l of this.lights) this.park(l); this.sunParked = true; } return; }
     if (this.sunParked) { this.sunParked = false; this.setScale(this.scale); }
     camera.getWorldDirection(fwd);
     const gap = [140, 420, 1100];
+    let turned = false;
     for (let i = 0; i < this.lights.length; i++) {
+      if (this.turn[i] && !turned) { this.turn[i] = false; this.keys[i] = ''; turned = true; }
       const R = this.base[i] * this.scale, texel = (2 * R) / this.sizes[i];
       // centre the map ahead of the camera, on the ground the camera is looking at
       const reach = Math.min(R * 0.7, alt / Math.max(-fwd.y, 0.12) * 0.9 + R * 0.25);
@@ -492,24 +507,28 @@ export function makeSky() {
 }
 
 // Reflection / sky-light map made from the sky dome plus a grey city floor.
+// It is asked for again whenever the light or the sky has changed, so the generator, the little scene and their
+// shaders are made once and kept: made and thrown away each time, every one of those shaders was built again.
+let ENV = null;
 export function makeEnvironment(renderer, sky, prev) {
-  const pm = new THREE.PMREMGenerator(renderer);
-  const sc = new THREE.Scene();
-  const s2 = new THREE.Mesh(sky.geometry, sky.material.clone());
-  for (const k in U) s2.material.uniforms[k] = U[k];
-  s2.material.uniforms.uSunDisc = { value: 0 };
-  s2.material.uniforms.uEnvSky = { value: 1 }; s2.material.uniforms.uCloudOn = { value: 0 };
-  s2.material.toneMapped = false;
-  s2.scale.setScalar(900); s2.frustumCulled = false;
-  sc.add(s2);
+  if (!ENV || ENV.renderer !== renderer || ENV.sky !== sky) {
+    const pm = new THREE.PMREMGenerator(renderer), sc = new THREE.Scene();
+    const s2 = new THREE.Mesh(sky.geometry, sky.material.clone());
+    for (const k in U) s2.material.uniforms[k] = U[k];
+    s2.material.uniforms.uSunDisc = { value: 0 };
+    s2.material.uniforms.uEnvSky = { value: 1 }; s2.material.uniforms.uCloudOn = { value: 0 };
+    s2.material.toneMapped = false;
+    s2.scale.setScalar(900); s2.frustumCulled = false;
+    sc.add(s2);
+    const g = new THREE.Mesh(new THREE.SphereGeometry(880, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false }));
+    sc.add(g);
+    ENV = { renderer, sky, pm, sc, g };
+  }
   // the lower half is the city itself: sunlit streets and roofs by day, a dim warm glow at night
   const h = U.uHorizon.value, z = U.uZenith.value, day = ATMO.sunLight;
   const floor = new THREE.Color(0.05 * (h.r + z.r) + 0.24 * day + 0.012, 0.05 * (h.g + z.g) + 0.23 * day + 0.009, 0.05 * (h.b + z.b) + 0.21 * day + 0.006);
-  const g = new THREE.Mesh(new THREE.SphereGeometry(880, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: floor, side: THREE.BackSide, fog: false }));
-  sc.add(g);
-  const rt = pm.fromScene(sc, 0, 1, 2000);
-  pm.dispose(); s2.material.dispose(); g.geometry.dispose(); g.material.dispose();
+  ENV.g.material.color.copy(floor);
+  const rt = ENV.pm.fromScene(ENV.sc, 0, 1, 2000);
   if (prev) prev.dispose();
   return rt;
 }

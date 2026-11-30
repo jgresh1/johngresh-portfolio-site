@@ -123,17 +123,8 @@ export class Globe {
     this.blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.blank.needsUpdate = true;
     this.loading = 0; this.maxLoad = 10; this.queue = []; this.tick = 0; this.stats = { tiles: 0, got: 0, failed: 0 };
     this.day = this.cloudDay(); this.zWant = 2;
-    // the two caps the map's tiles do not reach (beyond 85 degrees)
-    for (const s of [1, -1]) {
-      const g = new THREE.CircleGeometry(Math.cos(85.0511 * D2R), 48); g.rotateX(-s * Math.PI / 2); g.translate(0, s * Math.sin(85.0511 * D2R), 0);
-      const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uSun: this.u.uSun, uDim: this.u.uDim, uCol: { value: new THREE.Color(s > 0 ? 0x8fa6b8 : 0xe4eaef) } },
-        vertexShader: 'varying vec3 vP; void main() { vP = normalize( position ); gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-        fragmentShader: `precision highp float; uniform vec3 uSun, uCol; uniform float uDim; varying vec3 vP; void main() { float lit = smoothstep( -0.07, 0.24, dot( normalize( vP ), uSun ) ); gl_FragColor = vec4( uCol * ( lit + uDim * ( 1.0 - lit ) * 0.6 ), 1.0 );
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }` }));
-      m.renderOrder = -1; this.group.add(m);
-    }
+    // the two caps the map's tiles do not reach (beyond 85 degrees): see cap()
+    this.caps = [this.cap(1), this.cap(-1)];
     // air on the limb
     this.uAir = { value: 1 };
     this.air = new THREE.Mesh(new THREE.SphereGeometry(1.09, 96, 64), new THREE.ShaderMaterial({ vertexShader: AIR_V, fragmentShader: AIR_F, uniforms: { uSun: this.u.uSun, uAir: this.uAir }, side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -182,6 +173,81 @@ export class Globe {
     this.disc = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); this.disc.renderOrder = 40; this.scene.add(this.disc);
     this.flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0 })); this.flare.renderOrder = 60; this.scene.add(this.flare);
     this.flareK = 1;
+  }
+
+  /* ---------------------------------------------------------------- the poles */
+  // The photo map is cut square, so it ends at 85 degrees and left a blank disc 1,100 km across at each pole. Each
+  // cap is a piece of the same sphere, lit and veiled exactly as the tiles are, with two pictures of its own laid
+  // on a polar map (a stereographic one, where the pole is the middle of the picture): the ground from Esri's polar
+  // imagery, and the day's cloud and ice from NASA's polar picture of the same day the other clouds are from.
+  // Esri's polar imagery draws the sea and the ice in other colours than the tiles do, so edge to edge the cap
+  // showed as a disc. Two things hide the join: the cap reaches out over the tiles to 84 degrees and fades into
+  // them between there and 85; and its picture is brought to the tiles' colours first, measured on that ring
+  // where both exist (match). Until the pictures arrive, and if they never do, a cap is the colour of the sea
+  // (north) or the ice (south) beside it.
+  cap(s) {
+    const A = 6378137, E = 0.0818191908426, tOf = (q) => Math.tan(Math.PI / 4 - q / 2) / Math.pow((1 - E * Math.sin(q)) / (1 + E * Math.sin(q)), E / 2);
+    const pc = (s > 0 ? 70 : 71) * D2R, K = (A * Math.cos(pc)) / Math.sqrt(1 - E * E * Math.sin(pc) ** 2) / tOf(pc), lon0 = s > 0 ? -45 : 0, sr = s > 0 ? 3413 : 3031;
+    const EDGE = 83.95, HALF = Math.ceil((K * tOf(EDGE * D2R) * 1.03) / 10000) * 10000;      // metres from the pole to the picture's side
+    // where a place is on the picture (0..1 each way, the top row first)
+    const uvOf = (lat, lon) => { const rho = K * tOf(Math.abs(lat) * D2R), a = (lon - lon0) * D2R; return [0.5 + (rho * Math.sin(a)) / (2 * HALF), 0.5 + (s * rho * Math.cos(a)) / (2 * HALF)]; };
+    const RINGS = 24, SEG = 120, R = 1.0005, pos = [0, s * R, 0], uv = [0.5, 0.5], idx = [], d = new THREE.Vector3();
+    for (let j = 1; j <= RINGS; j++) {
+      const lat = 90 - ((90 - EDGE) * j) / RINGS;
+      for (let i = 0; i <= SEG; i++) { const lon = (i / SEG) * 360 - 180; dirOf(s * lat, lon, d); pos.push(d.x * R, d.y * R, d.z * R); uv.push(...uvOf(lat, lon)); }
+    }
+    const tri3 = (a, b, c) => (s > 0 ? idx.push(a, b, c) : idx.push(a, c, b)), at = (j, i) => 1 + (j - 1) * (SEG + 1) + i;
+    for (let i = 0; i < SEG; i++) tri3(0, at(1, i), at(1, i + 1));
+    for (let j = 1; j < RINGS; j++) for (let i = 0; i < SEG; i++) { tri3(at(j, i), at(j + 1, i), at(j, i + 1)); tri3(at(j, i + 1), at(j + 1, i), at(j + 1, i + 1)); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere();
+    const flat = new THREE.DataTexture(new Uint8Array(s > 0 ? [16, 62, 84, 255] : [246, 247, 250, 255]), 1, 1); flat.colorSpace = THREE.SRGBColorSpace; flat.needsUpdate = true;
+    const mat = this.material();
+    mat.fragmentShader = SURFACE_F
+      .replace('varying vec2 vUv;', 'uniform vec3 uFitA, uFitB; varying vec2 vUv;')
+      .replace('float lum = dot( day, LUM );', 'day = clamp( day * uFitA + uFitB, 0.0, 1.0 ); float lum = dot( day, LUM );')
+      .replace('gl_FragColor = vec4( col, 1.0 );', `gl_FragColor = vec4( col, smoothstep( ${Math.sin(84.05 * D2R).toFixed(6)}, ${Math.sin(84.95 * D2R).toFixed(6)}, abs( n.y ) ) );`);
+    mat.transparent = true;
+    Object.assign(mat.uniforms, { uFitA: { value: new THREE.Vector3(1, 1, 1) }, uFitB: { value: new THREE.Vector3(0, 0, 0) } });
+    mat.uniforms.tDay.value = flat; mat.uniforms.uHasDay.value = 1; mat.uniforms.uCloudST.value.set(1, 0, 0, 0);
+    const mesh = new THREE.Mesh(g, mat); mesh.renderOrder = 30; this.group.add(mesh);
+    const box = `${-HALF},${-HALF},${HALF},${HALF}`, c = { s, mesh, mat, uvOf, day: false, cloud: false, fit: false, tries: 0 };
+    const get = (url, pri, done) => { this.queue.push({ pri, run: async () => { const tex = await this.image(url); if (tex) done(tex); else this.stats.failed++; } }); };
+    get(`https://services.arcgisonline.com/arcgis/rest/services/Polar/${s > 0 ? 'Arctic' : 'Antarctic'}_Imagery/MapServer/export?bbox=${box}&bboxSR=${sr}&imageSR=${sr}&size=1024,1024&format=jpg&f=image`, 66,
+      (tex) => { c.tex = tex; c.day = true; NET.photo++; this.match(c); });
+    get(`https://gibs.earthdata.nasa.gov/wms/epsg${sr}/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=VIIRS_NOAA20_CorrectedReflectance_TrueColor&CRS=EPSG:${sr}&BBOX=${box}&WIDTH=512&HEIGHT=512&FORMAT=image/jpeg&TIME=${this.day}`, 21,
+      (tex) => { mat.uniforms.tCloud.value = tex; mat.uniforms.uHasCloud.value = 1; c.cloud = true; });
+    this.pump();
+    return c;
+  }
+  // Bring a cap's picture to the tiles' colours. Both are read on the ring between 84.2 and 84.9 degrees, where the
+  // cap lies over the coarsest tiles; each colour is then stretched and shifted so that the cap's ring has the
+  // tiles' mean and spread (worked in linear light, where the shader applies it). The picture is shown once this
+  // is done, so it never appears in its own colours first.
+  match(c) {
+    const row = c.s > 0 ? 0 : 3, tiles = [0, 1, 2, 3].map((x) => this.tiles.get(`2/${x}/${row}`));
+    if (tiles.some((t) => !t || t.s === NONE || t.s === LOADING) && c.tries++ < 40) { setTimeout(() => this.match(c), 250); return; }
+    const show = () => { c.mat.uniforms.tDay.value.dispose?.(); c.mat.uniforms.tDay.value = c.tex; c.fit = true; };
+    try {
+      if (tiles.some((t) => !t?.tex?.image)) throw new Error('no tiles to match');
+      const read = (img, w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
+      const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      const P = read(c.tex.image, 512, 512), T = tiles.map((t) => read(t.tex.image, 256, 256));
+      const sp = [[0, 0, 0], [0, 0, 0]], ss = [[0, 0, 0], [0, 0, 0]]; let n = 0;
+      for (const lat of [84.25, 84.5, 84.75]) for (let i = 0; i < 96; i++) {
+        const lon = (i + 0.5) / 96 * 360 - 180, [u, v] = c.uvOf(lat, lon), a = (Math.min(511, Math.max(0, Math.round(v * 512 - 0.5))) * 512 + Math.min(511, Math.max(0, Math.round(u * 512 - 0.5)))) * 4;
+        const fx = (lon + 180) / 90, tx = Math.min(3, Math.floor(fx)), my = mercY(c.s * lat * D2R) * 4 - row, b = (Math.min(255, Math.max(0, Math.round(my * 256 - 0.5))) * 256 + Math.min(255, Math.round((fx - tx) * 256 - 0.5))) * 4;
+        for (let k = 0; k < 3; k++) { const x = lin(P[a + k]), y = lin(T[tx][b + k]); sp[0][k] += x; ss[0][k] += x * x; sp[1][k] += y; ss[1][k] += y * y; }
+        n++;
+      }
+      const A = c.mat.uniforms.uFitA.value, B = c.mat.uniforms.uFitB.value, out = [[], []];
+      for (let k = 0; k < 3; k++) {
+        const mp = sp[0][k] / n, mt = sp[1][k] / n, dp = Math.sqrt(Math.max(ss[0][k] / n - mp * mp, 0)), dt = Math.sqrt(Math.max(ss[1][k] / n - mt * mt, 0));
+        const ga = dp > 0.004 ? Math.min(Math.max(dt / dp, 0.4), 2.5) : 1;
+        out[0][k] = ga; out[1][k] = mt - ga * mp;
+      }
+      A.fromArray(out[0]); B.fromArray(out[1]); c.fitted = out;
+    } catch (e) { /* shown as it is */ }
+    show();
   }
 
   /* ---------------------------------------------------------------- tiles */

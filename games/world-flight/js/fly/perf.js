@@ -115,10 +115,12 @@ export class Governor {
     this.stuck = 0; this.exhausted = false;           // nothing left to take away and still slow
     this.gain = { res: null, geo: null }; this.last = null;       // what a step of each kind has bought here, as a share of a frame's cost
     this.wasLate = false;
+    this.hist = { f: new Float32Array(30), w: new Float32Array(30), s: new Float32Array(30), i: 0, n: 0 };      // the last thirty frames: how long each took, and the page's own share
     this.enabled = true; this.log = [];
     try {
       const s = JSON.parse(localStorage.getItem('world.gov') || 'null');
-      if (s && s.tier === name) { this.res = Math.min(Math.max(s.res | 0, 0), RES.length - 1); this.geo = Math.min(Math.max(s.geo | 0, 0), GEO.length - 1); }
+      // (what was kept before v 2 was found with a look at the graphics card that misled it: it is not believed)
+      if (s && s.tier === name && s.v === 2) { this.res =Math.min(Math.max(s.res | 0, 0), RES.length - 1); this.geo = Math.min(Math.max(s.geo | 0, 0), GEO.length - 1); }
     } catch { /* private window */ }
     for (let i = 0; i < Math.max(this.res, this.geo); i++) { if (i < this.res) this.trail.push('res'); if (i < this.geo) this.trail.push('geo'); }
   }
@@ -135,7 +137,7 @@ export class Governor {
   changed(why) {
     this.hold = 0.9; this.samples = 0; this.slow = 0; this.room = 0;
     this.log.push(`${why} -> pixels ${this.res}, things ${this.geo} (frame ${this.ema.toFixed(0)} ms: own ${this.work.toFixed(0)}, card ${this.wait.toFixed(0)})`); if (this.log.length > 40) this.log.shift();
-    try { localStorage.setItem('world.gov', JSON.stringify({ tier: this.name, res: this.res, geo: this.geo })); } catch { /* private window */ }
+    try { localStorage.setItem('world.gov', JSON.stringify({ v: 2, tier: this.name, res: this.res, geo: this.geo })); } catch { /* private window */ }
     this.apply();
   }
 
@@ -180,19 +182,30 @@ export class Governor {
 
   // dt: seconds since the last frame; workMs: time this page spent building the frame; gpuDone(): returns once the
   // graphics card has finished everything sent to it
-  frame(dt, workMs, gpuDone) {
+  // settling: the place is still arriving (the film before a flight, a flight's first seconds). Frames are late then
+  // because of the loading, which taking detail away does not help: the governor watches and decides nothing.
+  frame(dt, workMs, gpuDone, settling = false) {
     const ms = Math.min(dt * 1000, 120);
-    this.ema += (ms - this.ema) * 0.08; this.work += (workMs - this.work) * 0.08;
+    // The typical frame, not the average: the middle one of the last thirty. A place still loading has a few very
+    // late frames every second among quick ones. Their average says "slow" on a machine that is not, and nothing
+    // the governor can take away shortens them; the middle one is unmoved until most frames are late.
+    const H = this.hist; H.f[H.i] = ms; H.w[H.i] = Math.min(workMs, 500); H.i = (H.i + 1) % 30; if (H.n < 30) H.n++;
+    if (H.n >= 10) {
+      const mid = (a) => { const q = H.s.subarray(0, H.n); q.set(a.subarray(0, H.n)); q.sort(); return q[H.n >> 1]; };
+      this.ema = mid(H.f); this.work = mid(H.w);
+    } else { this.ema += (ms - this.ema) * 0.08; this.work += (workMs - this.work) * 0.08; }
     this.sinceUp += dt;
     if (!this.enabled) return;
+    if (settling) { this.slow = 0; this.room = 0; this.wasLate = false; return; }
     const late = this.ema > Math.max(this.tier.slowMs, this.rate * 1.3), reduced = this.steps > 0;
     if (this.capped && this.ema < SCREEN * 1.15) { this.capped = false; this.rate = SCREEN; }
     if (late && !this.wasLate) { this.samples = 0; this.tick = 0; }          // a new spell of late frames: measure afresh
     this.wasLate = late;
+    // (gpuDone either waits and returns nothing, or returns at once with a promise of the wait in ms, or null if it
+    // has nothing new to say. The page's own does not wait: a wait is itself a late frame.)
     if (gpuDone && (late || reduced) && this.tick++ % (late ? 6 : 30) === 0) {
-      const t0 = performance.now(); gpuDone();
-      const w = performance.now() - t0;
-      this.wait = this.samples ? this.wait + (w - this.wait) * 0.35 : w; this.samples++;
+      const t0 = performance.now(), r = gpuDone(), take = (w) => { this.wait = this.samples ? this.wait + (w - this.wait) * 0.35 : w; this.samples++; };
+      if (r && typeof r.then === 'function') r.then(take); else if (r !== null) take(performance.now() - t0);
     }
     if (this.hold > 0) { this.hold -= dt; return; }
     const budget = this.rate * 0.85;
@@ -212,7 +225,9 @@ export class Governor {
       }
     } else {
       this.slow = Math.max(0, this.slow - dt); this.stuck = Math.max(0, this.stuck - dt);
-      if (reduced && this.samples >= 2 && this.cost < budget * 0.6) {
+      // (room: a frame costs well under the interval; or, on a screen faster than 60 a second, the frames themselves
+      // are arriving well inside it, which no measuring of the parts can argue with)
+      if (reduced && ((this.samples >= 2 && this.cost < budget * 0.6) || this.ema < SCREEN * 0.62)) {
         this.room += dt;
         if (this.room > this.patience) this.up();
       } else this.room = 0;

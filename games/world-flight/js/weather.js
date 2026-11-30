@@ -446,7 +446,7 @@ export class Weather {
         F.next = 3.5 + Math.random() * 9;
         const a = Math.random() * Math.PI * 2, d = 1500 + Math.random() * Math.random() * 15000;
         F.pos.set(camera.position.x + Math.sin(a) * d, 0, camera.position.z + Math.cos(a) * d);
-        F.alt = lift + S.lowBase + (0.1 + 0.5 * Math.random()) * (S.lowTop - S.lowBase) * 0.5; F.dist = d;
+        F.alt = this.lift + S.lowBase +(0.1 + 0.5 * Math.random()) * (S.lowTop - S.lowBase) * 0.5; F.dist = d;
         // two to four flickers in a third of a second
         F.seq = []; let t = 0; for (let i = 0, n = 2 + Math.floor(Math.random() * 3); i < n; i++) { F.seq.push([t, 0.05 + Math.random() * 0.07, 0.5 + Math.random() * 0.5]); t += 0.07 + Math.random() * 0.1; }
         F.t = 0; F.ground = Math.random() < 0.45;

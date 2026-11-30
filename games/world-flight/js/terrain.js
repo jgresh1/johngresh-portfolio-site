@@ -197,6 +197,7 @@ export class Terrain {
     this.aroundK = 2;             // how many times coarser than it would be in view
     this.aniso = 8;
     this.changed = 0;             // bumps whenever a tile appears: shadows and the roof lookup re-render
+    this.redo = [];               // tiles waiting to be built again (rebuildNear)
     this.kinds = 0;               // which ground surfaces exist so far (1 with its photo, 2 without): each is its own shader
     this.nearR = 2500; this.wait = 0; this.wait2 = 0;       // how much of the ground in view within this many metres of the camera is still on its way (stats.near), and how much of that is more than one level from sharp (stats.blurred)
     this.stats = { tiles: 0, loading: 0, masks: 0, near: 0, blurred: 0, ph: { ok: 0, blank: 0, http: 0, net: 0, again: 0, lost: 0 }, byZ: new Array(22).fill(0) };
@@ -436,11 +437,19 @@ export class Terrain {
       if (n.state !== READY) return;
       if (n.box.distanceToPoint(c) > radius + (n.hi - n.lo) + 9000 && !n.box.intersectsSphere(s)) return;
       const g = Math.hypot(...[(n.latC - lat) * 110574, (n.lonC - lon) * 111320 * Math.cos(lat * Math.PI / 180)]);
-      if (n.mesh && g < radius + n.size) this.rebuild(n);
+      if (n.mesh && g < radius + n.size) { n.redoAt = g; this.redo.push(n); }
       if (n.children) for (const k of n.children) walk(k);
     };
     for (const r of this.roots.values()) walk(r);
-    this.changed++;
+    // Built again a few a frame (redoSome), the nearest to the airfield first. All at once they were 150 to 190 ms
+    // in one frame, each time an airfield came within reach in a flight.
+    this.redo.sort((a, b) => b.redoAt - a.redoAt);
+  }
+  redoSome(ms = 3) {
+    if (!this.redo.length) return;
+    const t0 = performance.now(); let any = false;
+    while (this.redo.length && performance.now() - t0 < ms) { const n = this.redo.pop(); if (n.state === READY && n.mesh) { this.rebuild(n); any = true; } }
+    if (any) this.changed++;
   }
 
   dispose(n) {
@@ -465,6 +474,7 @@ export class Terrain {
 
   update(camera, viewportH) {
     this.frame++;
+    this.redoSome();
     const fr = this._fr; fr.setFromProjectionMatrix(this._m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const pxK = viewportH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     const splitK = (DS * this.errPx) / pxK;                    // split while tile size > splitK * distance
@@ -577,8 +587,8 @@ export class GroundBake {
   constructor(renderer, terrain, res = [4096, 2048]) {
     this.renderer = renderer; this.terrain = terrain;
     this.levels = [
-      { size: 3600, res: res[0], tex: 'tGroundA', st: 'uGroundA', gap: 500, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
-      { size: 28000, res: res[1], tex: 'tGroundB', st: 'uGroundB', gap: 1500, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
+      { size: 3600, res: res[0], tex: 'tGroundA', st: 'uGroundA', gap: 900, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
+      { size: 28000, res: res[1], tex: 'tGroundB', st: 'uGroundB', gap: 3000, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
     ];
     for (const L of this.levels) {
       L.rt = new THREE.WebGLRenderTarget(L.res, L.res, { depthBuffer: true, type: THREE.UnsignedByteType });
@@ -619,12 +629,17 @@ export class GroundBake {
     camera.getWorldDirection(f);
     const alt = Math.max(camera.position.y - groundY, 5);
     const fl = Math.hypot(f.x, f.z) || 1;
+    let drawn = false;
     for (const L of this.levels) {
       const ahead = Math.min(L.size * 0.36, alt / Math.max(-f.y, 0.1));
       const G = L.size / 10;
       const cx = Math.round((camera.position.x + (f.x / fl) * ahead) / G) * G, cz = Math.round((camera.position.z + (f.z / fl) * ahead) / G) * G;
       const moved = cx !== L.cx || cz !== L.cz, stale = L.seen !== this.terrain.changed;
       if (!moved && !(stale && now - L.last > L.gap)) continue;
+      // one level a frame: each is a whole drawing of the ground, and two in one frame was a hitch (the other is
+      // drawn on the next frame; a level never drawn at all is not made to wait)
+      if (drawn && L.last > -1e8) continue;
+      drawn = true;
       L.cx = cx; L.cz = cz; L.last = now; L.seen = this.terrain.changed;
       L.cam.position.set(cx, groundY + 14000, cz); L.cam.lookAt(cx, groundY, cz); L.cam.updateMatrixWorld();
       const r = this.renderer, prev = r.getRenderTarget(), sm = r.shadowMap.autoUpdate;

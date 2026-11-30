@@ -96,7 +96,9 @@ const DN = 64;          // the detail's size each way
 class Noise {
   constructor(renderer) {
     this.renderer = renderer;
-    const o3 = { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter };
+    // (mipmaps: made once, with each picture's last slice. Asked for from the start they were made again after every
+    // one of the 161 slices, a whole 96-cubed picture each time.)
+    const o3 = { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter };
     this.shape = new THREE.WebGL3DRenderTarget(96, 96, 96, o3);
     this.detail = new THREE.WebGL3DRenderTarget(DN, DN, DN, o3);
     this.vary = new THREE.WebGLRenderTarget(256, 256, { ...o3 });
@@ -105,9 +107,9 @@ class Noise {
     this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: frag, uniforms: { uZ: { value: 0 }, uKind: { value: 0 } }, depthTest: false, depthWrite: false });
     this.mesh = new THREE.Mesh(tri, this.mat); this.mesh.frustumCulled = false;
     this.cam = new THREE.Camera();
-    this.jobs = [{ rt: this.vary, kind: 2, z: 0, n: 1 }];
-    for (let z = 0; z < DN; z++) this.jobs.push({ rt: this.detail, kind: 1, z, n: DN });
-    for (let z = 0; z < 96; z++) this.jobs.push({ rt: this.shape, kind: 0, z, n: 96 });
+    this.jobs = [{ rt: this.vary, kind: 2, z: 0, n: 1, last: true }];
+    for (let z = 0; z < DN; z++) this.jobs.push({ rt: this.detail, kind: 1, z, n: DN, last: z === DN - 1 });
+    for (let z = 0; z < 96; z++) this.jobs.push({ rt: this.shape, kind: 0, z, n: 96, last: z === 95 });
     this.total = this.jobs.length;
   }
   get done() { return this.jobs.length === 0; }
@@ -134,7 +136,9 @@ class Noise {
     for (let i = 0; i < n && this.jobs.length; i++) {
       const j = this.jobs.shift();
       this.mat.uniforms.uZ.value = (j.z + 0.5) / j.n; this.mat.uniforms.uKind.value = j.kind;
+      if (j.last) j.rt.texture.generateMipmaps = true;
       r.setRenderTarget(j.rt, j.z); r.render(this.mesh, this.cam);
+      if (j.last) j.rt.texture.generateMipmaps = false;
     }
     r.setRenderTarget(prev); r.autoClear = auto;
     return this.jobs.length === 0;
@@ -564,6 +568,40 @@ export class Clouds {
     this.drift = { lx: 0, lz: 0, mx: 0, mz: 0 }; this.evo = 0;
     this.cover = { low: 0, mid: 0, high: 0 };          // the report at the camera, for whoever wants it
     this.ms = 0;
+    this.built = false; this.primed = false;
+    this.warm();
+  }
+
+  // The four shaders here are large (the walk through the cloud above all), and none is in the scene the page
+  // builds ahead. Left to be built when cloud was first drawn they stopped the picture for three seconds in the
+  // first moments over a place. So they are handed to the graphics card at once, to be built in the background,
+  // and nothing is drawn with them until they are ready.
+  warm() {
+    if (!this.ok) return;
+    const g = new THREE.Group();
+    for (const m of [this.noise.mat, this.march, this.soft, this.shMat]) { const o = new THREE.Mesh(tri, m); o.frustumCulled = false; g.add(o); }
+    let done;
+    try { done = this.renderer.compileAsync(g, this.cam); } catch (e) { done = Promise.resolve(); }
+    this.whenBuilt = done.catch(() => {}).then(() => { this.built = true; });
+  }
+  // Call on frames when no flight is being drawn (title, film, globe): the noise is filled in a little at a time.
+  idle(n = 2) { if (this.ok && this.built && !this.noise.done) this.noise.step(n); }
+  // Draw the clouds once, unseen. Built in the background or not, the walk through the cloud holds the graphics
+  // card for a second or more the first time it is really drawn (it writes two pictures at once, and Chrome on
+  // Windows builds that form of a shader only when it is first used). So the page asks for that draw when nothing
+  // on screen is moving: before the title is shown, or behind the black just before a flight. True once done.
+  prime() {
+    if (!this.ok || !this.built || !this.rts.length) return false;
+    if (this.primed) return true;
+    if (!this.noise.done) this.noise.step(1000);
+    this.primed = true;
+    const A = ATMO.uniforms, on = this.on, c = this._pc || (this._pc = new THREE.PerspectiveCamera(50, 16 / 9, 1, 1e5));
+    c.position.set(0, 1500, 0); c.updateMatrixWorld(); c.updateProjectionMatrix();
+    this.on = true;
+    try { this.render(c, 1500, this._up.set(0, 1, 0)); } finally { this.on = on; }
+    this.hist = false; this.reset = true; this.shKey = ''; this.prevPos.set(1e9, 0, 0);
+    A.uCloudOn.value = 0; A.uShadeOn.value = 0;
+    return true;
   }
 
   // the picture is a share of the screen's size
@@ -572,12 +610,22 @@ export class Clouds {
     ATMO.uniforms.uCloudInv.value.set(1 / w, 1 / h);
     if (cw === this.w && ch === this.h) return;
     this.w = cw; this.h = ch;
-    for (const r of this.rts) r.dispose();
+    // The settled picture is kept through the change and read once more at its old size (it is looked up by place
+    // on the screen, not by pixel). The governor changes the size just when frames are already late: starting
+    // again from nothing then meant six walks through the cloud in that one frame, and a burst of grain.
+    const keep = this.hist && !this.reset && this.rts.length ? this.rts[this.cur] : null;
+    this.carry?.dispose(); this.carry = keep;
+    for (const r of this.rts) if (r !== keep) r.dispose();
     const mk = () => { const r = new THREE.WebGLRenderTarget(cw, ch, { count: 2, format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); for (const t of r.textures) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; } return r; };
-    this.rts = [mk(), mk()]; this.hist = false; this.reset = true;
+    this.rts = [mk(), mk()]; this.cur = 0; if (!keep) { this.hist = false; this.reset = true; }
     this.out?.dispose(); this.out = mk(); this.soft.uniforms.uPx.value.set(1 / cw, 1 / ch);
     this.u.uRes.value.set(cw, ch);
   }
+
+  // The page has moved its origin (M takes a place in the old frame to the same place in the new one): the last
+  // frame's view goes with it, so the settled picture is still good. Without this the move read as a jump of
+  // the camera, the picture was thrown away, and the cloud was walked six times in that frame.
+  rebase(M) { this.prevVP.multiply(this._t.copy(M).invert()); this.prevPos.applyMatrix4(M); }
 
   // the wind carries each layer; they also change slowly of themselves
   advance(dt, wind) {
@@ -591,8 +639,9 @@ export class Clouds {
   render(camera, camAlt, up) {
     const A = ATMO.uniforms;
     A.uCloudOn.value = 0; A.uShadeOn.value = 0;
-    if (!this.ok || !this.on || !this.rts.length) return;
-    if (!this.noise.done) { this.noise.step(8); if (!this.noise.done) return; }
+    if (!this.ok || !this.on || !this.rts.length || !this.built) return;
+    if (!this.noise.done) { this.noise.step(4); if (!this.noise.done) return; }
+    this.primed = true;
     const r = this.renderer, t0 = performance.now(), prev = r.getRenderTarget(), auto = r.autoClear, U = this.u;
     r.autoClear = true;
     // rays: the camera's own frame
@@ -608,7 +657,7 @@ export class Clouds {
     const jump = this.prevPos.distanceTo(camera.position) > 220;
     const burst = this.reset || jump || !this.hist ? 6 : 1;
     for (let i = 0; i < burst; i++) {
-      const dst = this.rts[1 - this.cur], src = this.rts[this.cur];
+      const dst = this.rts[1 - this.cur], src = this.carry && burst === 1 ? this.carry : this.rts[this.cur];
       U.uFrame.value = (this.frame++) % 64;
       if (burst > 1) {
         // a new view: several walks at once, averaged, so it does not arrive as grain
@@ -624,6 +673,7 @@ export class Clouds {
       this.cur = 1 - this.cur;
     }
     this.hist = true; this.reset = false;
+    if (this.carry) { this.carry.dispose(); this.carry = null; }
     this.prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.prevPos.copy(camera.position);
     r.setRenderTarget(prev); r.autoClear = auto;
     const acc = this.rts[this.cur], out = this.out;

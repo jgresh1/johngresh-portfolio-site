@@ -140,12 +140,23 @@ async function boot() {
     bounce.intensity = 1.35 * (0.25 + 0.75 * ATMO.sunLight) * (1 - 0.8 * ATMO.night) * weather.ambient;
     exposure = (1.0 + 0.45 * ATMO.night) * weather.exposure;
   };
-  const applyTime = () => { shadows.sync(); applyLight(); for (const P of Object.values(PLANES)) P.jet.uLamp.value = 0.5 + 1.2 * ATMO.night; envDue = performance.now() + 120; };
+  // What the sky map is made from, rounded: it is drawn again only when this has changed (the sky's colours by a
+  // few parts in a hundred, the light by a couple of degrees, the cloud overhead by a tenth).
+  const rq = (v, k = 40) => Math.round(Math.sqrt(Math.max(v, 0)) * k);
+  const skySig = () => { const A = ATMO.uniforms, z = A.uZenith.value, h = A.uHorizon.value, c = A.uSunCol.value, d = ATMO.sunDir, e = A.uEnvCloud.value, L = ATMO.sunLight;
+    return [rq(z.r), rq(z.g), rq(z.b), rq(h.r), rq(h.g), rq(h.b), rq(c.r * L, 30), rq(c.b * L, 30), Math.round(d.x * 25), Math.round(d.y * 25), Math.round(d.z * 25), Math.round(ATMO.night * 20), Math.round(e.x * 8), Math.round(e.y * 6), Math.round(e.z * 5)].join(); };
+  let envSig = '', envAt = 0;
+  // `soft`: the clock creeping on in a flight (every 12 s). The shadow maps and the sky map are then left alone
+  // until the light has moved enough to show; before, all of them were drawn again every 12 s.
+  const applyTime = (soft = false) => {
+    shadows.sync(soft); applyLight(); for (const P of Object.values(PLANES)) P.jet.uLamp.value = 0.5 + 1.2 * ATMO.night;
+    if (!soft) envDue = performance.now() + 120; else if (!envDue && skySig() !== envSig) envDue = Math.max(performance.now() + 300, envAt + 4000);
+  };
   const clouds = new Clouds(renderer, tierName);
-  const weather = new Weather(clouds, { changed: () => { applyLight(); if (!envDue) envDue = performance.now() + 1500; }, report: () => wxUI() });
+  const weather = new Weather(clouds, { changed: () => { applyLight(); if (!envDue && skySig() !== envSig) envDue = Math.max(performance.now() + 1500, envAt + 4000); }, report: () => wxUI() });
   let wxUI = () => {};
   { const w = Q.get('wx') || store.get('wx', 'live'); weather.choose(w === 'live' || CONDITIONS[w] ? w : 'live', true); }
-  const refreshEnv = () => { envRT = makeEnvironment(renderer, sky, envRT); scene.environment = envRT.texture; envDue = 0; if (jet.root.parent === scene) jet.setEnv(envRT.texture, 1.15); };
+  const refreshEnv = () => { envRT = makeEnvironment(renderer, sky, envRT); scene.environment = envRT.texture; envDue = 0; envSig = skySig(); envAt = performance.now(); if (jet.root.parent === scene) jet.setEnv(envRT.texture, 1.15); };
 
   const maps = new Maps(); maps.maskMax = tierName === 'phone' ? 1024 : 2048;
   const airports = new Airports(); airports.load();
@@ -201,7 +212,27 @@ async function boot() {
   if (Q.has('nogov')) { gov.enabled = false; gov.res = gov.geo = 0; gov.trail.length = 0; }
   applyDetail();
   const glc = renderer.getContext(), px1 = new Uint8Array(4);
-  const gpuDone = () => glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, px1);
+  // How long the graphics card takes to finish what a frame sent it, for the governor, without waiting for it: a
+  // marker is put after the frame's last command and looked for again every few milliseconds until the card has
+  // passed it. (It used to read a pixel back, which stops the page until the card is done: 25 ms a time on a card
+  // drawing 140 frames a second. That was a hitch at every look, and the governor took it for the card's own time.)
+  let probe = null; const probeCh = new MessageChannel();
+  const gpuDone = () => {
+    if (probe || typeof glc.fenceSync !== 'function') return null;
+    const sync = glc.fenceSync(glc.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!sync) return null;
+    glc.flush();
+    const t0 = performance.now();
+    probe = new Promise((res) => {
+      // (looked for between the page's other tasks, which is every fraction of a millisecond, for the first 40 ms:
+      // a timer cannot come back sooner than 4 ms, and to the nearest 4 ms a fast card looked like a slow one)
+      const look = () => {
+        const dt = performance.now() - t0, done = glc.isContextLost() || glc.getSyncParameter(sync, glc.SYNC_STATUS) === glc.SIGNALED;
+        if (done || dt > 500) { glc.deleteSync(sync); probe = null; res(dt); } else if (dt < 40) probeCh.port2.postMessage(0); else setTimeout(look, 4);
+      };
+      probeCh.port1.onmessage = look; probeCh.port2.postMessage(0);
+    });
+    return probe;
+  };
 
   const globe = new Globe(renderer, { clouds: W.cloudZ, nightZ: W.nightZ });
   const size = new THREE.Vector2();
@@ -339,7 +370,7 @@ async function boot() {
     worldToGeo(flight.pos, here);
     ATMO.lat = here.lat; ATMO.lon = here.lon;
     // the sun: where it really is there now (again every few seconds), or wherever the clock in the menu was put
-    if (now - sunAt > 12000 || force) { sunAt = now; if (timeMode === 'live') { const t = localNow(here.lon); setTime(t.hour, t.day); } else setTime(ATMO.hour); applyTime(); showHour(); }
+    if (now - sunAt > 12000 || force) { sunAt = now; if (timeMode === 'live') { const t = localNow(here.lon); setTime(t.hour, t.day); } else setTime(ATMO.hour); applyTime(!force); showHour(); }
     // the weather sits on the ground here, not on the sea: the mean height of the ground some kilometres round
     { let sum = 0, n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const e = terrain.elevation(here.lat + j * 0.05, here.lon + i * 0.07); if (e.z >= 0) { sum += Math.max(e.elev, 0); n++; } } if (n) { liftWant = sum / n; if (force) weather.lift = liftWant; } }
     // runways are laid as their airport comes near, and the ground is built again level under them
@@ -367,7 +398,7 @@ async function boot() {
     jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat);
     terrain.rebase(); city.rebase(); airports.rebase(); bake.reset(); roofs.map = null; roofs.at = -1e9;
     const dx = flight.pos.x - _old.x, dz = flight.pos.z - _old.z, S = ATMO.uniforms.uShift.value;
-    weather.rebase(dx, dz); camPrev.x += dx; camPrev.z += dz; mini.rebase(flight.pos);
+    weather.rebase(dx, dz); clouds.rebase(M); camPrev.x += dx; camPrev.z += dz; mini.rebase(flight.pos);
     S.x -= dx; S.y -= dz; if (Math.abs(S.x) > 65536) S.x -= Math.sign(S.x) * 131072; if (Math.abs(S.y) > 65536) S.y -= Math.sign(S.y) * 131072;
     shadows.invalidate(); stats.rebases++;
   }
@@ -379,7 +410,9 @@ async function boot() {
   const POWER = () => by(`Hold <b>RT</b> for power (<b>LT</b> takes it off). Pull the stick back at <b>${pullAt()} km/h</b>. The stick steers, <b>A</b> brakes.`, `Push the <b>right lever</b> up to roll. Pull back on the left thumb at <b>${pullAt()} km/h</b>.`, `Hold <b>R</b> for power (<b>F</b> takes it off). Pull back (<b>S</b>) at <b>${pullAt()} km/h</b>. <b>A D</b> steer, <b>Space</b> brakes.`);
   const FLYING = () => by('<b>Left stick</b> flies · <b>RT</b> more power, <b>LT</b> less · <b>A</b> brake · <b>Y</b> view · <b>right stick</b> looks', '<b>Left thumb</b> flies · <b>right lever</b> is power · drag to look', '<b>A D</b> bank · <b>S</b> nose up, <b>W</b> down · <b>R</b> more power, <b>F</b> less · <b>C</b> view · drag to look');
   let rolled = true;
+  let flightAt = 0;          // when the stick was last handed over (the governor leaves the first seconds alone)
   function beginFlight() {
+    flightAt = performance.now();
     mode = 'fly'; flown = true; toWorld(); document.body.classList.add('flying'); document.body.classList.remove('film');
     input.enabled = true; input.throttle = flight.input.throttle;
     setHud(1); setBars(0); $('skip').style.display = 'none'; $('warn').style.display = 'none';
@@ -479,7 +512,7 @@ async function boot() {
         if (!D.airport) { const hdg = D.hdg ?? 0, [la, lo] = destination(D.lat, D.lon, (hdg + 180) % 360, 1500); d.at = { kind: 'air', lat: la, lon: lo, heading: hdg, alt: D.alt ?? 480 }; }       // a little back from the place, so it is ahead and below
         else if (zHere >= 10 || d.t > 6) {
           const windFrom = weather.data ? weather.now.windDir : null, p = airports.pick(D.airport, windFrom, (la, lo) => terrain.elevation(la, lo).elev);
-          terrain.rebuildNear(D.airport.lat, D.airport.lon, D.airport.longest / 2 + 500);
+          terrain.rebuildNear(D.airport.lat, D.airport.lon, D.airport.longest / 2 + 500); terrain.redoSome(60);          // (the runway's own ground at once: nothing is on screen to hitch)
           d.at = { kind: 'runway', runway: p.runway, far: p.far };
         }
       }
@@ -501,8 +534,11 @@ async function boot() {
     } else if (d.stage === 'fade') {
       d.t3 += dt;
       if (d.t3 > 0.3) {
-        // one draw of the world behind the black, so the first frame shown is not the one that puts it on the graphics card
-        arrival.at(0, 0); drawWorld(0.3, 0.0001);
+        // Four draws of the world behind the black. The first puts the world (and the clouds, if they could not be
+        // made ready sooner) on the graphics card; the next ones its shadow maps and the rain. None of that is then
+        // left for the first frames that are seen.
+        clouds.prime(); arrival.at(0, 0); falling(0, 0.7); drawWorld(0.3, 0.0001);
+        if ((d.drawn = (d.drawn || 0) + 1) < 4) return;
         mode = 'arrive'; setBars(1); $('dive').classList.remove('on'); document.body.classList.add('film'); $('skip').style.display = Q.has('test') ? 'none' : 'block';
         input.ui = { accept: () => arrival.skip(), back: () => arrival.skip(), start: () => arrival.skip() };
         setTimeout(() => $('fade').classList.remove('on'), 60); dive = null; globe.rest(); resize();
@@ -668,6 +704,7 @@ async function boot() {
     const flying = mode === 'fly' || mode === 'arrive';
     if (flying) { weather.lift += (liftWant - weather.lift) * (1 - Math.exp(-dt / 20)); const cp = camera.position; weather.update(paused ? 0 : dt, camera, cp.y + (cp.x * cp.x + cp.z * cp.z) * 7.848e-8, flight.pos); flight.wind.copy(weather.wind); flight.rough = weather.bump; }
     input.update(dt);
+    if (!flying) clouds.idle();          // the clouds' noise and first draw, done while no flight is on screen
     if (mode === 'title') {
       if (frames % 24 === 0) { renderer.getSize(size); film.ahead(frames % 48 ? 6.4 : 1.0, size.y); }       // the film's first shot, ready before START is pressed
       // a slow drift round the pair, favouring the one that is picked
@@ -730,11 +767,14 @@ async function boot() {
     const t0 = performance.now();
     step(dt, now);
     if (shown < 2 && ++shown === 2) { document.body.classList.add('live'); BOOT.live = performance.now(); }
-    if ((mode === 'fly' && !paused) || mode === 'arrive') { gov.frame(dt, performance.now() - t0, gpuDone); if (gov.exhausted) tooMuch(); }
+    if ((mode === 'fly' && !paused) || mode === 'arrive') { gov.frame(dt, performance.now() - t0, gpuDone, mode === 'arrive' || now - flightAt < 4000); if (gov.exhausted) tooMuch(); }
   }
   try { await Promise.race([renderer.compileAsync(hangar.scene, hangar.camera), new Promise((r) => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); }
   offscreen(hangar.scene, hangar.camera, stage);          // the same shaders again, now that the room has reflections to show: in the background, while the title is up
   try { await renderer.compileAsync(globe.scene, globe.camera); } catch (e) { console.warn('precompile', e); }
+  // the clouds' first draw, while the still picture is all there is to see (clouds.js, prime). Not waited for long:
+  // if their shaders are not built yet it is done behind the black before the first flight instead.
+  try { await Promise.race([clouds.whenBuilt, new Promise((r) => setTimeout(r, 1500))]); clouds.prime(); } catch (e) { console.warn('clouds', e); }
   raf = requestAnimationFrame(frame);
 
   /* ---------------------------------------------------------------- console / test handle */

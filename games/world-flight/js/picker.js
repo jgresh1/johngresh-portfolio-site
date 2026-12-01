@@ -5,8 +5,9 @@
 //                in towards the place under the pointer; a click that did not drag picks that spot
 //   on it        the world's airports as small amber dots (more of them the closer the view), and names: the great
 //                cities from far out, then towns and airfields from the map as the view comes in
-//   search       airports from the game's own list as the words are typed, places from Open-Meteo's open
-//                gazetteer (no key) a moment after typing stops
+//   search       airports from the game's own list as the words are typed; places, streets, addresses and
+//                landmarks from open searches of OpenStreetMap (no key) a moment after typing stops; two numbers
+//                are a latitude and a longitude (see search() below)
 //   the card     the place's name and the ways to start: in the air over it, or lined up on a runway nearby
 import * as THREE from 'three';
 import { dirOf, geoOf } from './globe.js';
@@ -18,6 +19,15 @@ const clamp = THREE.MathUtils.clamp, D2R = Math.PI / 180;
 const coords = (lat, lon) => `${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const PLACE = new Set(['city', 'town', 'village', 'island', 'suburb', 'hamlet']);
+// two numbers typed as a place: "48.8584, 2.2945", "33.86 S 151.21 E", "40°26'46" N 79°58'56" W", longitude first if it says so
+function asCoords(t) {
+  const one = String.raw`([+-]?\d+(?:\.\d+)?)\s*[°º]?\s*(?:(\d+(?:\.\d+)?)\s*['′]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|'')\s*)?([NSEW])?`;
+  const m = t.trim().match(new RegExp('^' + one + '\\s*[\\s,;]\\s*' + one + '$', 'i')); if (!m) return null;
+  const val = (d, mi, s, h) => { const v = Math.abs(+d) + (+mi || 0) / 60 + (+s || 0) / 3600; return d.startsWith('-') || /[SW]/i.test(h || '') ? -v : v; };
+  let lat = val(m[1], m[2], m[3], m[4]), lon = val(m[5], m[6], m[7], m[8]);
+  if (/[EW]/i.test(m[4] || '') && !/[EW]/i.test(m[8] || '')) [lat, lon] = [lon, lat];
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+}
 
 export class Picker {
   constructor({ globe, airports, maps, canvas, touch = false, go, back, isOpen }) {
@@ -41,12 +51,14 @@ export class Picker {
 
   /* ---------------------------------------------------------------- the hand on the globe */
   pointers() {
-    const cv = this.canvas, P = new Map(); let moved = 0, downAt = 0, lastT = 0, pinch = 0;
+    // A click is a press that stays within a few pixels of where it began (a hand is never quite still, a finger
+    // less so): only past that does it become a drag.
+    const cv = this.canvas, P = new Map(); let moved = 0, slack = 6, x0 = 0, y0 = 0, downAt = 0, lastT = 0, pinch = 0;
     const norm = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1), r.height]; };
     cv.addEventListener('pointerdown', (e) => {
       if (!this.isOpen()) return;
       P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch { /* gone */ }
-      if (P.size === 1) { moved = 0; downAt = performance.now(); lastT = downAt; this.globe.held = true; this.globe.vel.lon = this.globe.vel.lat = 0; }
+      if (P.size === 1) { moved = 0; x0 = e.clientX; y0 = e.clientY; slack = e.pointerType === 'mouse' ? 6 : 12; downAt = performance.now(); lastT = downAt; this.globe.held = true; this.globe.vel.lon = this.globe.vel.lat = 0; }
       if (P.size === 2) { const [a, b] = [...P.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
       this.q.blur(); this.hits.classList.remove('on');
     });
@@ -54,7 +66,7 @@ export class Picker {
       const p = P.get(e.pointerId); if (!p || !this.isOpen()) return;
       const dx = e.clientX - p.x, dy = e.clientY - p.y, now = performance.now(), h = cv.getBoundingClientRect().height;
       p.x = e.clientX; p.y = e.clientY;
-      if (P.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved > 5) this.globe.drag(dx, dy, h, Math.max((now - lastT) / 1000, 1e-3)); lastT = now; }
+      if (P.size === 1) { moved = Math.max(moved, Math.hypot(e.clientX - x0, e.clientY - y0)); if (moved > slack) this.globe.drag(dx, dy, h, Math.max((now - lastT) / 1000, 1e-3)); lastT = now; }
       else if (P.size === 2) {
         const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = cv.getBoundingClientRect();
         if (pinch > 0 && d > 0) this.globe.zoom(pinch / d, (((a.x + b.x) / 2 - r.left) / r.width) * 2 - 1, -((((a.y + b.y) / 2 - r.top) / r.height) * 2 - 1));
@@ -68,18 +80,21 @@ export class Picker {
         this.globe.held = false;
         // let go after a pause: it stays where it was put. Let go in a flick: it carries on.
         if (performance.now() - lastT > 90) this.globe.vel.lon = this.globe.vel.lat = 0;
-        if (this.isOpen() && moved <= 5 && performance.now() - downAt < 600 && e.type === 'pointerup') { const [nx, ny] = norm(e); this.click(nx, ny); }
+        if (this.isOpen() && moved <= slack && performance.now() - downAt < 1200 && e.type === 'pointerup') { const [nx, ny, h] = norm(e); this.click(nx, ny, h, slack > 6 ? 12 : 9); }
       }
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', (e) => { if (!this.isOpen()) return; e.preventDefault(); const [nx, ny] = norm(e); this.globe.zoom(Math.exp(clamp(e.deltaY, -400, 400) * 0.0018), nx, ny); }, { passive: false });
     cv.addEventListener('dblclick', (e) => { if (!this.isOpen()) return; const [nx, ny] = norm(e); this.globe.zoom(0.4, nx, ny); });
   }
-  click(nx, ny) {
+  // h: the picture's height in pixels; px: how near a dot the pointer must be to mean it
+  click(nx, ny, h = 900, px = 9) {
     const p = this.globe.hit(nx, ny); if (!p) return;
     const g = geoOf(p), G = this.globe;
-    // an airport's dot under the pointer is what was meant
-    const reach = Math.max(G.altKm * 0.018, 0.6), ap = this.airports.ready ? this.airports.near(g.lat, g.lon, reach, this.minSize())[0] : null;
+    // An airport's dot under the pointer is what was meant. Only under it: anywhere else is that spot itself, in the
+    // air (from far out a dot is a few pixels and the next one is close, so the reach is counted in pixels).
+    const kmPx = (2 * Math.tan(G.camera.fov * D2R / 2) * G.altKm) / h;
+    const reach = Math.max(px * kmPx, Math.min(G.altKm * 0.018, 2.5), 0.6), ap = this.airports.ready ? this.airports.near(g.lat, g.lon, reach, this.minSize())[0] : null;
     if (ap) this.select({ lat: ap.a.lat, lon: ap.a.lon, airport: ap.a, name: ap.a.name });
     else this.select({ lat: g.lat, lon: g.lon });
     if (G.altKm > 900) G.flyTo(this.sel.lat, this.sel.lon, Math.max((G.view.dist - 1) * 0.42, 0.02));
@@ -116,28 +131,131 @@ export class Picker {
   }
 
   /* ---------------------------------------------------------------- search, and the list of ideas */
+  // What is typed is looked for in:
+  //   the game's own airports   at once, on every key
+  //   two numbers               read as a latitude and a longitude ("48.858, 2.294", "33.86 S 151.21 E")
+  //   Photon                    komoot's open search of OpenStreetMap (no key): towns, streets, addresses, landmarks,
+  //                             post codes. Asked a moment after typing stops. Open-Meteo's list of place names stands
+  //                             in when it cannot be reached or finds nothing.
+  //   Nominatim                 OpenStreetMap's own search, the one that knows house numbers best. Its rules allow a
+  //                             search a person asks for, not one on every key: so only on Enter (or the row that
+  //                             offers it), once per text, when the house typed is not among what was found.
+  // Every place found is offered the same way as a spot clicked on the globe: in the air over it. An airport found is
+  // swapped for the game's own, so its runway is offered too.
   search() {
-    let timer = 0, seq = 0;
-    const show = (rows) => {
-      this.hits.textContent = '';
-      for (const r of rows) { const b = document.createElement('button'); b.innerHTML = `${esc(r.title)}<i>${esc(r.sub)}</i>`; b.onclick = () => { this.hits.classList.remove('on'); this.q.blur(); this.globe.flyTo(r.lat, r.lon, r.look ?? 0.012); this.select(r.sel); }; this.hits.appendChild(b); }
-      this.hits.classList.toggle('on', rows.length > 0);
+    const A = this.airports, hits = this.hits, OFF = 'The search cannot be reached just now. Airports and the globe still work.';
+    let timer = 0, seq = 0, rows = [], local = [], places = [], note = '', more = false, at = -1, job = null, asked = '', lastExact = 0;
+    const take = (r) => { hits.classList.remove('on'); this.q.blur(); this.globe.flyTo(r.lat, r.lon, r.look ?? 0.012); this.select(r.sel); };
+    const mark = (i) => { const b = hits.querySelectorAll('button'); if (!b.length) return; at = (i + b.length) % b.length; b.forEach((e, k) => e.classList.toggle('padfocus', k === at)); b[at].scrollIntoView({ block: 'nearest' }); };
+    const draw = () => {
+      hits.textContent = ''; at = -1;
+      for (const r of rows) { const b = document.createElement('button'); b.innerHTML = `${esc(r.title)}<i>${esc(r.sub)}</i>`; b.onclick = () => take(r); hits.appendChild(b); }
+      if (more) { const b = document.createElement('button'); b.className = 'more'; b.innerHTML = 'Look this up as an address<i>Enter</i>'; b.onclick = () => go(false); hits.appendChild(b); }
+      if (note) { const d = document.createElement('div'); d.className = 'note'; d.textContent = note; hits.appendChild(d); }
+      hits.classList.toggle('on', rows.length > 0 || more || !!note);
     };
-    const ports = (t) => this.airports.search(t, 5).map((a) => ({ title: a.name, sub: `${a.iata || a.id} · ${a.town}${a.cc ? ', ' + a.cc : ''}`, lat: a.lat, lon: a.lon, look: 0.006, sel: { lat: a.lat, lon: a.lon, airport: a, name: a.name } }));
+    const port = (a) => ({ title: a.name, sub: `${a.iata || a.id} · ${a.town}${a.cc ? ', ' + a.cc : ''}`, lat: a.lat, lon: a.lon, look: 0.006, sel: { lat: a.lat, lon: a.lon, airport: a, name: a.name } });
+    // the airports whose code is exactly what was typed, then the places, then the other airports; nothing twice
+    const order = (t) => {
+      const T = t.toUpperCase(), seen = new Set(), out = []; let n = 0;
+      for (const r of [...local.filter((r) => r.sel.airport.iata === T || r.sel.airport.id === T), ...places, ...local]) {
+        const k = r.sel.airport ? 'a ' + r.sel.airport.id : r.title.toLowerCase() + '|' + r.sub.toLowerCase(), k2 = r.sel.airport ? k : r.title.toLowerCase() + '|' + Math.round(r.lat * 40) + '|' + Math.round(r.lon * 40);
+        const k3 = r.house ? 'h ' + r.house + '|' + Math.round(r.lat * 300) + '|' + Math.round(r.lon * 300) : k;       // the shops at one address are one place to fly to
+        if (seen.has(k) || seen.has(k2) || seen.has(k3) || (!r.sel.airport && n >= 6)) continue;
+        seen.add(k); seen.add(k2); seen.add(k3); out.push(r); if (!r.sel.airport) n++;
+      }
+      return out.slice(0, 9);
+    };
+    // how far out the globe is looked at from for a thing that wide (Earth radii over the ground)
+    const wide = (w, e, s, n, lat) => clamp((Math.max((n - s) * 111, Math.abs(e - w) * 111 * Math.cos(lat * D2R)) * 2.2) / 6371, 0.0016, 1.4);
+    const LOOK = { house: 0.0016, street: 0.0022, locality: 0.003, district: 0.004, city: 0.008, county: 0.02, state: 0.07, country: 0.3 };
+    const NUM1 = /^(US|CA|GB|IE|AU|NZ|FR|IN|ZA)$/;                              // where the house number is written before the street
+    const row = (lat, lon, name, cc, house, street, bits, look, last) => {
+      const road = (NUM1.test(cc) ? [house, street] : [street, house]).filter(Boolean).join(' '), title = name || road || bits.find(Boolean) || last; if (!title) return null;
+      const sub = [name && road ? road : '', ...bits].filter((s, i, a) => s && s !== title && a.indexOf(s) === i).join(', ');
+      return { title, sub, lat, lon, look, house: house || '', sel: { lat, lon, name: title, note: sub } };
+    };
+    const own = (lat, lon) => { const ap = A.ready ? A.near(lat, lon, 5)[0] : null; return ap ? port(ap.a) : null; };
+    const photon = async (t) => {
+      const G = this.globe, c = G.altKm < 900 ? geoOf(G.centre(this._v) || G.camera.position) : null;         // looking at one region: what is near it comes first
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(t)}&limit=8&lang=en` + (c ? `&lat=${c.lat.toFixed(2)}&lon=${c.lon.toFixed(2)}&zoom=9&location_bias_scale=0.3` : ''));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const out = [];
+      for (const f of (await r.json()).features || []) {
+        const p = f.properties || {}, [lon, lat] = f.geometry?.coordinates || []; if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        const E = p.extent, o = (p.osm_key === 'aeroway' && own(lat, lon)) || row(lat, lon, p.name, p.countrycode || '', p.housenumber, p.street, [p.city || p.county, p.state, p.country], E ? wide(E[0], E[2], E[3], E[1], lat) : LOOK[p.type] ?? 0.004, p.postcode);
+        if (!o) continue;
+        // a shop, a café or a hotel that happens to carry the name: after the places, unless an address was typed
+        o.trade = /^(shop|craft)$/.test(p.osm_key || '') || (p.osm_key === 'amenity' && /^(restaurant|cafe|fast_food|bar|pub|bank|pharmacy|fuel|parking|car_rental|clinic|dentist|doctors)$/.test(p.osm_value || '')) || (p.osm_key === 'tourism' && /^(hotel|apartment|guest_house|hostel|motel|chalet)$/.test(p.osm_value || ''));
+        out.push(o);
+      }
+      return houseOf(t) ? out : [...out.filter((o) => !o.trade), ...out.filter((o) => o.trade)];
+    };
+    const names = async (t) => {
+      const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(t)}&count=6&language=en&format=json`); if (!r.ok) throw new Error('HTTP ' + r.status);
+      return ((await r.json()).results || []).map((p) => ({ title: p.name, sub: [p.admin1, p.country].filter(Boolean).join(', '), lat: p.latitude, lon: p.longitude, look: /^(PPLC|PPLA|PPL)/.test(p.feature_code || '') && (p.population || 0) > 300000 ? 0.012 : 0.006, sel: { lat: p.latitude, lon: p.longitude, name: p.name } }));
+    };
+    const nominatim = async (t) => {
+      const wait = 1100 - (performance.now() - lastExact); if (wait > 0) await new Promise((r) => setTimeout(r, wait));       // its rules: one a second at most
+      lastExact = performance.now();
+      // it is told where to look first: where the globe is looking, if that is one region; else round the best place found so far
+      const G = this.globe, near = G.altKm < 900 ? geoOf(G.centre(this._v) || G.camera.position) : places.find((r) => !r.sel.airport) || null;
+      const box = near ? `&viewbox=${(near.lon - 0.5).toFixed(2)},${(near.lat + 0.5).toFixed(2)},${(near.lon + 0.5).toFixed(2)},${(near.lat - 0.5).toFixed(2)}` : '';
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(t)}&format=jsonv2&limit=5&addressdetails=1&accept-language=en${box}`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const out = [];
+      for (const f of await r.json()) {
+        const lat = +f.lat, lon = +f.lon, a = f.address || {}; if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        const B = (f.boundingbox || []).map(Number);                             // south, north, west, east
+        const o = (f.category === 'aeroway' && own(lat, lon)) || row(lat, lon, f.name, (a.country_code || '').toUpperCase(), a.house_number, a.road, [a.city || a.town || a.village || a.hamlet || a.municipality || a.county, a.state, a.country], B.length === 4 ? wide(B[2], B[3], B[0], B[1], lat) : 0.003, String(f.display_name || '').split(',')[0]);
+        if (o) out.push(o);
+      }
+      return out;
+    };
+    // the house number in what was typed, when it reads as an address ("350 Fifth Avenue", "Hauptstraße 5"); a post code is not one
+    const houseOf = (t) => (/\p{L}{3,}/u.test(t) ? (t.match(/^\s*(\d{1,5}[a-z]?)(?=[\s,])/i) || t.match(/[\s,](\d{1,4}[a-z]?)(?=$|[\s,])/i) || [])[1] || '' : '');
+    // would asking the search that knows addresses best help: nothing was found, or not the house that was typed
+    const lacks = (t) => { const h = houseOf(t).toLowerCase(); return !rows.length || (!!h && !rows.some((r) => (r.house || '').toLowerCase() === h)); };
+    const lookUp = (t, mine) => (job = (async () => {
+      let found = [], down = false;
+      try { found = await photon(t); } catch { down = true; }
+      if (mine !== seq) return;
+      if (!found.length) { try { found = await names(t); down = false; } catch { /* neither answered */ } if (mine !== seq) return; }
+      places = found; rows = order(t); more = asked !== t && lacks(t);
+      note = rows.length ? '' : down ? OFF : more ? 'Nothing found yet.' : 'Nothing found. Try a town, or a street with its town.';
+      draw();
+    })());
+    // Enter (take: go to the best there is) or the row that offers the address search (stay on the list)
+    const go = async (take1) => {
+      const t = this.q.value.trim(), mine = seq, b = hits.querySelectorAll('button'); if (t.length < 2) return;
+      if (take1 && at >= 0 && b[at]) { b[at].click(); return; }                 // one was marked with the arrow keys
+      if (timer) { clearTimeout(timer); timer = 0; lookUp(t, mine); }           // before the pause was over: asked now
+      if (job) await job; if (mine !== seq) return;
+      if (asked !== t && lacks(t)) {
+        asked = t; more = false; note = 'Searching…'; draw();
+        let found = [], down = false; try { found = await nominatim(t); } catch { down = true; }      // (not reached: what there is stays)
+        if (mine !== seq) return;
+        places = [...found, ...places]; rows = order(t); note = rows.length ? '' : down ? OFF : 'Nothing found. Try a town, or a street with its town.'; draw();
+      }
+      if (take1 && rows[0]) take(rows[0]);
+    };
     this.q.addEventListener('input', () => {
-      const t = this.q.value.trim(), mine = ++seq; clearTimeout(timer);
-      if (t.length < 2) { show([]); return; }
-      const local = this.airports.ready ? ports(t) : []; show(local);
-      timer = setTimeout(async () => {
-        try {
-          const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(t)}&count=6&language=en&format=json`); if (!r.ok || mine !== seq) return;
-          const j = await r.json(); if (mine !== seq) return;
-          const places = (j.results || []).map((p) => ({ title: p.name, sub: [p.admin1, p.country].filter(Boolean).join(', '), lat: p.latitude, lon: p.longitude, look: /^(PPLC|PPLA|PPL)/.test(p.feature_code || '') && (p.population || 0) > 300000 ? 0.012 : 0.006, sel: { lat: p.latitude, lon: p.longitude, name: p.name } }));
-          show([...places, ...local].slice(0, 9));
-        } catch { /* the airports found already stay */ }
-      }, 260);
+      const t = this.q.value.trim(), mine = ++seq; clearTimeout(timer); timer = 0; job = null; places = []; local = []; more = false; note = '';
+      if (t.length < 2) { rows = []; draw(); return; }
+      const c = asCoords(t);
+      if (c) { rows = [{ title: coords(c.lat, c.lon), sub: 'A point on the map', lat: c.lat, lon: c.lon, look: 0.004, sel: { lat: c.lat, lon: c.lon } }]; draw(); return; }
+      local = A.ready ? A.search(t, 5).map(port) : []; rows = order(t);
+      if (t.length < 3) { draw(); return; }
+      note = 'Searching…'; draw();
+      timer = setTimeout(() => { timer = 0; lookUp(t, mine); }, 280);
     });
-    this.q.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') this.hits.querySelector('button')?.click(); if (e.key === 'Escape') { this.q.value = ''; show([]); this.q.blur(); } });
+    this.q.addEventListener('focus', () => { if (hits.firstChild && this.q.value.trim().length >= 2) hits.classList.add('on'); });
+    this.q.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); go(true); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark(e.key === 'ArrowDown' ? at + 1 : (at < 0 ? 0 : at) - 1); }
+      else if (e.key === 'Escape') { this.q.value = ''; seq++; clearTimeout(timer); timer = 0; job = null; rows = []; places = []; local = []; more = false; note = ''; draw(); this.q.blur(); }
+    });
     this.q.addEventListener('keyup', (e) => e.stopPropagation());
   }
   ideas() {

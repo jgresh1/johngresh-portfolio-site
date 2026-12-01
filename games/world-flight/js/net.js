@@ -47,5 +47,5 @@ export const mapUrl = (z, x, y) => (mapTemplate ? mapTemplate.replace('{z}', z).
 // kept as a function of its own so every tile goes through one door (counts, and one place to add a cache route)
 export function fetchTile(url, init) { return fetch(url, init); }
 
-export const CREDITS = 'Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community · Heights: Mapzen / AWS Terrain Tiles (SRTM, GEBCO and national surveys) · Map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap · Weather: Open-Meteo, NOAA · Airports: OurAirports · Clouds and city lights on the globe: NASA EOSDIS GIBS';
+export const CREDITS = 'Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community · Heights: Mapzen / AWS Terrain Tiles (SRTM, GEBCO and national surveys) · Map: OpenFreeMap © OpenMapTiles; search: Photon, Nominatim; data © OpenStreetMap contributors · Weather: Open-Meteo, NOAA · Airports: OurAirports · Clouds and city lights on the globe: NASA EOSDIS GIBS';
 export const opt = (k, d = null) => (Q.has(k) ? Q.get(k) : d);

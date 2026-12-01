@@ -13,7 +13,9 @@ on the title, the globe and in the menu (`CREDITS` in `site/js/net.js`).
 | Airport weather reports | NOAA Aviation Weather Center | Public domain | Through `serve.py` here, and on the site through the route Tokyo Flight's Worker has at tokyo.johngresh.org |
 | Clouds on the globe | NASA GIBS, VIIRS (NOAA-20) corrected reflectance | Public domain; NASA asks to be credited | Credited as "NASA EOSDIS GIBS" |
 | City lights on the globe | NASA GIBS, VIIRS Black Marble 2016 | Public domain; NASA asks to be credited | Same |
-| Place search | Open-Meteo geocoding (GeoNames data) | CC BY 4.0 | What is typed in the search box is sent to it |
+| Place and address search, as it is typed | Photon, komoot's public server (`photon.komoot.io`), of OpenStreetMap | Data: ODbL, "© OpenStreetMap contributors". Server: "You can use the API for your project, but please be fair - extensive usage will be throttled", no promise that it stays up | What is typed in the search box is sent to it (and, when the globe is close in, roughly where it is looking). Read Dec 1 2026 |
+| Exact address, on Enter only | Nominatim, the OpenStreetMap Foundation's public server | Data: ODbL. Usage policy: at most one request a second; no search on every key ("Auto-complete search ... you must not implement"); a search "directly triggered by the end-user ... is ok, provided that your number of users is moderate"; the page's address identifies it (the browser's Referer) | So it is asked only when Enter is pressed and the house typed was not found, once per text. If the game ever has many players, this needs its own server or a paid one. Read Dec 1 2026 |
+| Place names, when Photon cannot be reached | Open-Meteo geocoding (GeoNames data) | CC BY 4.0 | What is typed is sent to it then |
 | three.js | `site/vendor/` | MIT | |
 
 The two aircraft are John Gresh's own models (`Desktop/katy_studio`, `Desktop/ad1_studio`). NASA's insignia are left

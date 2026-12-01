@@ -353,6 +353,12 @@ async function boot() {
     renderer.getSize(size);
     // close in, the clouds are let go altogether
     pickLook.cloud = PICK.cloud * clamp((globe.view.dist - 1.12) / 0.9, 0, 1);
+    // And the city lights: they are a picture made to be seen from orbit (20 km to a dot). From under 2,000 km the
+    // dots show as blocks, and from a few hundred one city's glow fills the screen and nothing of the place can be
+    // read (a place found by the search is looked at from 10 to 40 km). So by night the lights give way to the
+    // moonlit map as the view comes in.
+    const near = 1 - clamp((globe.altKm - 600) / 1800, 0, 1);
+    pickLook.night = PICK.night * (1 - near); pickLook.dim = PICK.dim + (0.92 - PICK.dim) * near;
     globe.render(size.x, size.y, pickLook, expo);
   }
 

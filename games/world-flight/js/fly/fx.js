@@ -217,7 +217,7 @@ export class Effects {
       collar: X.fast ?? clamp(sstep(0.92 * (S.top || 150), 1.07 * (S.top || 150), speed) * damp + 0.35 * sstep(0.6 * gMax, 0.95 * gMax, g) * sstep(0.8 * (S.top || 150), 1.0 * (S.top || 150), speed), 0, 1) };
     for (const k in want) this.amt[k] += (want[k] - this.amt[k]) * (1 - Math.exp(-dt / (want[k] > this.amt[k] ? 0.18 : 0.42)));
     if (F.sheet) { F.sheet.visible = this.amt.wing > 0.01; F.sheetU.uAmt.value = this.amt.wing; F.sheetU.uFlow.value = (F.sheetU.uFlow.value + dt * clamp(speed, 20, 200) * 0.09) % 4000; }
-    const flick = 0.80 + 0.20 * Math.sin(this.t * 31) * Math.sin(this.t * 17.3);
+    const flick = 0.88 + 0.12 * Math.sin(this.t * 23) * Math.sin(this.t * 13.7);
     F.collar.visible = this.amt.collar > 0.01; F.collarU.uAmt.value = this.amt.collar * flick; F.collarU.uFlow.value = (F.collarU.uFlow.value + dt * 6) % 4000;
     const cam = S.camera ? S.camera.position : here;
     for (let i = 0; i < 2; i++) { const T = F.tips[i]; if (T) { T.mesh.updateWorldMatrix(true, false, true); this.threads[i].update(dt, this._b.copy(T.p).applyMatrix4(T.mesh.matrixWorld), this.amt.tip, wind, cam); } }
@@ -309,7 +309,7 @@ export class Effects {
 // The gas behind one pipe. The mesh is only the cone the gas is kept in; what is drawn is worked out for each point of
 // the picture by going through that cone along the line of sight and adding up what the gas gives off on the way
 // (it gives off light and hides nothing). Places are measured in pipe radii, x aft from the pipe's mouth.
-const _inv = new THREE.Matrix4();
+const _inv = new THREE.Matrix4(), _up3 = new THREE.Vector3();
 function buildPlume(Z, U, fine) {
   const r = Z.r, L = PLUME.len * r, g = new THREE.CylinderGeometry((PLUME.a + PLUME.b * PLUME.len) * r, PLUME.a * r, L, 32, 1, false);
   g.rotateZ(-Math.PI / 2); g.translate(Z.p.x + 0.004 + L / 2, Z.p.y, Z.p.z);
@@ -477,15 +477,18 @@ function buildSheet(wing, U, fine) {
 }
 
 // The collar: a cone of cloud round the aircraft behind its thickest part. The air thins as it speeds up round the
-// body, cools, and its water comes out; where it is squeezed again the cloud ends at once. So it is thin and feathered
-// where it starts on the body, thickens outward and aft, is densest in a band just inside its outer face, and stops
-// in a rim. Like the plume it is a volume: the mesh is only the shape the cloud is kept in, and what is drawn is
-// worked out along each line of sight. The aircraft stands in the middle of it, and the picture cannot be asked how
-// far off the aircraft is; so the cloud is drawn as two halves, split where the line of sight passes nearest the
-// axis: the far half on the shape's far faces (which the aircraft hides, where it is in front of them), then the
-// near half on its near faces, over the aircraft.
+// body, cools, and its water comes out; where it is squeezed again the cloud ends at once. So the cloud fills a cone:
+// its front face is the cone itself, soft, and thin where it starts on the body; it is whole and even inside; and
+// it ends in a flat, sharp face at the back, so that from the side it is a white wedge and from behind a white disc
+// with the tail standing out of it. It is smooth: a real one is milk, not smoke. What little unevenness it has is
+// held level with the horizon, not fixed to the aircraft, so nothing in it is seen to turn when the aircraft rolls.
+// Like the plume it is a volume: the mesh is only the shape the cloud is kept in, and what is drawn is worked out
+// along each line of sight. The aircraft stands in the middle of it, and the picture cannot be asked how far off the
+// aircraft is; so the cloud is drawn as two halves, split where the line of sight passes nearest the axis: the far
+// half on the shape's far faces (which the aircraft hides, where it is in front of them), then the near half on its
+// near faces, over the aircraft.
 function buildCollar(C, U, fine) {
-  const NP = 14, pts = [new THREE.Vector2(0.0005, C.x0 - 0.01)], R = (t) => C.r0 + (C.r1 - C.r0) * Math.pow(t, 0.75);
+  const NP = 14, pts = [new THREE.Vector2(0.0005, C.x0 - 0.01)], R = (t) => C.r0 + (C.r1 - C.r0) * Math.pow(t, 0.86);
   for (let i = 0; i <= NP; i++) pts.push(new THREE.Vector2(R(i / NP) * 1.07 + 0.03, C.x0 - 0.01 + (C.len + 0.02) * i / NP));
   pts.push(new THREE.Vector2(0.0005, C.x0 + C.len + 0.01));
   const g = new THREE.LatheGeometry(pts, 56); g.rotateZ(-Math.PI / 2); g.translate(0, 0, C.z); g.deleteAttribute('normal'); g.deleteAttribute('uv');
@@ -495,28 +498,26 @@ function buildCollar(C, U, fine) {
     if (b.y * a.y + b.z * (a.z - C.z) < 0) { const A = ix.array; for (let i = 0; i < A.length; i += 3) { const t = A[i + 1]; A[i + 1] = A[i + 2]; A[i + 2] = t; } }
   }
   const f = (v) => v.toFixed(3);
-  const uniforms = { uLight: U.uLight, uTime: U.uTime, uCam: { value: new THREE.Vector3() }, uSunM: { value: new THREE.Vector3(0, 0, 1) }, uAmt: { value: 0 }, uFlow: { value: 0 }, uInside: { value: 0 } };
-  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms, defines: { STEPS: fine ? 56 : 22, DS: fine ? '0.058' : '0.15' }, vertexShader: /* glsl */`
+  const uniforms = { uLight: U.uLight, uTime: U.uTime, uCam: { value: new THREE.Vector3() }, uSunM: { value: new THREE.Vector3(0, 0, 1) }, uUpM: { value: new THREE.Vector2(0, 1) }, uAmt: { value: 0 }, uFlow: { value: 0 }, uInside: { value: 0 } };
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms, defines: { STEPS: fine ? 60 : 24, DS: fine ? '0.055' : '0.14' }, vertexShader: /* glsl */`
     varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`, fragmentShader: NOISE + /* glsl */`
-    uniform vec3 uLight, uCam, uSunM; uniform float uAmt, uFlow, uInside, uTime; varying vec3 vP;
+    uniform vec3 uLight, uCam, uSunM; uniform vec2 uUpM; uniform float uAmt, uFlow, uInside, uTime; varying vec3 vP;
     const float X0 = ${f(C.x0)}, LEN = ${f(C.len)}, R0 = ${f(C.r0)}, R1 = ${f(C.r1)}, CZ = ${f(C.z)};
     vec3 gOut;                                                            // which way is out of the cone at the last place asked about
     // how much cloud there is at a place
     float cloud( vec3 p ) {
       float t = ( p.x - X0 ) / LEN; if ( t < 0.0 || t > 1.0 ) return 0.0;
-      vec2 a = vec2( p.y, p.z - CZ ); float rho = length( a ), k = rho / ( R0 + ( R1 - R0 ) * pow( t, 0.75 ) );
-      if ( k > 1.04 || k < 0.44 ) return 0.0;
-      // across it: most just inside the outer face, which is soft; a thin haze further in
-      float across = exp( - pow( ( k - 0.86 ) / 0.115, 2.0 ) ) * ( 1.0 - smoothstep( 0.95, 1.035, k ) ) + 0.09 * smoothstep( 0.44, 0.62, k ) * ( 1.0 - smoothstep( 0.8, 0.95, k ) );
-      float lengthwise = pow( smoothstep( 0.0, 0.9, t ), 1.45 );
-      if ( across * lengthwise < 0.004 ) return 0.0;
-      vec2 dir = a / max( rho, 1e-4 ); gOut = normalize( vec3( - 0.45, dir ) );
-      // streaks running out along the cone from the body, and the cloud's own slow unevenness
-      float streak = 0.55 * fn( vec3( dir * 4.2, t * 1.3 - uFlow * 0.22 ) ) + 0.45 * fn( vec3( dir * 12.5 + 3.0, t * 2.6 - uFlow * 0.5 ) );
-      float puff = ff( vec3( p.x * 1.4 - uFlow * 0.4, p.y * 1.4, p.z * 1.4 ) );
-      // then the rim, where it ends at once (a little ragged, streak by streak)
-      float rim = 0.94 + 0.06 * ( streak * 2.0 - 1.0 );
-      return lengthwise * ( 1.0 - smoothstep( rim - 0.05, rim, t ) ) * across * ( 0.35 + 1.05 * smoothstep( 0.22, 0.72, 0.55 * streak + 0.45 * puff + 0.4 * ( uAmt - 0.6 ) ) );
+      vec2 a = vec2( p.y, p.z - CZ ); float rho = length( a ), k = rho / ( R0 + ( R1 - R0 ) * pow( t, 0.86 ) );
+      if ( k > 1.0 ) return 0.0;
+      gOut = normalize( vec3( - 0.6, a / max( rho, 1e-4 ) ) );
+      // soft where it begins (the cone's own face), thin where it starts on the body, thickening aft
+      float d = smoothstep( 0.0, 0.09, 1.0 - k ) * smoothstep( 0.0, 0.30, t ) * ( 0.55 + 0.45 * t );
+      if ( d < 0.004 ) return 0.0;
+      // a slow, broad, slight unevenness, in axes that stay level when the aircraft rolls
+      float n = fn( vec3( p.x * 0.8 - uFlow * 0.2, dot( a, uUpM ) * 0.8, ( a.x * uUpM.y - a.y * uUpM.x ) * 0.8 ) ) - 0.5;
+      // and it ends at once, in a face that is all but flat
+      float rim = 0.975 + 0.014 * n;
+      return d * ( 1.0 - smoothstep( rim - 0.022, rim, t ) ) * ( 1.0 + 0.22 * n );
     }
     void main(){
       bool near = gl_FrontFacing; if ( near && uInside > 0.5 ) discard;
@@ -528,25 +529,26 @@ function buildCollar(C, U, fine) {
       for ( int i = 0; i < STEPS; i ++ ) {
         if ( ( stop - s ) * way <= 0.0 ) break;
         vec3 p = uCam + rd * s; float t = ( p.x - X0 ) / LEN;
-        if ( t < - 0.03 || t > 1.03 || length( vec2( p.y, p.z - CZ ) ) > ( R0 + ( R1 - R0 ) * pow( clamp( t, 0.0, 1.0 ), 0.75 ) ) * 1.09 + 0.05 ) break;
+        if ( t < - 0.03 || t > 1.03 || length( vec2( p.y, p.z - CZ ) ) > ( R0 + ( R1 - R0 ) * pow( clamp( t, 0.0, 1.0 ), 0.86 ) ) * 1.09 + 0.05 ) break;
         float dn = cloud( p );
         if ( dn > 0.0 ) {
-          float a = 1.0 - exp( - dn * uAmt * 3.7 * DS );
+          float a = 1.0 - exp( - dn * uAmt * 2.9 * DS );
           // the side towards the sun is the brighter; the thick of it whiter than its thin edges
-          vec3 c = mix( vec3( 0.80, 0.85, 0.93 ), vec3( 0.97 ), smoothstep( 0.1, 0.8, dn ) ) * ( 0.74 + 0.26 * clamp( dot( gOut, uSunM ) * 0.6 + 0.5, 0.0, 1.0 ) );
+          vec3 c = mix( vec3( 0.82, 0.87, 0.94 ), vec3( 0.97 ), smoothstep( 0.05, 0.6, dn ) ) * ( 0.78 + 0.22 * clamp( dot( gOut, uSunM ) * 0.6 + 0.5, 0.0, 1.0 ) );
           if ( near ) { col += ( 1.0 - A ) * a * c; A += ( 1.0 - A ) * a; if ( A > 0.985 ) break; }
           else { col = a * c + ( 1.0 - a ) * col; A = a + ( 1.0 - a ) * A; }
         }
         s += way * DS;
       }
       if ( A < 0.004 ) discard;
-      gl_FragColor = vec4( col / A * uLight * 0.78, A );` + OUT + '}' }));
+      gl_FragColor = vec4( col / A * uLight * vec3( 0.74, 0.78, 0.84 ), A );` + OUT + '}' }));          // (a shade cooler than the light on it: it is lit by the sky as well as the sun)
   mesh.name = 'collar'; mesh.renderOrder = 31; mesh.castShadow = mesh.receiveShadow = false; mesh.frustumCulled = false;
   mesh.onBeforeRender = (renderer, scene, camera) => {
     _inv.copy(mesh.matrixWorld).invert();
     const c = uniforms.uCam.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_inv), t = (c.x - C.x0) / C.len;
     uniforms.uInside.value = t > -0.01 && t < 1.01 && Math.hypot(c.y, c.z - C.z) < R(clamp(t, 0, 1)) * 1.07 + 0.03 ? 1 : 0;
     uniforms.uSunM.value.copy(U.uSunV.value).transformDirection(camera.matrixWorld).transformDirection(_inv);
+    const up = _up3.set(0, 1, 0).transformDirection(_inv), l = Math.hypot(up.y, up.z); if (l > 0.2) uniforms.uUpM.value.set(up.y / l, up.z / l);          // which way is up, seen along the axis (kept as it was while the aircraft points straight up or down)
   };
   return mesh;
 }

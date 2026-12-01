@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
 import { buildPilot, loadHands } from './pilot.js';
+import { NOISE, FINE, GLOSS, finish } from './finish.js';
 import { buildExhaust, ZC as PIPE_Z, BORE } from './engine.js';
 import { shadowProxies } from './merge.js';
 
@@ -13,7 +14,7 @@ export const EYE = new THREE.Vector3(1.99, 0, 1.815);    // pilot's eye point, h
 const D2R = Math.PI / 180;
 const LIMIT = { ail: 17, elev: 19, rud: 22 };           // degrees
 
-const MODEL_V = 4;            // 4: the control rods are parts of their own (linkUp). 2: the jet pipe's old internals left out (engine.js builds them). 3: rudder markings ride on the rudder; pilot name
+const MODEL_V = 5;            // 5: the cockpit's lettering, slotted screws and rounded edges (tools/jet_cockpit.py). 4: the control rods are parts of their own (linkUp). 2: the jet pipe's old internals left out (engine.js builds them). 3: rudder markings ride on the rudder; pilot name
 // A download that cannot hang. If no bytes arrive for `quiet` milliseconds the request is dropped and asked for
 // again (three times, the later ones past the browser's own copy); `onProgress(bytes so far, bytes in all or 0)`.
 export async function grab(url, { onProgress, tries = 3, quiet = 12000 } = {}) {
@@ -48,24 +49,8 @@ export async function fetchBin(url, onProgress) {
 /* ------------------------------------------------------------------ paint, rebuilt from the Blender rules */
 const f = (v) => Number(v).toFixed(5);
 const v3 = (c) => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
-export const NOISE = /* glsl */`
-float kh3(vec3 p){ p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float kvn(vec3 x){ vec3 i = floor(x), u = fract(x); u = u * u * (3.0 - 2.0 * u);
-  return mix(mix(mix(kh3(i), kh3(i + vec3(1,0,0)), u.x), mix(kh3(i + vec3(0,1,0)), kh3(i + vec3(1,1,0)), u.x), u.y),
-             mix(mix(kh3(i + vec3(0,0,1)), kh3(i + vec3(1,0,1)), u.x), mix(kh3(i + vec3(0,1,1)), kh3(i + vec3(1,1,1)), u.x), u.y), u.z); }
-float kfbm(vec3 p){ return 0.5 * kvn(p) + 0.3 * kvn(p * 2.1 + 7.0) + 0.2 * kvn(p * 4.3 + 3.0); }
-float kaa(float e, float x){ float w = fwidth(x) * 0.75 + 1e-6; return smoothstep(e - w, e + w, x); }
-float kmapr(float x, float a, float b){ return clamp((x - a) / (b - a), 0.0, 1.0); }
-// the skin's structure. What is finer than a pixel is faded out, not left to shimmer: rivets within a few metres, joints further.
-float kpx(vec3 p){ return length(fwidth(p)); }
-float knear(vec3 p){ return 1.0 - smoothstep(0.0020, 0.0070, kpx(p)); }
-float kmid(vec3 p){ return 1.0 - smoothstep(0.012, 0.06, kpx(p)); }
-// a row of rivets (u along the row, v across it, metres): where each one and its shadow are; and a sheet joint
-float krow(float u, float v, float pitch){ return 1.0 - smoothstep(0.0021, 0.0031, length(vec2((fract(u / pitch) - 0.5) * pitch, v))); }
-float kline(float v, float w){ return 1.0 - smoothstep(0.5 * w, w, abs(v)); }
-// the head of the nearest rivet in that row as a low dome: 1 at its centre, 0 from its rim (2.6 mm out) onwards
-float kdom(float u, float v, float pitch){ vec2 q = vec2((fract(u / pitch) - 0.5) * pitch, v); return clamp(1.0 - dot(q, q) / 6.76e-6, 0.0, 1.0); }
-`;
+// (the noise and the close-range finishes are in finish.js; the name is handed on for the modules that take it from here)
+export { NOISE };
 // The airframe is sheet riveted to ribs, spars and frames. Each kind of surface lays its own rows out (kRv), its
 // joints (kSm) and the height of its skin in metres (kH: each rivet head is a low dome under half a millimetre proud, kDm; joints
 // sit a third of a millimetre low; and each bay between its supports is dished by about half a millimetre, which is
@@ -147,9 +132,29 @@ function decalParts(C) {
     rough: 'roughnessFactor = clamp( roughnessFactor + 0.16 * ( kfbm( vKp * 34.0 ) - 0.5 ) + 0.06 * kSm, 0.08, 1.0 );', normal: SKIN_BUMP };
 }
 
-function paintParts(kind, C) {
+// What each of the Katy's other materials is made of (finish.js), by its name in the model. Nearly all of them are
+// in the cockpit, which is what is looked at from a hand's breadth.
+const PRIMER = [0.47, 0.49, 0.27];                    // zinc chromate, under the Katy's paint
+const FINISH = [
+  [/^Katy_panelblack$/, 'wrinkle'],
+  [/^Katy_(bezel|grip)$/, 'bakelite'],
+  [/^Katy_interior$/, 'enamel', { floor: 0.98 }],
+  [/^Katy_(red|white)$/, 'enamel', { wear: 0.6 }],
+  [/^Katy_(wood|floorwood)$/, 'wood'],
+  [/^Katy_leather$/, 'leather'],
+  [/^Katy_webbing$/, 'weave'],
+  [/^Katy_canvas$/, 'weave', { pitch: 0.0008 }],
+  [/^(Katy_alu|Katy_alu_dull|KatyFrameAlu|Katy_placard)$/, 'metal'],
+  [/^Katy_(steel|zinc)$/, 'metal', { ox: 0.10 }],
+  [/^Katy_chrome$/, 'metal', { ox: 0.03, line: 0.4 }],
+  [/^Katy_brass$/, 'metal', { ox: 0.22, tint: [0.62, 0.72, 0.55] }],
+  [/^Katy_dialblack$/, 'dialface'],
+  [/^Katy_(dialwhite|yellow|green)$/, 'ink'],
+];
+
+function paintParts(kind, C, fine = false) {
   const RED = v3(C.RED), BLUE = v3(C.BLUE), BLACK = v3(C.BLACK);
-  const p = { vertPars: 'varying vec3 vKp;', vert: 'vKp = position;', fragPars: 'varying vec3 vKp;' + NOISE };
+  const p = { vertPars: 'varying vec3 vKp; varying vec3 vKn;', vert: 'vKp = position; vKn = normal;', fragPars: 'varying vec3 vKp; varying vec3 vKn;' + NOISE };
   // nothing painted may show inside the jet pipe: the fuselage's end cap and the fin's base both run through its bore
   const CUT = `if ( vKp.x > 4.296 && length( vec2( vKp.y, vKp.z - ${f(PIPE_Z)} ) ) < ${f(BORE)} ) discard;
 `;
@@ -163,11 +168,11 @@ function paintParts(kind, C) {
       float kGlare = (1.0 - kCone) * (1.0 - kaa(1.62, vKp.x)) * kaa(kZe, vKp.z);
       float kSheet = max(kCone, kaa(${f(C.COWL_S)}, vKp.x));
       diffuseColor.rgb *= 0.93 + 0.10 * kfbm(vKp * 2.6);
-      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED}, kRed), ${BLACK}, kGlare);` + SKIN.fuselage + SKIN_TONE;
+      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED}, kRed), ${BLACK}, kGlare);` + SKIN.fuselage + SKIN_TONE + (fine ? GLOSS.color(PRIMER, '( 1.0 - kSheet )') : '');
     p.rough = /* glsl */`roughnessFactor = mix(roughnessFactor, ${f(C.SHEET_ROUGH)}, kSheet);
       roughnessFactor = mix(mix(clamp(roughnessFactor + 0.10 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0), 0.26, kRed), 0.76, kGlare);`;
     p.metal = `metalnessFactor = mix(metalnessFactor, ${f(C.SHEET_METAL)}, kSheet) * (1.0 - max(kRed, kGlare));`;
-    p.rough += SKIN_ROUGH; p.normal = SKIN_BUMP;
+    p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP;
   } else if (kind === 'wing') {
     p.vertPars += 'attribute float le_dist; varying float vLe;'; p.vert += 'vLe = le_dist;';
     p.fragPars += lipFn(C) + 'varying float vLe;';
@@ -176,17 +181,17 @@ function paintParts(kind, C) {
       float kRed = max(kaa(-0.004, vLe) * (1.0 - kaa(0.020, vLe)) * kInb, klip(vKp));
       float kBlue = kaa(-0.070, vLe) * (1.0 - kaa(-0.004, vLe)) * kInb * (1.0 - kRed);
       diffuseColor.rgb *= 0.92 + 0.11 * kfbm(vKp * 2.6);
-      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED} * 0.8, kRed), ${BLUE}, kBlue);` + SKIN.wing + SKIN_TONE;
+      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED} * 0.8, kRed), ${BLUE}, kBlue);` + SKIN.wing + SKIN_TONE + (fine ? GLOSS.color(PRIMER) : '');
     p.rough = 'roughnessFactor = mix(clamp(roughnessFactor + 0.10 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0), 0.62, max(kRed, kBlue));';
     p.metal = 'metalnessFactor *= 1.0 - max(kRed, kBlue);';
-    p.rough += SKIN_ROUGH; p.normal = SKIN_BUMP;
+    p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP;
   } else if (kind === 'bare') {                       // hand-beaten aluminium: dull oxidised blotches
     p.color = 'float kOx = smoothstep(0.42, 0.66, kfbm(vKp * 5.0)); diffuseColor.rgb *= mix(1.0, 0.70, kOx * 0.8);';
     p.rough = 'roughnessFactor = clamp(roughnessFactor + 0.22 * kOx + 0.10 * (kfbm(vKp * 14.0) - 0.5), 0.05, 1.0);';
   } else {
     p.color = CUT + 'diffuseColor.rgb *= 0.93 + 0.10 * kfbm(vKp * 2.6);';
     p.rough = 'roughnessFactor = clamp(roughnessFactor + 0.12 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0);';
-    if (kind === 'fin') { p.color += SKIN.fin + SKIN_TONE; p.rough += SKIN_ROUGH; p.normal = SKIN_BUMP; }       // the fin and rudder: ribs across, spars up
+    if (kind === 'fin') { p.color += SKIN.fin + SKIN_TONE + (fine ? GLOSS.color(PRIMER) : ''); p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP; }       // the fin and rudder: ribs across, spars up
   }
   return p;
 }
@@ -265,7 +270,9 @@ class JetModel {
       if (m.name === 'Katy_seam') { mat.polygonOffsetFactor = -5; mat.polygonOffsetUnits = -24; }       // hair-thin strips on a curved skin: from close they broke into dashes
       const paint = m.decal && /Katy_(black|navy|white|red_mark|white_mark|blue_ins|blue_rnd|red_rnd|white_rnd|yellow_mark)$/.test(m.name);
       const kind = /PaintFin|Rudder/.test(m.name) ? 'fin' : m.kind;
-      if (['fuselage', 'wing', 'silver', 'bare'].includes(m.kind)) patch(mat, 'jet-' + kind, paintParts(kind, C));
+      // (the close-range finishes are the full model's: the light one, which every device starts on, keeps the plain rules)
+      const fine = FINE.on && this.lod === 'hi', glossy = fine && ['fuselage', 'wing', 'fin'].includes(kind);
+      if (['fuselage', 'wing', 'silver', 'bare'].includes(m.kind)) patch(mat, 'jet-' + kind + (glossy ? '-f' : ''), paintParts(kind, C, glossy));
       else if (paint) patch(mat, 'jet-decal', decalParts(C));
       else if (m.name === 'Katy_hotsteel') {
         // the jet pipe's outer skin: stainless, straw then purple then blue towards the lip where it runs hottest
@@ -318,7 +325,10 @@ class JetModel {
         patch(mat, 'jet-lamp', { vertPars: 'varying vec3 vKp;', vert: 'vKp = position;', fragPars: 'uniform float uLamp; varying vec3 vKp;' + NOISE,
           color: 'float kLn = 1.0 - smoothstep( 0.0007, 0.0030, kpx( vKp ) ); float kH = 0.00022 * kLn * cos( vKp.x * 1745.0 ); diffuseColor.rgb *= 1.0 - 0.10 * kLn * ( 0.5 + 0.5 * cos( vKp.x * 1745.0 + 3.1416 ) );',
           emissive: 'totalEmissiveRadiance += diffuseColor.rgb * uLamp;', normal: SKIN_BUMP }, { uLamp: this.uLamp });
-      } else patch(mat, 'jet-std', {});
+      } else {
+        const fin = fine ? FINISH.find((e) => e[0].test(m.name)) : null;
+        if (fin) { const F = finish(fin[1], fin[2]); patch(mat, 'jet-f-' + F.key, F.parts); } else patch(mat, 'jet-std', {});
+      }
     }
     mat.envMapIntensity = 1.0;
     this.materials.push(mat);
@@ -376,7 +386,7 @@ export class Jet {
     const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
     this.toBody = M.clone().multiply(new THREE.Matrix4().makeTranslation(-CG.x, -CG.y, -CG.z));
     this.uHeat = { value: 0 }; this.uLamp = { value: 0 };
-    this.models = {}; this.active = null; this.lod = null; this.env = null; this.envK = 1; this.inside = false;
+    this.models = {}; this.active = null; this.lod = null; this.env = null; this.envK = 1; this.inside = false; this.aboard = false;
     this.ctl = { ail: 0, elev: 0, rud: 0, thr: 0, parked: 1, look: 0, rolled: 0, sweep: 0, flap: 0 };
     this.hands = null; this._pilot = null;
   }
@@ -392,16 +402,20 @@ export class Jet {
   add(lod, man, buf) { return this.addModel(lod, new JetModel(man, buf, lod, this)); }
   // Anything with a `model` to draw, `materials`, a `pilot` to hide, an `eye` point, `tris` and `apply(commands)` can
   // be flown: the Katy's levels of detail are, and so is the second aircraft (ad1.js). `use` picks which is drawn.
+  // With `hold` set, a model that arrives is kept out of the scene (and `use` will not take it) until `release`: the
+  // page builds its shaders off the main thread first. Without that the start-up, which builds every shader in the
+  // scene, built the full models' as well when they arrived early, and a first visit waited five seconds longer.
   addModel(lod, m) {
-    m.model.visible = false; this.root.add(m.model); this.models[lod] = m;
+    m.model.visible = false; m.held = !!this.hold; if (!m.held) this.root.add(m.model); this.models[lod] = m;
     if (this.env) for (const mat of m.materials) { mat.envMap = this.env; mat.envMapIntensity = this.envK * (mat.userData.envK ?? 1); }
-    m.pilot.visible = !this.inside;
+    m.pilot.visible = this.aboard && !this.inside;
     if (!this.active) this.use(lod);
     return m;
   }
   has(lod) { return !!this.models[lod]; }
+  release(lod) { const m = this.models[lod]; if (m && m.held) { m.held = false; this.root.add(m.model); } return !!m; }
   use(lod) {
-    const m = this.models[lod]; if (!m) return false;
+    const m = this.models[lod]; if (!m || m.held) return false;
     if (this.active !== m) { for (const k in this.models) this.models[k].model.visible = this.models[k] === m; this.active = m; this.lod = lod; m.apply(this.ctl); }
     return true;
   }
@@ -416,7 +430,7 @@ export class Jet {
   }
 
   // roll, pitch, yaw commands -1..1 (right, nose up, nose right), throttle 0..1, parked 0..1 (elevators hang as built),
-  // wheel = metres rolled since the last call; sweep 0..1 = how far a wing that can turn has been turned
+  // wheel = metres rolled since the last call; sweep 0..1 = how far a wing that can turn has been turned; flap 0..1 = how far down the flaps are
   pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0, flap = 0 } = {}) {
     const c = this.ctl, k = dt > 0 ? 1 - Math.exp(-dt * 14) : 1;
     c.ail += (roll - c.ail) * k; c.elev += (pitch - c.elev) * k; c.rud += (yaw - c.rud) * k;
@@ -429,7 +443,30 @@ export class Jet {
   body(x, y, z, out = new THREE.Vector3()) { return out.set(x, y, z).applyMatrix4(this.toBody); }
 
   // seen from the pilot's seat the pilot is in the way
-  cockpit(on) { this.inside = on; for (const k in this.models) this.models[k].pilot.visible = !on; }
+  cockpit(on) { this.inside = on; this.crew(); }
+  // Nobody sits in an aircraft standing in its hangar: the pilot is aboard only while it is out in the world.
+  board(on) { this.aboard = on; this.crew(); }
+  crew() { const v = this.aboard && !this.inside; for (const k in this.models) this.models[k].pilot.visible = v; }
+}
+
+// Build a model's shaders before it is shown, without stopping the page. The places are where it is drawn, the one
+// it is in now first: [{ env, camera, scene }, ...] (the hangar and the sky are mirrored in a surface from pictures of
+// different sizes, which makes them different shaders, so each place is asked for with its own picture in the
+// material's hands for the moment of asking). `placesNow()` gives them afresh each time it is asked. Asked for all at once, sixty shaders stopped the page for a second
+// and the frames stuttered while the graphics card built them; so they are asked for one a frame. It resolves when
+// the first place's are ready; the other place's follow behind, slowly.
+export async function prebuild(renderer, m, placesNow) {
+  const seen = new Set(), meshes = [], done = new Set();
+  m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy || Array.isArray(o.material)) return; const k = o.material.uuid + (o.receiveShadow ? 'r' : ''); if (!seen.has(k)) { seen.add(k); meshes.push(o); } });
+  const one = (o, P) => { const mat = o.material, keep = mat.envMap; try { mat.envMap = P.env; renderer.compile(o, P.camera, P.scene); } catch (e) { console.warn('precompile', e); } finally { mat.envMap = keep; } };
+  const next = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+  const pass = async (P, gap) => { for (const o of meshes) { one(o, P); for (let k = 0; k < gap; k++) await next(); } };
+  const whole = (P) => { const keep = m.materials.map((x) => x.envMap); try { for (const x of m.materials) x.envMap = P.env; return renderer.compileAsync(m.model, P.camera, P.scene); } finally { m.materials.forEach((x, i) => { x.envMap = keep[i]; }); } };
+  const wait = (P) => Promise.race([whole(P), new Promise((r) => setTimeout(r, 15000))]).catch((e) => console.warn('precompile', e));
+  const left = () => placesNow().filter((P) => P && P.env && !done.has(P.scene));
+  // where it stands now; and if it has been moved meanwhile (the flight began), where it stands then
+  for (let k = 0; k < 3; k++) { const P = placesNow()[0]; if (!P || !P.env || done.has(P.scene)) break; done.add(P.scene); await pass(P, 1); await wait(P); }
+  for (const P of left()) { done.add(P.scene); pass(P, 3).then(() => wait(P)).catch((e) => console.warn('precompile', e)); }
 }
 
 async function fetchLod(lod, base, onProgress) {

@@ -51,7 +51,8 @@ export const AD1 = {
   rotMax: 9, rotV: [28, 40], pullAt: 140,                                // a long tail: the nose comes up 9 degrees on the runway, no more; km/h to pull at
   // Flaps (the real AD-1 had none: asked for here). Two notches, 15 and 30 degrees. Full, they add 0.44 to the lift
   // coefficient at any angle (the stall comes 16 km/h slower) and more than double the drag at approach speed; they
-  // take 2.6 s to travel, and over 230 km/h they are brought up, which is also below where the wing starts to turn.
+  // take 2.6 s to travel. They come down at any speed: over 230 km/h (vMax) the air takes the extra lift off them, so
+  // they do not throw the nose up, and all of their drag is left, which slows the aircraft to where they work.
   flap: { steps: 2, deg: 30, CL: 0.44, CD: 0.042, vMax: 64, time: 2.6 },
   hit: [[0, -0.3, -6.2], [0, 1.5, 4.5], [4.7, 0.4, 0.55], [-4.7, 0.4, 0.55]],
 };
@@ -94,11 +95,10 @@ export class Flight {
   }
 
   // Flaps one notch down (+1), one up (-1), or the next one round (0: down to full, then up). Says what happened:
-  // 'none' (this aircraft has none), 'fast' (over their limit speed), or the notch now asked for.
+  // 'none' (this aircraft has none), or the notch now asked for.
   notch(dir) {
     const F = this.spec.flap; if (!F) return 'none';
     if (dir === 0) dir = this.flapSet >= F.steps ? -F.steps : 1;
-    if (dir > 0 && this.V > F.vMax && !this.onGround) return 'fast';
     this.flapSet = clamp(this.flapSet + dir, 0, F.steps);
     return this.flapSet;
   }
@@ -157,11 +157,11 @@ export class Flight {
     // a wing that turns is asked round by the speed and takes a few seconds to get there
     if (S.sweepV) this.sweep += (smooth(S.sweepV[0], S.sweepV[1], V) - this.sweep) * (1 - Math.exp(-h / 2.2)); else this.sweep = 0;
     const sw = this.sweep, CLa = S.CLa * (1 - (S.sweepCL || 0) * sw), CD0 = S.CD0 + (S.sweepCD || 0) * sw, kI = S.k + (S.sweepK || 0) * sw;
-    // flaps travel at their own pace towards the notch asked for; too fast, and they are brought up
+    // flaps travel at their own pace towards the notch asked for; faster than vMax their lift is no more than at vMax
     const F = S.flap;
-    if (F) { if (this.flapSet > 0 && V > F.vMax + 3 && !this.onGround) { this.flapSet = 0; this.events.push('flaps-up'); } this.flap += clamp(this.flapSet / F.steps - this.flap, -h / F.time, h / F.time); }
+    if (F) this.flap += clamp(this.flapSet / F.steps - this.flap, -h / F.time, h / F.time);
     else { this.flap = 0; this.flapSet = 0; }
-    const CLf = F ? F.CL * this.flap : 0;
+    const CLf = F ? F.CL * this.flap * Math.min(1, (F.vMax * F.vMax) / Math.max(V * V, 1)) : 0;
 
     /* ---- lift, drag, side force */
     const aa = Math.abs(alpha), st = smooth(S.aStall - 4 * D2R, S.aStall + 7 * D2R, aa);

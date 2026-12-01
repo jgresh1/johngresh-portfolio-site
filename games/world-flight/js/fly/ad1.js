@@ -8,7 +8,8 @@
 // The file keeps Blender's axes (X aft of the nose cone's tip, Y starboard, Z up from the ground).
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
-import { grab, fetchBin, clearMaterial, NOISE } from './jet.js';
+import { grab, fetchBin, clearMaterial } from './jet.js';
+import { NOISE, FINE, GLOSS, finish } from './finish.js';
 import { shadowProxies } from './merge.js';
 
 const MODEL_V = 3;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
@@ -32,12 +33,12 @@ const BASE = { vertPars: 'varying vec3 vKp; varying vec3 vKn;', vert: 'vKp = pos
 //   the cloth prints through a little (a finer, shallower one), the paint has orange peel (seen from close to),
 //   joints are grooves, and the white is not one white (it yellows unevenly, and it is dirty where air and hands go).
 // `kH` is the skin's height in metres; SKIN_BUMP bends the light by it. `seam` is the joints' share (0..1).
-const SKIN_H = (seam) => /* glsl */`
+const SKIN_H = (seam, fine) => /* glsl */`
       float sSlow = kfbm( vKp * vec3( 1.6, 2.1, 2.1 ) + 4.0 ), sMid = kvn( vKp * 26.0 + 9.0 ), sFine = kvn( vKp * 55.0 );
       float sPeel = kvn( vKp * 900.0 ) * knear( vKp );
-      float kH = 0.0017 * sSlow + 0.00006 * sMid + 0.000030 * sFine * kmid( vKp ) + 0.0000045 * sPeel - 0.00045 * ${seam};
-      diffuseColor.rgb *= ( 0.978 + 0.040 * sMid ) * ( 0.975 + 0.05 * sSlow ) * mix( vec3( 1.0 ), vec3( 1.0, 0.985, 0.95 ), 0.6 * smoothstep( 0.30, 0.80, kvn( vKp * 0.9 + 2.0 ) ) );`;
-const SKIN_R = (seam) => `roughnessFactor = clamp( roughnessFactor + 0.10 * ( sSlow - 0.5 ) + 0.07 * ( sMid - 0.5 ) + 0.03 * sPeel${seam ? ' + 0.4 * ' + seam : ''}, 0.05, 1.0 );`;
+      float kH = 0.0017 * sSlow + 0.00006 * sMid + 0.000030 * sFine * kmid( vKp ) + ${fine ? '0.000020' : '0.0000045'} * sPeel - 0.00045 * ${seam};
+      diffuseColor.rgb *= ( 0.978 + 0.040 * sMid ) * ( 0.975 + 0.05 * sSlow ) * mix( vec3( 1.0 ), vec3( 1.0, 0.985, 0.95 ), 0.6 * smoothstep( 0.30, 0.80, kvn( vKp * 0.9 + 2.0 ) ) );` + (fine ? GLOSS.color([0.63, 0.64, 0.61]) : '');
+const SKIN_R = (seam, fine) => `roughnessFactor = clamp( roughnessFactor + 0.10 * ( sSlow - 0.5 ) + 0.07 * ( sMid - 0.5 ) + 0.03 * sPeel${seam ? ' + 0.4 * ' + seam : ''}, 0.05, 1.0 );` + (fine ? GLOSS.rough : '');
 const SKIN_BUMP = /* glsl */`{
       vec3 sPx = dFdx( - vViewPosition ), sPy = dFdy( - vViewPosition ); float sHx = dFdx( kH ), sHy = dFdy( kH );
       vec3 sR1 = cross( sPy, normal ), sR2 = cross( normal, sPx ); float sDet = dot( sPx, sR1 );
@@ -69,7 +70,22 @@ const INSIDE = /Cockpit|Panel|Shroud|Dial|Ink|Seat|Leather|Grip|Lens|Wire|Alu|[S
 // gloss so dark it is all reflection: under the canopy it mirrors a dim cockpit and a strip of sky, not the whole sky
 const DARK_GLOSS = /Helmet|Visor/;
 
-function paintParts(kind, C) {
+// what the AD-1's other materials are made of (finish.js), by name: the tub, the panel, the seat, the fittings
+const FINISH = [
+  [/^AD1Cockpit$/, 'enamel', { floor: 0.17 }],
+  [/^AD1Panel$/, 'enamel', { wear: 0.5 }],
+  [/^AD1Shroud$/, 'wrinkle'],
+  [/^AD1(Instr|Grip)$/, 'bakelite'],
+  [/^AD1(Dial|InkBlack)$/, 'dialface'],
+  [/^AD1(DialWhite|InkWhite)$/, 'ink', { aged: 0.5 }],
+  [/^AD1Seat$/, 'weave', { pitch: 0.0014 }],
+  [/^AD1Leather$/, 'leather'],
+  [/^AD1(Alu|AluPlate|Hub)$/, 'metal'],
+  [/^AD1(Steel|Screw|BlackMetal)$/, 'metal', { ox: 0.10 }],
+  [/^AD1Brass$/, 'metal', { ox: 0.22, tint: [0.62, 0.72, 0.55] }],
+];
+
+function paintParts(kind, C, fine = false) {
   const JOINT = v3(C.JOINT), p = { ...BASE };
   const joint = (s) => `diffuseColor.rgb = mix( diffuseColor.rgb, ${JOINT}, ${s} * ${f(C.SEAM_DARK)} );`;
   const dirt = (s) => `diffuseColor.rgb *= 1.0 - ${s};`;
@@ -97,8 +113,8 @@ function paintParts(kind, C) {
       float bBelly = ( 1.0 - smoothstep( -0.9, -0.2, vKn.z ) ) * ( 0.05 + 0.10 * kvn( vKp * vec3( 3.0, 14.0, 14.0 ) ) );
       float bSoot = smoothstep( ${f(P2.x1 - 0.05)}, ${f(P2.x1 + 0.9)}, vKp.x ) * ( 1.0 - smoothstep( 0.05, 0.26, abs( vKp.z - ${f(P2.z + 0.02)} ) ) ) * smoothstep( 0.10, 0.24, abs( vKp.y ) )
         * ( 0.10 + 0.16 * kvn( vKp * vec3( 1.8, 21.0, 21.0 ) ) ) * ( 1.0 - 0.6 * smoothstep( 9.4, 10.9, vKp.x ) );
-      ${dirt('( bBelly + bSoot ) * ( 1.0 - bBlue * 0.5 )')}` + SKIN_H('bSeam');
-    p.rough = SKIN_R('bSeam') + ' roughnessFactor = clamp( roughnessFactor + 1.6 * ( bBelly + bSoot ), 0.05, 1.0 );';
+      ${dirt('( bBelly + bSoot ) * ( 1.0 - bBlue * 0.5 )')}` + SKIN_H('bSeam', fine);
+    p.rough = SKIN_R('bSeam', fine) + ' roughnessFactor = clamp( roughnessFactor + 1.6 * ( bBelly + bSoot ), 0.05, 1.0 );';
     p.normal = SKIN_BUMP;
   } else if (kind === 'wing') {
     // the panel over the pivot, drawn on the wing's top; the joint where the nose of the section is bonded on, top
@@ -113,8 +129,8 @@ function paintParts(kind, C) {
       // flies on the nose of the wing, and the fine grey that collects behind any joint in the airflow
       float wBugs = ( 1.0 - smoothstep( 0.0, 0.035, wF ) ) * smoothstep( 0.62, 0.80, kvn( vKp * vec3( 60.0, 28.0, 60.0 ) ) ) * 0.22;
       float wTrail = smoothstep( 0.115, 0.118, wF ) * ( 1.0 - smoothstep( 0.118, 0.30, wF ) ) * 0.05 * kvn( vKp * vec3( 2.2, 44.0, 6.0 ) );
-      ${dirt('wBugs + wTrail')}` + SKIN_H('wSeam');
-    p.rough = SKIN_R('wSeam') + ' roughnessFactor = clamp( roughnessFactor + 1.4 * wBugs, 0.05, 1.0 );';
+      ${dirt('wBugs + wTrail')}` + SKIN_H('wSeam', fine);
+    p.rough = SKIN_R('wSeam', fine) + ' roughnessFactor = clamp( roughnessFactor + 1.4 * wBugs, 0.05, 1.0 );';
     p.normal = SKIN_BUMP;
   } else if (kind === 'pod') {
     // two joints round each engine drum and the small plate low on its outer side; heat and soot towards the pipe
@@ -127,13 +143,13 @@ function paintParts(kind, C) {
       float pHot = smoothstep( ${f(P.x1 - 0.42)}, ${f(P.x1)}, vKp.x );
       diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.80, 0.74, 0.62 ), pHot * ( 0.35 + 0.4 * kvn( vKp * vec3( 4.5, 27.0, 27.0 ) ) ) );
       float pLip = ( 1.0 - smoothstep( ${f(P.x0)}, ${f(P.x0 + 0.05)}, vKp.x ) ) * 0.10;
-      ${dirt('pLip')}` + SKIN_H('pSeam');
-    p.rough = SKIN_R('pSeam') + ' roughnessFactor = clamp( roughnessFactor + 0.30 * pHot, 0.05, 1.0 );';
+      ${dirt('pLip')}` + SKIN_H('pSeam', fine);
+    p.rough = SKIN_R('pSeam', fine) + ' roughnessFactor = clamp( roughnessFactor + 0.30 * pHot, 0.05, 1.0 );';
     p.normal = SKIN_BUMP;
   } else {
     // tail, fin, control surfaces, the wing's turntable: the same skin, no joints of their own
-    p.color = SKIN_H('0.0');
-    p.rough = SKIN_R('');
+    p.color = SKIN_H('0.0', fine);
+    p.rough = SKIN_R('', fine);
     p.normal = SKIN_BUMP;
   }
   return p;
@@ -184,7 +200,7 @@ class AD1Model {
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
     // drawn in the aircraft's own pass (layer 1) only; its shadow is cast by stand-ins, one for each group of parts
     // that moves together (merge.js says why)
-    shadowProxies(this.model, Object.values(this.parts).map((p) => p.pivot));
+    shadowProxies(this.model, [...Object.values(this.parts).map((p) => p.pivot), this.pilot]);
     this.model.traverse((o) => { if (!o.isShadowProxy) o.layers.set(1); });
   }
 
@@ -198,7 +214,10 @@ class AD1Model {
       const p = { color: col, metalness: m.metal, roughness: m.rough, side: THREE.DoubleSide };
       mat = m.coat > 0 ? new THREE.MeshPhysicalMaterial({ ...p, clearcoat: m.coat, clearcoatRoughness: m.kind === 'helmet' ? 0.03 : 0.05 }) : new THREE.MeshStandardMaterial(p);
       if (m.decal) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; }
-      if (['body', 'wing', 'pod', 'white'].includes(m.kind)) patch(mat, key, paintParts(m.kind, C));
+      // (the close-range finishes are the full model's: the light one, which every device starts on, keeps the plain rules)
+      const fine = FINE.on && this.lod === 'hi', fin = fine ? FINISH.find((e) => e[0].test(m.name)) : null;
+      if (['body', 'wing', 'pod', 'white'].includes(m.kind)) patch(mat, key + (fine ? '-f' : ''), paintParts(m.kind, C, fine));
+      else if (fin) { const F = finish(fin[1], fin[2]); patch(mat, 'jet-f-' + F.key, F.parts); }
       else if (m.kind === 'cloth') patch(mat, key, { ...BASE, color: 'diffuseColor.rgb *= 0.84 + 0.30 * kfbm( vKp * 26.0 );' });       // woven cloth is never one even tone
       else if (m.kind === 'tyre') {
         // rubber with dust settled on it unevenly

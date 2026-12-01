@@ -20,9 +20,10 @@ import { Picker } from './picker.js';
 import { setOrigin, moveOrigin, worldToGeo, geoToWorld, destination } from './geo.js';
 import { NET, CREDITS } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
-import { Jet, loadJet, addLod, GEAR_H } from './fly/jet.js';
+import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
 import { Flight, SPEC, AD1 } from './fly/flight.js';
 import { loadAD1, AD1_VIEW } from './fly/ad1.js';
+import { FINE } from './fly/finish.js';
 import { Rig } from './fly/chase.js';
 import { Input, padNav } from './fly/input.js';
 import { Sound } from './fly/sound.js';
@@ -49,6 +50,8 @@ const WORLD = {
 
 async function boot() {
   const GFX = graphicsDevice(), tierName = pickTier(Q, GFX), tier = TIERS[tierName], W = WORLD[tierName];
+  // the close-range surface finishes of the aircraft (finish.js): not on phones or the low tier, which get the plain materials
+  FINE.on = Q.has('fine') ? Q.get('fine') !== '0' : !(tierName === 'phone' || tierName === 'low');
   const touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
   document.body.classList.toggle('touch', touch);
   const app = $('app'), view = $('view');
@@ -88,6 +91,7 @@ async function boot() {
     loadJet('lo', undefined, (g, t) => { got.katy = Math.min(g / (t || 1.3e6), 1); tell(); }),
   ]);
   BOOT.stage = 'scene'; note('Setting the scene'); load(0.8);
+  adHolder.hold = katyHolder.hold = FINE.on;           // the full models, when they come, wait for their shaders (jet.js, addModel)
   const PLANES = {
     ad1: { name: 'NASA AD-1', line: 'NASA AD-1. Its wing turns as it gains speed.', spec: AD1, view: AD1_VIEW, jet: adHolder, key: (l) => 'ad1-' + l, at: new THREE.Vector3(-5.6, 0, 1.0), gearH: AD1.gearH, nose: -6.3, wide: 9.8, blob: null },
     katy: { name: 'Payen Katy', line: 'Payen Katy.', spec: SPEC, view: { dist: 11.5, height: 2.5, min: 6.5, size: 1 }, jet: katyHolder, key: (l) => l, at: new THREE.Vector3(5.6, 0, -0.8), gearH: GEAR_H, nose: -3.3, wide: 5.4, blob: null },
@@ -96,11 +100,25 @@ async function boot() {
   let jet = PLANES[plane].jet;                              // the one being flown
   const useLod = (name, lod) => { const P = PLANES[name]; return P.jet.use(P.key(lod)) || P.jet.use(P.key('lo')); };
   const SW = { asked: false, built: false, drawn: 0 };          // the film's warm-up of the hangar (warmStage)
+  let startedDone; const started = new Promise((r) => { startedDone = r; });      // the start-up's own shader building is over
   const onStage = () => stage.parent === hangar.scene && adHolder.root.parent === stage;
   if (filmLod !== 'lo' || flyLod !== 'lo') {
     // (declared before the full models are asked for: they can arrive while the start-up below is still waiting on shaders)
-    loadAD1(adHolder, 'hi').then(() => { if (onStage() ? filmLod === 'hi' : plane === 'ad1' && flyLod === 'hi') useLod('ad1', 'hi'); SW.asked = false; }).catch((e) => console.warn('full model', e.message || e));
-    addLod(katyHolder, 'hi').then(() => { if (onStage() ? filmLod === 'hi' : plane === 'katy' && flyLod === 'hi') useLod('katy', 'hi'); SW.asked = false; }).catch((e) => console.warn('full model', e.message || e));
+    // The full models carry the close-range finishes (finish.js): shaders the light models do not use. They are built
+    // off the main thread, once the start-up's own building is done, and only then is the model shown: shown at once,
+    // the title stopped while they were built.
+    // A held model's shaders are built before it is shown (jet.js, prebuild): for where it stands now first, then the other place.
+    const prebuild = (m) => buildShaders(renderer, m, () => {
+      const S = { env: hangar.env?.texture, camera: hangar.camera, scene: hangar.scene }, W = { env: envRT?.texture, camera, scene };
+      return onStage() ? [S, W] : [W, S];
+    });
+    const bringIn = (name) => {
+      const P = PLANES[name], m = P.jet.models[P.key('hi')];
+      const built = m && m.held ? started.then(() => prebuild(m)) : Promise.resolve();
+      return built.then(() => { P.jet.release(P.key('hi')); if (onStage() ? filmLod === 'hi' : plane === name && flyLod === 'hi') useLod(name, 'hi'); SW.asked = false; });
+    };
+    loadAD1(adHolder, 'hi').then(() => bringIn('ad1')).catch((e) => console.warn('full model', e.message || e));
+    addLod(katyHolder, 'hi').then(() => bringIn('katy')).catch((e) => console.warn('full model', e.message || e));
   }
   // both stand in the hangar, noses to the doors, each with the soft shadow under it
   const stage = new THREE.Group(); hangar.scene.add(stage);
@@ -311,8 +329,8 @@ async function boot() {
       renderer.setScissorTest(false); renderer.getSize(size); renderer.setViewport(0, 0, size.x, size.y); SW.drawn++;
     }
   }
-  const toStage = () => { if (!onStage()) { park(); useLod('ad1', filmLod); useLod('katy', filmLod); adHolder.cockpit(false); katyHolder.cockpit(false); stageEnv(true); resize(); } };
-  const toWorld = () => { if (jet.root.parent !== scene) { for (const P of Object.values(PLANES)) P.jet.root.parent?.remove(P.jet.root); scene.add(jet.root); useLod(plane, flyLod); jet.setEnv(envRT.texture, 1.15); resize(); } };
+  const toStage = () => { if (!onStage()) { park(); useLod('ad1', filmLod); useLod('katy', filmLod); adHolder.cockpit(false); katyHolder.cockpit(false); adHolder.board(false); katyHolder.board(false); stageEnv(true); resize(); } };
+  const toWorld = () => { if (jet.root.parent !== scene) { for (const P of Object.values(PLANES)) P.jet.root.parent?.remove(P.jet.root); scene.add(jet.root); jet.board(true); useLod(plane, flyLod); jet.setEnv(envRT.texture, 1.15); resize(); } };
   // the globe as a place is picked from it: the night side lit as by a full moon, the clouds thinned so the ground reads
   const PICK = { cloud: 0.55, night: 0.7, dim: 0.5, stars: 0.7, air: 1, glint: 0.8, flare: 0.5 };
   const pickLook = { ...PICK };
@@ -426,7 +444,6 @@ async function boot() {
     for (const e of flight.events) {
       if (e === 'touchdown') { sound.hit('touch'); input.buzz(0.7, 110); mini.mark('touchdown'); hint('Down. <b>Brake</b> to stop, or power up and go again.', 5); }
       else if (e === 'liftoff') hint(by('Airborne. <b>RT</b> is more power, <b>LT</b> less.', 'Airborne.', 'Airborne. <b>R</b> is more power, <b>F</b> less.'), 6);
-      else if (e === 'flaps-up') hint('Too fast for flaps: they have come up.', 4);
       else if (e.startsWith('crash')) { sound.hit('crash'); input.buzz(1, 280); mini.mark('crash'); crashT = now; $('fade').classList.add('on'); }
     }
     flight.events.length = 0;
@@ -451,7 +468,7 @@ async function boot() {
     plane = name; jet = P.jet; store.set('plane', name);
     flight.setSpec(P.spec); rig.jet = jet; rig.fit(P.view);
     if (inWorld) {
-      scene.remove(was.root); scene.add(jet.root); useLod(name, flyLod); jet.setEnv(envRT.texture, 1.15);
+      scene.remove(was.root); scene.add(jet.root); jet.board(true); useLod(name, flyLod); jet.setEnv(envRT.texture, 1.15);
       jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat); jet.pose(0, { parked: 0, sweep: flight.sweep }); jet.uLamp.value = 0.5 + 1.2 * ATMO.night;
       if (mode === 'fly') rig.update(0);
     }
@@ -529,6 +546,8 @@ async function boot() {
       // the first view's own tiles, and the shaders for what is new, before the picture is shown
       d.t2 += dt; arrival.firstView(camera); loadWorld();
       if (!d.compiling) { d.compiling = true; camera.layers.set(0); renderer.compileAsync(scene, camera).catch((e) => console.warn('precompile', e)).then(() => { d.compiled = true; }); }
+      // (and the aircraft that is not being flown, so that changing to it in the air does not stop to build its shaders)
+      if (!d.other) { d.other = true; for (const P of Object.values(PLANES)) if (P.jet !== jet) { P.jet.setEnv(envRT.texture, 1.15); renderer.compileAsync(P.jet.root, camera, scene).catch((e) => console.warn('precompile', e)); } }
       groundY(camera.position.x, camera.position.z);
       if (d.compiled && d.t2 > 0.6 && (terrain.stats.near === 0 || d.t2 > 2.5)) { d.stage = 'fade'; d.t3 = 0; $('fade').classList.add('on'); }
     } else if (d.stage === 'fade') {
@@ -641,8 +660,7 @@ async function boot() {
     if (mode !== 'fly' || paused) return;
     const F = flight.spec.flap, r = flight.notch(dir), sp = (v) => (units === 'ft' ? Math.round(v * 1.94384) + ' kt' : Math.round(v * 3.6 / 10) * 10 + ' km/h');
     if (r === 'none') hint(`The ${PLANES[plane].name} has no flaps.`, 3);
-    else if (r === 'fast') hint(`Too fast for flaps: under <b>${sp(F.vMax)}</b> first.`, 4);
-    else hint(r === 0 ? 'Flaps up.' : `Flaps <b>${Math.round(r / F.steps * F.deg)}°</b>${r === F.steps ? ': all of it. Slower, steeper, more drag.' : '.'}`, 3);
+    else hint(r === 0 ? 'Flaps up.' : `Flaps <b>${Math.round(r / F.steps * F.deg)}°</b>${flight.V > F.vMax && !flight.onGround ? `. Over ${sp(F.vMax)} they only slow you down.` : r === F.steps ? ': all of it. Slower, steeper, more drag.' : '.'}`, flight.V > F.vMax ? 4.5 : 3);
   };
   input.on.recentre = () => rig.recentre();
   input.on.look = (dx, dy) => { if (mode === 'fly' && !paused) rig.drag(dx, dy); };
@@ -772,6 +790,7 @@ async function boot() {
   try { await Promise.race([renderer.compileAsync(hangar.scene, hangar.camera), new Promise((r) => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); }
   offscreen(hangar.scene, hangar.camera, stage);          // the same shaders again, now that the room has reflections to show: in the background, while the title is up
   try { await renderer.compileAsync(globe.scene, globe.camera); } catch (e) { console.warn('precompile', e); }
+  startedDone();
   // the clouds' first draw, while the still picture is all there is to see (clouds.js, prime). Not waited for long:
   // if their shaders are not built yet it is done behind the black before the first flight instead.
   try { await Promise.race([clouds.whenBuilt, new Promise((r) => setTimeout(r, 1500))]); clouds.prime(); } catch (e) { console.warn('clouds', e); }

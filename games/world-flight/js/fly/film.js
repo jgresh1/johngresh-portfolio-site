@@ -5,7 +5,7 @@
 //   edge of night along the terminator: day on one hand, lit cities on the other, a long slow zoom
 //   the marble    the whole Earth, real clouds, drifting round it
 //   glint         a very long lens on the sun's glint on the sea, clouds crossing it
-//   hangar        dark; the lamps come on over both aircraft · the AD-1: a push in to the pilot's visor, the wing
+//   hangar        dark; the lamps come on over both aircraft · the AD-1: a push in to the instrument panel, the wing
 //                 turning on its pivot seen from the roof, the blue band and the engine pods · the Katy: down the
 //                 nose probe to her name, the lettering under the canopy, the rudder swung full and free · a
 //                 dolly zoom on the one that was picked as its engine lights (the camera backs away while the lens
@@ -46,8 +46,9 @@ const move = (pos, look, lens, lens1 = lens) => ({ pos: curve3(pos), look: curve
 const SHOTS = {
   // from the dark of the floor by the doors, in and up towards the two of them, while the lamps come on
   dark: { on: 'w', ...move([[-2.6, 0.42, -22.6], [-2.0, 0.8, -20.2], [-1.3, 1.2, -17.8], [-0.6, 1.55, -15.6]], [[0, 1.0, 0.4], [0, 1.05, 0], [0, 1.1, -0.5], [0, 1.15, -1.0]], 42, 37) },
-  // the AD-1: in to the pilot behind the long flat canopy, the lens tightening as the camera closes
-  helmet: { on: 'a', ...move([[-2.7, 2.05, -5.3], [-1.9, 1.55, -4.2], [-1.12, 1.18, -3.2]], [[0, 0.74, -2.35], [0, 0.76, -2.28], [0, 0.78, -2.2]], 31, 20) },
+  // the AD-1: nobody is aboard in the hangar, so the push in is over the cockpit's sill to the instrument panel and the
+  // stick, through the long flat canopy, the lens tightening as the camera closes (it was a push in to the pilot's visor)
+  helmet: { on: 'a', ...move([[-2.5, 2.0, -0.7], [-1.45, 1.62, -1.25], [-0.52, 1.30, -1.86]], [[0, 0.62, -2.5], [0, 0.54, -2.68], [0, 0.49, -2.76]], 31, 22) },
   // from under the roof: the whole wing turns on its pivot, right tip forward, and comes part of the way back
   pivot: { on: 'a', ...move([[-3.8, 7.0, -3.6], [-2.9, 7.9, -1.0], [-1.6, 8.6, 2.0]], [[0, 0.85, 0.1], [0, 0.85, 0.4], [0, 0.85, 0.7]], 41, 36) },
   // along the blue band and the gold lines to the engine pods

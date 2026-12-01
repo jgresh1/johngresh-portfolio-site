@@ -111,11 +111,6 @@ const GROUND = {
     float gWater = smoothstep( 0.40, 0.62, gMask ) * ( 1.0 - smoothstep( 0.13, 0.26, gLum ) * mix( 1.0, gStands, gOpen ) );
     vec3 gDeep = mix( vec3( 0.010, 0.032, 0.038 ), gPhoto * 0.5, 0.10 );
     diffuseColor.rgb = mix( gPhoto, gDeep, gWater );
-    // white horses when the wind gets up
-    if ( uSea > 0.45 && gDist < 9000.0 ) {
-      float gFoam = smoothstep( 0.80, 0.95, apNoise( vWp.xz * 0.045 + uTime * 0.03 ) * 0.55 + apNoise( vWp.xz * 0.23 - uTime * 0.05 ) * 0.45 + 0.13 );
-      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.50, 0.52, 0.54 ), gFoam * gWater * smoothstep( 0.45, 1.0, uSea ) * 0.7 * ( 1.0 - smoothstep( 2500.0, 9000.0, gDist ) ) );
-    }
     // fine grain close up, so the half-metre photo does not read as a smear
     float gNear = ( 1.0 - smoothstep( 30.0, 320.0, gDist ) ) * ( 1.0 - gWater );
     float gGrain = apNoise( vWp.xz * 3.1 ) * 0.35 + apNoise( vWp.xz * 13.0 ) * 0.35 + apNoise( vWp.xz * 47.0 ) * 0.30;
@@ -173,6 +168,27 @@ const GROUND = {
       float w0 = W_H( wq ), wx = W_H( wq + e.xy ), wz = W_H( wq + e.yx );
       float wAmp = ( 0.75 + 1.1 * uSea ) / ( 1.0 + gDist * 0.0011 );
       vec3 wn = normalize( vec3( ( w0 - wx ) * wAmp, 1.0, ( w0 - wz ) * wAmp ) );
+      // White horses. From about 6 m/s of wind the tallest crests break: foam on the crest itself (the same waves
+      // the light is worked out on, so it sits where a crest is seen), ragged, a few metres long, more of them in
+      // the gusts; and where a crest broke a few seconds ago, a paler patch of spent foam that thins and goes.
+      // Only as far off as one crest can be told from the next: beyond that they are too few to change the colour.
+      float wWind = smoothstep( 0.42, 1.0, uSea );
+      if ( wWind > 0.0 && gDist < 6000.0 ) {
+        float wPx = length( fwidth( wq ) ), wSeen = ( 1.0 - smoothstep( 0.8, 2.4, wPx ) ) * gWater;
+        if ( wSeen > 0.0 ) {
+          float wGust = apNoise( wq * 0.0042 + vec2( wt * 0.011, - wt * 0.007 ) );
+          // foam is lace, not paint: whole only along the very top of the crest, and holes and strings everywhere else
+          float wLace = apFbm( wq * 1.25 + vec2( wt * 0.33, wt * 0.09 ) ), wRag = wLace * 0.7 + apNoise( wq * 7.3 - vec2( 0.0, wt * 0.8 ) ) * 0.3;
+          float wTh = mix( 1.10, 0.95, wWind ) - 0.09 * ( wGust - 0.5 ), wOver = w0 + 0.24 * ( wLace - 0.47 ) - wTh;
+          float wFoam = smoothstep( 0.0, 0.05, wOver ) * smoothstep( 0.34, 0.54, wRag + 1.6 * wOver );
+          float wNow = wt; wt -= 3.2; float wWas = W_H( wq ); wt = wNow;
+          float wSpent = smoothstep( - 0.03, 0.09, wWas + 0.24 * ( wLace - 0.47 ) - wTh ) * smoothstep( 0.30, 0.62, wRag ) * 0.7;
+          diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb, vec3( 0.46, 0.62, 0.64 ), 0.55 ), wSpent * wSeen * ( 1.0 - wFoam ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.74, 0.78, 0.80 ), wFoam * wSeen );
+          roughnessFactor = mix( roughnessFactor, 1.0, max( wFoam, 0.5 * wSpent ) * wSeen );
+          wn = normalize( mix( wn, vec3( 0.0, 1.0, 0.0 ), 0.7 * wFoam * wSeen ) );
+        }
+      }
       normal = normalize( mix( normal, normalize( ( viewMatrix * vec4( wn, 0.0 ) ).xyz ), gWater ) );
     }`,
   // city glow after dark: lit streets show as a dim warm copy of the photo

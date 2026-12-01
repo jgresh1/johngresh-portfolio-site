@@ -13,7 +13,7 @@ export const EYE = new THREE.Vector3(1.99, 0, 1.815);    // pilot's eye point, h
 const D2R = Math.PI / 180;
 const LIMIT = { ail: 17, elev: 19, rud: 22 };           // degrees
 
-const MODEL_V = 3;            // 2: the jet pipe's old internals left out (engine.js builds them). 3: rudder markings ride on the rudder; pilot name
+const MODEL_V = 4;            // 4: the control rods are parts of their own (linkUp). 2: the jet pipe's old internals left out (engine.js builds them). 3: rudder markings ride on the rudder; pilot name
 // A download that cannot hang. If no bytes arrive for `quiet` milliseconds the request is dropped and asked for
 // again (three times, the later ones past the browser's own copy); `onProgress(bytes so far, bytes in all or 0)`.
 export async function grab(url, { onProgress, tries = 3, quiet = 12000 } = {}) {
@@ -216,11 +216,13 @@ class JetModel {
     this.eye = jet.body(EYE.x, EYE.y, EYE.z);
     this.materials = []; this.glass = [];
     this.uHeat = jet.uHeat; this.uLamp = jet.uLamp;
-    this.parts = {};
+    this.parts = {}; this.links = []; this._lv = new THREE.Vector3();
     for (const [name, p] of Object.entries(man.parts)) {
       const pivot = new THREE.Group(); pivot.position.fromArray(p.p);
       this.parts[name] = { pivot, axis: new THREE.Vector3().fromArray(p.a), sign: p.sign || 1, rest: (p.rest || 0) * D2R, radius: p.radius || 0, angle: 0 };
       this.model.add(pivot);
+      // a rod that works a surface: its fixed end is the pivot, its other end is on the surface it is linked to
+      if (p.link) { const fixed = pivot.position.clone(), end = new THREE.Vector3().fromArray(p.link.end), dir = end.clone().sub(fixed); this.links.push({ part: this.parts[name], to: p.link.to, fixed, end, len: dir.length(), dir: dir.normalize() }); }
     }
     const [b0, b1] = man.bbox, sx = (b1[0] - b0[0]) / 65535, sy = (b1[1] - b0[1]) / 65535, sz = (b1[2] - b0[2]) / 65535;
     const mats = man.materials.map((m) => this.material(m, man.consts));
@@ -328,12 +330,28 @@ class JetModel {
     p.pivot.quaternion.setFromAxisAngle(p.axis, deg * D2R * p.sign);
   }
 
+  // The rods that work the surfaces (the link at the rudder's foot, the pushrods under the wing). One end is on the
+  // fixed structure, the other on a fitting that swings with the surface. Each rod is kept on the line between the
+  // two: it leans to follow its fitting, and slides in or out of its fairing by the change in the distance. Left
+  // fixed, as they were, the surface swung away from the rod that was meant to be moving it.
+  linkUp() {
+    for (const L of this.links) {
+      const s = this.parts[L.to]; if (!s) continue;
+      const v = this._lv.copy(L.end).sub(s.pivot.position).applyQuaternion(s.pivot.quaternion).add(s.pivot.position).sub(L.fixed), len = v.length();
+      if (len < 1e-6) continue;
+      v.multiplyScalar(1 / len);
+      L.part.pivot.quaternion.setFromUnitVectors(L.dir, v);
+      L.part.pivot.position.copy(L.fixed).addScaledVector(v, len - L.len);
+    }
+  }
+
   // put the control surfaces, stick, throttle and the pilot's head where the smoothed commands `c` say
   apply(c) {
     this.turn('ail_R', -c.ail * LIMIT.ail); this.turn('ail_L', c.ail * LIMIT.ail);
     const e = -c.elev * LIMIT.elev - (1 - c.parked) * 7;                          // 7 degrees of droop built into the parked model
     this.turn('elev_R', e); this.turn('elev_L', e);
     this.turn('rudder', c.rud * LIMIT.rud);
+    this.linkUp();
     this.turn('throttle', c.thr * 38);
     const st = this.parts.stick;
     if (st) {

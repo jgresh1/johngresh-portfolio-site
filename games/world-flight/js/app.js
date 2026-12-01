@@ -24,6 +24,7 @@ import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/je
 import { Flight, SPEC, AD1 } from './fly/flight.js';
 import { loadAD1, AD1_VIEW } from './fly/ad1.js';
 import { FINE } from './fly/finish.js';
+import { Effects, heatOf, topSpeed } from './fly/fx.js';
 import { Rig } from './fly/chase.js';
 import { Input, padNav } from './fly/input.js';
 import { Sound } from './fly/sound.js';
@@ -96,6 +97,7 @@ async function boot() {
     ad1: { name: 'NASA AD-1', line: 'NASA AD-1. Its wing turns as it gains speed.', spec: AD1, view: AD1_VIEW, jet: adHolder, key: (l) => 'ad1-' + l, at: new THREE.Vector3(-5.6, 0, 1.0), gearH: AD1.gearH, nose: -6.3, wide: 9.8, blob: null },
     katy: { name: 'Payen Katy', line: 'Payen Katy.', spec: SPEC, view: { dist: 11.5, height: 2.5, min: 6.5, size: 1 }, jet: katyHolder, key: (l) => l, at: new THREE.Vector3(5.6, 0, -0.8), gearH: GEAR_H, nose: -3.3, wide: 5.4, blob: null },
   };
+  PLANES.ad1.top = topSpeed(AD1); PLANES.katy.top = topSpeed(SPEC);          // m/s, level, near the ground (fx.js: what its collar is measured against)
   let plane = PLANES[Q.get('plane')] ? Q.get('plane') : PLANES[store.get('plane', 'ad1')] ? store.get('plane', 'ad1') : 'ad1';
   let jet = PLANES[plane].jet;                              // the one being flown
   const useLod = (name, lod) => { const P = PLANES[name]; return P.jet.use(P.key(lod)) || P.jet.use(P.key('lo')); };
@@ -114,7 +116,7 @@ async function boot() {
     });
     const bringIn = (name) => {
       const P = PLANES[name], m = P.jet.models[P.key('hi')];
-      const built = m && m.held ? started.then(() => prebuild(m)) : Promise.resolve();
+      const built = m && m.held ? started.then(() => { fx.fitTo(m); return prebuild(m); }) : Promise.resolve();
       return built.then(() => { P.jet.release(P.key('hi')); if (onStage() ? filmLod === 'hi' : plane === name && flyLod === 'hi') useLod(name, 'hi'); SW.asked = false; });
     };
     loadAD1(adHolder, 'hi').then(() => bringIn('ad1')).catch((e) => console.warn('full model', e.message || e));
@@ -152,6 +154,18 @@ async function boot() {
   const fill = new THREE.HemisphereLight(0x8ea4cc, 0x4c4238, 0); scene.add(fill);         // the night's soft light: the sky's from above, the lit ground's from below
   const bounce = new THREE.HemisphereLight(0xece9e2, 0xa89f90, 1); scene.add(bounce);
   for (const l of [...shadows.all, fill, bounce]) l.layers.enable(1);
+  // The air round the aircraft (fx.js): heat behind the pipes, vapour over the wings, smoke from the tyres. It is lit
+  // by what lights the aircraft, and told how damp the air is: damper under cloud, near its base and in rain.
+  const fx = new Effects({ renderer, haze: FINE.on }), fxV = new THREE.Vector3();
+  for (const P of Object.values(PLANES)) for (const m of Object.values(P.jet.models)) fx.fitTo(m);          // (the models here already: their vapour is built with them)
+  const fxStep = (dt, more) => {
+    const L = shadows.all[0], N = weather.now || {}; let r = 0, g = 0, b = 0;
+    if (L) { r += L.color.r * L.intensity; g += L.color.g * L.intensity; b += L.color.b * L.intensity; }
+    for (const [H, k] of [[bounce, 1], [fill, 1]]) { r += H.color.r * H.intensity * k; g += H.color.g * H.intensity * k; b += H.color.b * H.intensity * k; }
+    fx.setLight(r / Math.PI, g / Math.PI, b / Math.PI, fxV.copy(ATMO.sunDir).transformDirection(camera.matrixWorldInverse));
+    const humid = clamp(0.3 + 0.4 * (N.low || 0) + (N.rain > 0 || N.snow > 0 ? 0.25 : 0) + 0.3 * (1 - clamp(((N.lowBase ?? 3000) - (flight.agl || 0)) / 1500, 0, 1)), 0.3, 1);
+    fx.update(dt, { jet, camera, wind: flight.wind, humid, night: ATMO.night, top: PLANES[plane].top, gMax: flight.spec.nMax, ...more });
+  };
   let envRT = null, envDue = 0, exposure = 1;
   const applyLight = () => {
     fill.intensity = 0.30 * ATMO.night;
@@ -290,6 +304,7 @@ async function boot() {
       renderer.autoClear = false; renderer.clearDepth();
       camera.layers.set(1); camera.near = nearJet; camera.far = 1500; camera.updateProjectionMatrix();
       renderer.render(scene, camera);
+      fx.draw(renderer, camera);
       camera.layers.set(0); renderer.autoClear = true;
     }
   }
@@ -329,7 +344,7 @@ async function boot() {
       renderer.setScissorTest(false); renderer.getSize(size); renderer.setViewport(0, 0, size.x, size.y); SW.drawn++;
     }
   }
-  const toStage = () => { if (!onStage()) { park(); useLod('ad1', filmLod); useLod('katy', filmLod); adHolder.cockpit(false); katyHolder.cockpit(false); adHolder.board(false); katyHolder.board(false); stageEnv(true); resize(); } };
+  const toStage = () => { if (!onStage()) { park(); useLod('ad1', filmLod); useLod('katy', filmLod); adHolder.cockpit(false); katyHolder.cockpit(false); adHolder.board(false); katyHolder.board(false); fx.clear(); stageEnv(true); resize(); } };
   const toWorld = () => { if (jet.root.parent !== scene) { for (const P of Object.values(PLANES)) P.jet.root.parent?.remove(P.jet.root); scene.add(jet.root); jet.board(true); useLod(plane, flyLod); jet.setEnv(envRT.texture, 1.15); resize(); } };
   // the globe as a place is picked from it: the night side lit as by a full moon, the clouds thinned so the ground reads
   const PICK = { cloud: 0.55, night: 0.7, dim: 0.5, stars: 0.7, air: 1, glint: 0.8, flare: 0.5 };
@@ -416,7 +431,7 @@ async function boot() {
     jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat);
     terrain.rebase(); city.rebase(); airports.rebase(); bake.reset(); roofs.map = null; roofs.at = -1e9;
     const dx = flight.pos.x - _old.x, dz = flight.pos.z - _old.z, S = ATMO.uniforms.uShift.value;
-    weather.rebase(dx, dz); clouds.rebase(M); camPrev.x += dx; camPrev.z += dz; mini.rebase(flight.pos);
+    weather.rebase(dx, dz); clouds.rebase(M); fx.rebase(M); camPrev.x += dx; camPrev.z += dz; mini.rebase(flight.pos);
     S.x -= dx; S.y -= dz; if (Math.abs(S.x) > 65536) S.x -= Math.sign(S.x) * 131072; if (Math.abs(S.y) > 65536) S.y -= Math.sign(S.y) * 131072;
     shadows.invalidate(); stats.rebases++;
   }
@@ -442,7 +457,7 @@ async function boot() {
   }
   function events(now) {
     for (const e of flight.events) {
-      if (e === 'touchdown') { sound.hit('touch'); input.buzz(0.7, 110); mini.mark('touchdown'); hint('Down. <b>Brake</b> to stop, or power up and go again.', 5); }
+      if (e === 'touchdown') { const at = worldToGeo(flight.pos, g1); fx.touchdown(Math.hypot(flight.vel.x, flight.vel.z), airports.at(at.lat, at.lon) != null); sound.hit('touch'); input.buzz(0.7, 110); mini.mark('touchdown'); hint('Down. <b>Brake</b> to stop, or power up and go again.', 5); }
       else if (e === 'liftoff') hint(by('Airborne. <b>RT</b> is more power, <b>LT</b> less.', 'Airborne.', 'Airborne. <b>R</b> is more power, <b>F</b> less.'), 6);
       else if (e.startsWith('crash')) { sound.hit('crash'); input.buzz(1, 280); mini.mark('crash'); crashT = now; $('fade').classList.add('on'); }
     }
@@ -748,6 +763,7 @@ async function boot() {
     } else if (mode === 'arrive') {
       const s = arrival.update(dt);
       setBars(s.bars); setHud(s.hud);
+      fxStep(dt, { spool: flight.onGround ? 0.3 : 0.66, g: 1 });
       falling(dt, 0.7); drawWorld(s.near ?? 0.3, exposure * s.exposure); hud(now); whereNow(now);
       if (s.done) beginFlight();
     } else {
@@ -761,8 +777,9 @@ async function boot() {
         jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat);
         jet.pose(dt, { roll: input.roll, pitch: input.pitch, yaw: input.yaw, throttle: input.throttle, parked: 0, look: clamp(flight.bank * 0.9, -0.8, 0.8), sweep: flight.sweep, flap: flight.flap,
           wheel: flight.onGround || wasOn ? Math.hypot(flight.pos.x - x0, flight.pos.z - z0) : 0 });
-        jet.uHeat.value = 0.08 + 0.4 * flight.spool;
+        jet.uHeat.value = heatOf(flight.spool);
         events(now);
+        fxStep(dt, { spool: flight.spool, g: flight.n, speed: flight.V, onGround: flight.onGround, brake: input.brake, pitch: flight.pitch });
         if (flight.buffet > 0.12) input.buzz(Math.min(0.2 + flight.buffet * 0.6, 0.8), 70);
         rig.update(dt);
         roofs.update(flight.pos, flight.vel, now);
@@ -790,7 +807,7 @@ async function boot() {
   try { await Promise.race([renderer.compileAsync(hangar.scene, hangar.camera), new Promise((r) => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); }
   offscreen(hangar.scene, hangar.camera, stage);          // the same shaders again, now that the room has reflections to show: in the background, while the title is up
   try { await renderer.compileAsync(globe.scene, globe.camera); } catch (e) { console.warn('precompile', e); }
-  startedDone();
+  startedDone(); fx.warm(camera);
   // the clouds' first draw, while the still picture is all there is to see (clouds.js, prime). Not waited for long:
   // if their shaders are not built yet it is done behind the black before the first flight instead.
   try { await Promise.race([clouds.whenBuilt, new Promise((r) => setTimeout(r, 1500))]); clouds.prime(); } catch (e) { console.warn('clouds', e); }
@@ -798,7 +815,7 @@ async function boot() {
 
   /* ---------------------------------------------------------------- console / test handle */
   window.__fly = {
-    THREE, renderer, scene, camera, hangar, globe, picker, film, arrival, flight, rig, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, ATMO, FILM, world, weather, clouds, precip, mini, stats, PLANES,
+    THREE, renderer, scene, camera, hangar, globe, picker, film, arrival, flight, rig, fx, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, ATMO, FILM, world, weather, clouds, precip, mini, stats, PLANES,
     get jet() { return jet; }, get mode() { return mode; }, get fps() { return fps; }, get plane() { return plane; }, get dive() { return dive; }, get here() { return here; },
     setPlane, goTo, openGlobe, toGlobe, startFilm, setHour, aloft, rebase, setPaused,
     // put the aircraft anywhere near the origin: latitude, longitude, metres above sea level, heading

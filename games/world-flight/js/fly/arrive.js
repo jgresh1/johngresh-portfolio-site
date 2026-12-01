@@ -79,7 +79,7 @@ export class Arrival {
       F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, speed: 0, throttle: 0, ground: true });
       F.agl = F.spec.gearH;
       J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
-      J.uHeat.value = 0.12; J.uLamp.value = 0.9;
+      J.uHeat.value = 0.012; J.uLamp.value = 0.9;
       J.pose(dt, { throttle: 0.06, parked: 0, pitch: 0.25 * Math.sin(t * 2.2) * (t < 1.6 ? 1 : 0), sweep: 0 });
       if (t < RW.crane) { this._round = false; this.crane(seg(t, 0, RW.crane), cam); }
       else {
@@ -96,7 +96,7 @@ export class Arrival {
       F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, pitch: 0.5 * Math.sin(t * 0.7), roll: 2.4 * Math.sin(t * 0.9 + 0.6), speed: this.speed, throttle: this.throttle });
       F.agl = P.y - this.world.ground(P.x, P.z).y;
       J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
-      J.uHeat.value = 0.4; J.uLamp.value = 0.9;
+      J.uHeat.value = 0.045; J.uLamp.value = 0.9;
       J.pose(dt, { roll: 0.12 * Math.sin(t * 0.9 + 2.2), pitch: 0.06 * Math.sin(t * 0.7), throttle: this.throttle, parked: 0, sweep: F.sweep });
       let fov = 40;
       if (t < AIR.reveal) { this._round = false; fov = this.reveal(seg(t, 0, AIR.reveal), P, cam); cam.fov = fov * Math.max(1, 1.35 / Math.max(cam.aspect, 0.4)); cam.updateMatrixWorld(); }

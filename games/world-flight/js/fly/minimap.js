@@ -26,7 +26,7 @@ const TRIP_MIN = 6000, TRIP_PAD = 1.3;          // the whole trip: never closer 
 const GAP = 40, MAX = 6000;                     // a point on the line every 40 m; at 6,000 points every other one goes
 const JUMP = 90;                                // further than this in one step: the aircraft was put there, not flown there
 const EASE = 0.085;                             // s; a change of view is 98% done in a third of a second
-const SEA = '#0f1f2b', AMBER = '#ffb35c', BAD = '#ff7a5c', DARK = 'rgba(8, 11, 14, 0.9)';
+const SEA = '#0a1c33', AMBER = '#8ecbff', BAD = '#ff7a5c', DARK = 'rgba(3, 10, 24, 0.9)';       // (AMBER: the line flown and the runways; a light blue since the page went blue)
 const NONE = 0, LOADING = 1, READY = 2, FAILED = 3;
 const KEEP = 64, JOBS = 4, RETRY = 30000, GIVE_UP = 15000;
 const BAR = [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -245,7 +245,7 @@ export class MiniMap {
     const names = !small && span <= 30000;
     if (names) boxes.push(apx - 9 * k, apy - 9 * k, 18 * k, 18 * k, 0, S - 24 * k, S * 0.5, 24 * k, S / 2 - 8 * k, 0, 16 * k, 14 * k);
 
-    // the line flown: a dark casing, then amber
+    // the line flown: a dark casing, then light blue
     if (this.n) {
       const P = this.pts, N = this.n, far = span, step = 7 * k;
       ctx.beginPath(); let pen = false, lx = 0, ly = 0, kx = -1e9, ky = -1e9;

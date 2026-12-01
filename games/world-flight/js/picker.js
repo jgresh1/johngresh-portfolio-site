@@ -3,7 +3,7 @@
 //
 //   the hand     a drag turns the Earth under the pointer and it carries on when let go; the wheel or a pinch comes
 //                in towards the place under the pointer; a click that did not drag picks that spot
-//   on it        the world's airports as small amber dots (more of them the closer the view), and names: the great
+//   on it        the world's airports as small pale blue dots (more of them the closer the view), and names: the great
 //                cities from far out, then towns and airfields from the map as the view comes in
 //   search       airports from the game's own list as the words are typed; places, streets, addresses and
 //                landmarks from open searches of OpenStreetMap (no key) a moment after typing stops; two numbers
@@ -288,7 +288,7 @@ export class Picker {
         gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
         gl_PointSize = vA > 0.0 ? ( 4.2 + 2.4 * aSize - 1.6 * uMin ) * uPx : 0.0; }`,
       fragmentShader: `precision highp float; varying float vA; uniform float uOn; void main() { float d = length( gl_PointCoord - 0.5 ) * 2.0; if ( d > 1.0 || vA <= 0.0 ) discard;
-        float ring = smoothstep( 1.0, 0.72, d ); vec3 c = mix( vec3( 0.06, 0.05, 0.03 ), vec3( 1.0, 0.70, 0.36 ), smoothstep( 0.80, 0.56, d ) ); gl_FragColor = vec4( c, ring * vA * uOn ); }` }));
+        float ring = smoothstep( 1.0, 0.72, d ); vec3 c = mix( vec3( 0.02, 0.05, 0.11 ), vec3( 0.66, 0.86, 1.0 ), smoothstep( 0.80, 0.56, d ) ); gl_FragColor = vec4( c, ring * vA * uOn ); }` }));
     this.dots.frustumCulled = false; this.dots.renderOrder = 30; this.globe.scene.add(this.dots);
   }
   // the map's names round a place, asked for once per tile

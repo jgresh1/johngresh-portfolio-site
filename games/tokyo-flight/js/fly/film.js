@@ -203,7 +203,7 @@ export class Film {
     F.place({ x: P.x, y: P.y, z: P.z, heading: RAIL.heading, pitch: Math.atan(RAIL.climb) / D2R + 0.5 * Math.sin(tau * 0.7), roll: 2.4 * Math.sin(tau * 0.9 + 0.6), speed: RAIL.speed, throttle: RAIL.throttle });
     F.agl = P.y - this.world.ground(P.x, P.z).y;
     J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
-    J.uHeat.value = 0.4; J.uLamp.value = 0.9;
+    J.uHeat.value = 0.045; J.uLamp.value = 0.9;         // in the cruise the pipe's metal barely shows red (fx.js, heatOf)
     J.pose(dt, { roll: 0.12 * Math.sin(tau * 0.9 + 2.2), pitch: 0.06 * Math.sin(tau * 0.7), throttle: RAIL.throttle, parked: 0 });
     const U = this._l.set(0, 1, 0);
     let fov = 40, where = 'film';
@@ -262,7 +262,7 @@ export class Film {
     F.place({ x: P.x, y: P.y, z: P.z, heading: R.heading, speed: 0, throttle: 0, ground: true });
     F.agl = F.spec.gearH;
     J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
-    J.uHeat.value = 0.12; J.uLamp.value = 0.9;
+    J.uHeat.value = 0.012; J.uLamp.value = 0.9;
     J.pose(dt, { throttle: 0.06, parked: 0, pitch: 0.25 * Math.sin(tau * 2.2) * (tau < 1.6 ? 1 : 0) });
     let where = 'film';
     if (tau < RW.crane) { this._round = false; this.runwayShot(seg(tau, 0, RW.crane), cam); }

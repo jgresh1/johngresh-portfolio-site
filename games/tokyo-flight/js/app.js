@@ -114,7 +114,10 @@ async function boot() {
     const L = shadows.all[0], N = weather.now || {}; let r = 0, g = 0, b = 0;
     if (L) { r += L.color.r * L.intensity; g += L.color.g * L.intensity; b += L.color.b * L.intensity; }
     for (const H of [bounce, fill]) { r += H.color.r * H.intensity; g += H.color.g * H.intensity; b += H.color.b * H.intensity; }
-    fx.setLight(r / Math.PI, g / Math.PI, b / Math.PI, fxV.copy(ATMO.sunDir).transformDirection(camera.matrixWorldInverse));
+    // The sky lights it as well (it is what still lights the aircraft when the sun is low: most of this at dusk,
+    // little at midday), and after dark the aircraft's own lamps reach it.
+    const sz = ATMO.uniforms.uZenith.value, sh = ATMO.uniforms.uHorizon.value, sk = 0.45 * (1 - 0.8 * ATMO.sunLight), lamp = 0.015 * ATMO.night;
+    fx.setLight(r / Math.PI + sk * (0.6 * sz.r + 0.35 * sh.r) + lamp, g / Math.PI + sk * (0.6 * sz.g + 0.35 * sh.g) + lamp, b / Math.PI + sk * (0.6 * sz.b + 0.35 * sh.b) + lamp * 1.08, fxV.copy(ATMO.sunDir).transformDirection(camera.matrixWorldInverse));
     const humid = clamp(0.3 + 0.4 * (N.low || 0) + (N.rain > 0 || N.snow > 0 ? 0.25 : 0) + 0.3 * (1 - clamp(((N.lowBase ?? 3000) - (flight.agl || 0)) / 1500, 0, 1)), 0.3, 1);
     fx.update(dt, { jet, camera, wind: flight.wind, humid, night: ATMO.night, top: PLANES[plane].top, gMax: flight.spec.nMax, ...more });
   };

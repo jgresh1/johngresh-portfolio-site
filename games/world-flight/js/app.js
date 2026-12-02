@@ -41,12 +41,14 @@ const store = { get(k, d) { try { return localStorage.getItem('world.' + k) ?? d
 const hop = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 const REBASE = 12000;                                     // metres from the origin at which it is moved under the aircraft
 // what each level of detail is given of the things only this game has: buildings (everything within `bNear` metres,
-// what shows from far out to `bFar`, how small one may look before it is left out), and the globe's cloud and light pictures
+// what shows from far out to `bFar`, how small one may look before it is left out, and whether roofs get their parapets
+// and plant, `bFine`; a phone also keeps less of the middle distance, `bLeast`, for the sake of its memory), and the
+// globe's cloud and light pictures
 const WORLD = {
-  phone: { bNear: 1300, bFar: 4200, bpx: 9, maxZ: 17, around: 1500, aroundK: 4, demZ: 13, cloudZ: 2, nightZ: 2, jobs: 3 },
-  low: { bNear: 1800, bFar: 6200, bpx: 7, maxZ: 18, around: 2500, aroundK: 4, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 4 },
-  mid: { bNear: 2600, bFar: 9000, bpx: 5.5, maxZ: 19, around: 4000, aroundK: 2, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 5 },
-  high: { bNear: 3600, bFar: 14000, bpx: 4, maxZ: 20, around: 6000, aroundK: 2, aniso: 16, demZ: 13, cloudZ: 4, nightZ: 4, jobs: 6 },
+  phone: { bNear: 1300, bFar: 4200, bpx: 9, bFine: false, bLeast: 22, maxZ: 17, around: 1500, aroundK: 4, demZ: 13, cloudZ: 2, nightZ: 2, jobs: 3 },
+  low: { bNear: 1800, bFar: 6200, bpx: 7, bFine: false, maxZ: 18, around: 2500, aroundK: 4, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 4 },
+  mid: { bNear: 2600, bFar: 9000, bpx: 5.5, bFine: true, maxZ: 19, around: 4000, aroundK: 2, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 5 },
+  high: { bNear: 3600, bFar: 14000, bpx: 4, bFine: true, maxZ: 20, around: 6000, aroundK: 2, aniso: 16, demZ: 13, cloudZ: 4, nightZ: 4, jobs: 6 },
 };
 
 async function boot() {
@@ -162,7 +164,10 @@ async function boot() {
     const L = shadows.all[0], N = weather.now || {}; let r = 0, g = 0, b = 0;
     if (L) { r += L.color.r * L.intensity; g += L.color.g * L.intensity; b += L.color.b * L.intensity; }
     for (const [H, k] of [[bounce, 1], [fill, 1]]) { r += H.color.r * H.intensity * k; g += H.color.g * H.intensity * k; b += H.color.b * H.intensity * k; }
-    fx.setLight(r / Math.PI, g / Math.PI, b / Math.PI, fxV.copy(ATMO.sunDir).transformDirection(camera.matrixWorldInverse));
+    // The sky lights it as well (it is what still lights the aircraft when the sun is low: most of this at dusk,
+    // little at midday), and after dark the aircraft's own lamps reach it.
+    const sz = ATMO.uniforms.uZenith.value, sh = ATMO.uniforms.uHorizon.value, sk = 0.45 * (1 - 0.8 * ATMO.sunLight), lamp = 0.015 * ATMO.night;
+    fx.setLight(r / Math.PI + sk * (0.6 * sz.r + 0.35 * sh.r) + lamp, g / Math.PI + sk * (0.6 * sz.g + 0.35 * sh.g) + lamp, b / Math.PI + sk * (0.6 * sz.b + 0.35 * sh.b) + lamp * 1.08, fxV.copy(ATMO.sunDir).transformDirection(camera.matrixWorldInverse));
     const humid = clamp(0.3 + 0.4 * (N.low || 0) + (N.rain > 0 || N.snow > 0 ? 0.25 : 0) + 0.3 * (1 - clamp(((N.lowBase ?? 3000) - (flight.agl || 0)) / 1500, 0, 1)), 0.3, 1);
     fx.update(dt, { jet, camera, wind: flight.wind, humid, night: ATMO.night, top: PLANES[plane].top, gMax: flight.spec.nMax, ...more });
   };
@@ -200,7 +205,7 @@ async function boot() {
   const bake = new GroundBake(renderer, terrain, tier.bake);
   let perFrame = tier.tilesPerFrame, cityRev = 0;
   const cityChanged = () => { shadows.invalidate(); roofs.changed = true; cityRev++; };
-  const city = new OsmCity({ maps, camera, px: W.bpx, near: W.bNear, far: W.bFar, shadows: tier.cascades.length > 0, jobs: W.jobs, perFrame: () => perFrame, onChange: cityChanged });
+  const city = new OsmCity({ maps, camera, px: W.bpx, near: W.bNear, far: W.bFar, fine: W.bFine, least: W.bLeast, shadows: tier.cascades.length > 0, jobs: W.jobs, perFrame: () => perFrame, onChange: cityChanged });
   const groundGeo = (lat, lon) => { const e = terrain.elevation(lat, lon); return { elev: airports.at(lat, lon) ?? e.elev, z: e.z }; };
   city.groundAt = groundGeo;
   if (Q.get('buildings') !== '0') scene.add(city.group);

@@ -2,8 +2,8 @@
 // block, and the names of places. The tiles are read and turned into arrays off the main thread (maps.worker.js).
 //
 //   Maps      asks for tiles, a few at a time, nearest first; keeps the names it has seen
-//   OsmCity   the buildings round the camera: zoom-14 squares, everything close by, only what shows from far beyond
-//             that. It answers to the same names as Tokyo Flight's built-in city, so the rest of the page is the same.
+//   OsmCity   the buildings round the camera: zoom-14 squares in three bands: everything close by ('all'), beyond
+//             that what shows from there ('far'), and past about twice as far only the big things ('dist'). What each building is and looks like is worked out in shapes.js (in the worker), drawn by blocks.js. It answers to the same names as Tokyo Flight's built-in city, so the rest of the page is the same.
 import * as THREE from 'three';
 import { patch } from './atmo.js';
 import { PLAIN } from './blocks.js';
@@ -14,6 +14,7 @@ const FOCAL = 960;                 // pixels per radian-ish on the 1000-pixel sc
 const BZ = 14;                     // the zoom buildings are read at (the deepest the map tiles go)
 const MASK = { 7: 1024, 10: 2048, 14: 512 };       // dots across a water mask at each level it is drawn at
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const RANK = { dist: 0, far: 1, all: 2 };          // the three versions of a square of buildings, lightest first
 
 export class Maps {
   constructor({ workers = 2 } = {}) {
@@ -90,30 +91,42 @@ export class Maps {
 
 /* ------------------------------------------------------------------ buildings */
 export class OsmCity {
-  constructor({ maps, camera, px = 6, near = 2400, far = 9000, shadows = true, onChange = () => {}, perFrame = () => 2, jobs = 5 }) {
+  constructor({ maps, camera, px = 6, near = 2400, far = 9000, fine = true, least = 16, shadows = true, onChange = () => {}, perFrame = () => 2, jobs = 5 }) {
     this.maps = maps; this.camera = camera; this.onChange = onChange; this.castShadows = shadows;
-    this.px = px; this.detail = 1; this.near = near; this.reach = far; this.perFrame = perFrame; this.jobs = jobs;
+    this.px = px; this.detail = 1; this.near = near; this.reach = far; this.fine = fine; this.farLeast = least || 16; this.perFrame = perFrame; this.jobs = jobs;
     this.group = new THREE.Group(); this.group.name = 'city'; this.group.matrixAutoUpdate = false;
     this.sets = []; this.bridges = null;                // (names the streamed city of Tokyo Flight has; nothing here)
     this.stats = { buildings: 0, tiles: 0, open: 1, bytes: 0, failed: 0, all: 0 };
     this.eyeHeight = 1e9; this.errorTarget = 0; this.hold = false;
     this.groundAt = null;                               // (lat, lon) -> { elev, z }: the ground under a place, and how fine the data was
     this.tiles = new Map(); this.busy = 0; this.ready = []; this.queue = []; this.at = new THREE.Vector3(1e9, 0, 1e9); this.key = '';
-    this.mat = null; this._g = {}; this._v = new THREE.Vector3(); this.seatAt = 0; this.rev = 0;
+    this._g = {}; this._v = new THREE.Vector3(); this.seatAt = 0; this.rev = 0;
   }
 
-  material() {
-    if (this.mat) return this.mat;
-    const m = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 }), 'osm-bldg', PLAIN.bldg);
-    m.dispose = () => {};
-    return (this.mat = m);
+  // Each square has a material of its own, because each has its own style table (what every building in it looks
+  // like, see shapes.js). They all run the one program.
+  material(b) {
+    const tex = new THREE.DataTexture(b.style, b.styleW, b.styleH, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.unpackAlignment = 1; tex.needsUpdate = true;
+    const m = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 }), 'osm-bldg', PLAIN.bldg, { tStyle: { value: tex } });
+    m.userData.table = tex;
+    return m;
   }
+  // where the lightest band starts, and how big a building must look to be built there (what is drawn at that
+  // distance, see cut)
+  get mid() { return Math.min(this.near * 2.2, this.reach); }
+  least(band) { return band === 'all' ? 0 : band === 'far' ? this.farLeast : Math.max(this.farLeast, Math.floor((this.mid * this.px) / FOCAL)); }
 
   tile(x, y) {
     const k = x + '_' + y; let t = this.tiles.get(k);
     if (!t) {
       t = { k, x, y, latC: tileLat(y + 0.5, BZ), lonC: tileLon(x + 0.5, BZ), c: new THREE.Vector3(), d: 1e9, band: null, want: null, loading: null, mesh: null, zoom: -1, empty: false, failed: 0 };
       t.width = tileMetres(BZ, t.latC); geoToWorld(t.latC, t.lonC, 0, t.c);
+      // its true size on the ground, east-west and north-south: measured, not taken from a round Earth (they differ
+      // by a few metres in two kilometres, and neighbouring squares must meet)
+      const a = geoToWorld(t.latC, tileLon(x, BZ), 0, this._v).clone(), b = geoToWorld(t.latC, tileLon(x + 1, BZ), 0, this._v).clone();
+      const c = geoToWorld(tileLat(y, BZ), t.lonC, 0, this._v).clone(), d = geoToWorld(tileLat(y + 1, BZ), t.lonC, 0, this._v);
+      t.wx = a.distanceTo(b); t.wz = c.distanceTo(d);
       this.tiles.set(k, t);
     }
     return t;
@@ -131,13 +144,18 @@ export class OsmCity {
       for (let y = Math.max(cy - R, 0); y <= Math.min(cy + R, n - 1); y++) for (let x = cx - R; x <= cx + R; x++) {
         const t = this.tile(x, y), S = t.width / 2;
         t.d = Math.hypot(Math.max(Math.abs(cam.x - t.c.x) - S, 0), Math.max(Math.abs(cam.z - t.c.z) - S, 0));
-        t.want = t.d < this.near ? 'all' : t.d < this.reach ? 'far' : null;
-        if (t.want && !t.empty && t.failed < 2 && t.band !== t.want && t.loading !== t.want && !(t.want === 'far' && t.band === 'all')) want.push(t);
+        t.want = t.d < this.near ? 'all' : t.d < this.mid ? 'far' : t.d < this.reach ? 'dist' : null;
+        // more than is held: ask for it. Less: what is held stays until well past the line (below)
+        if (t.want && !t.empty && t.failed < 2 && t.loading !== t.want && (t.band == null || RANK[t.want] > RANK[t.band])) want.push(t);
       }
       for (const t of this.tiles.values()) {
         const S = t.width / 2; t.d = Math.hypot(Math.max(Math.abs(cam.x - t.c.x) - S, 0), Math.max(Math.abs(cam.z - t.c.z) - S, 0));
         if (t.d > this.reach * 1.3 + 700) { if (t.mesh) { this.drop(t); gone = true; } this.tiles.delete(t.k); }
-        else if (t.band === 'all' && t.d > this.near * 1.35 + 500 && t.loading !== 'far') want.push(Object.assign(t, { want: 'far' }));      // far enough again for the light version
+        else {
+          // far enough again for a lighter version
+          const w = t.band === 'all' && t.d > this.near * 1.35 + 500 ? (t.d > this.mid * 1.2 + 500 ? 'dist' : 'far') : t.band === 'far' && t.d > this.mid * 1.2 + 500 ? 'dist' : null;
+          if (w && t.loading !== w) want.push(Object.assign(t, { want: w }));
+        }
       }
       want.sort((a, b) => (a.d + (a.want === 'all' ? -500 : 0)) - (b.d + (b.want === 'all' ? -500 : 0)));
       this.queue = want;
@@ -145,8 +163,9 @@ export class OsmCity {
     }
     while (this.busy < this.jobs && this.queue.length) this.load(this.queue.shift());
     // squares that have arrived go into the scene a few a frame
-    let n = this.hold ? 0 : this.perFrame(), added = false;
-    while (n-- > 0 && this.ready.length) { this.show(this.ready.shift()); added = true; }
+    // (and no more than a quarter of a million corners a frame: in the middle of a big city one square is that many)
+    let n = this.hold ? 0 : this.perFrame(), added = false, room = 250000;
+    while (n-- > 0 && this.ready.length && room > 0) { const r = this.ready.shift(); room -= r.b.position.length / 3; this.show(r); added = true; }
     if (added) this.onChange();
     this.reseat();
     this.cut(cam);
@@ -155,13 +174,13 @@ export class OsmCity {
   load(t) {
     const band = t.want; if (!band || t.loading === band) return;
     t.loading = band; this.busy++;
-    this.maps.ask(BZ, t.x, t.y, { buildings: true }, { band, width: t.width, seed: (t.x * 7 + t.y * 13) % 1000 }, 50 - t.d / 1000).then((m) => {
+    this.maps.ask(BZ, t.x, t.y, { buildings: true }, { least: this.least(band), fine: this.fine, width: [t.wx, t.wz], geo: { x: wrapX(t.x, BZ), y: t.y, lat: t.latC, lon: t.lonC } }, 50 - t.d / 1000).then((m) => {
       this.busy--;
       if (t.loading !== band) return;
       t.loading = null;
       if (!m) { t.failed++; this.stats.failed++; return; }
       if (!this.tiles.has(t.k)) return;                 // left behind meanwhile
-      if (!m.buildings) { if (band === 'all') t.empty = true; if (t.mesh && band === 'far') { this.drop(t); this.onChange(); } t.band = band; return; }
+      if (!m.buildings) { if (band === 'all') t.empty = true; if (t.mesh && band !== 'all') { this.drop(t); this.onChange(); } t.band = band; return; }
       this.ready.push({ t, band, b: m.buildings });
     });
   }
@@ -173,23 +192,23 @@ export class OsmCity {
     g.setAttribute('normal', new THREE.BufferAttribute(b.normal, 3, true));
     g.setAttribute('aBld', new THREE.BufferAttribute(b.bld, 3, false));
     g.setIndex(new THREE.BufferAttribute(b.index, 1));
-    const mesh = new THREE.Mesh(g, this.material());
+    const mesh = new THREE.Mesh(g, this.material(b));
     mesh.matrixAutoUpdate = false; mesh.castShadow = this.castShadows; mesh.receiveShadow = true;
-    mesh.userData = { ends: b.ends, scores: b.scores, spans: b.spans, at: b.at, count: b.count, drawn: -1, ground: new Float32Array(b.count), lo: b.lo, hi: b.hi };
+    mesh.userData = { ends: b.ends, scores: b.scores, spans: b.spans, at: b.at, kinds: b.kinds, count: b.count, drawn: -1, ground: new Float32Array(b.count), lo: b.lo, hi: b.hi };
     if (t.mesh) this.drop(t);
     t.mesh = mesh; t.band = band; t.zoom = -1;
     this.seat(t, true);
     frameAt(t.latC, t.lonC, 0, mesh.matrix); mesh.matrixWorld.copy(mesh.matrix);
     this.group.add(mesh);
-    this.stats.tiles++; this.stats.bytes += b.position.byteLength + b.normal.byteLength + b.bld.byteLength + b.index.byteLength; this.stats.all += b.count;
+    this.stats.tiles++; this.stats.bytes += b.position.byteLength + b.normal.byteLength + b.bld.byteLength + b.style.byteLength + b.index.byteLength; this.stats.all += b.count;
   }
 
   // Stand every building of a square on the ground under its middle. Done again when finer ground has arrived.
   seat(t, first = false) {
-    const mesh = t.mesh, u = mesh.userData, pos = mesh.geometry.attributes.position, P = pos.array, W = t.width;
+    const mesh = t.mesh, u = mesh.userData, pos = mesh.geometry.attributes.position, P = pos.array, W = t.width, WX = t.wx, WZ = t.wz;
     let zmin = 99, lo = 1e9, hi = -1e9;
     for (let i = 0; i < u.count; i++) {
-      const ux = u.at[i * 3] / W + 0.5, uy = u.at[i * 3 + 1] / W + 0.5, lon = tileLon(t.x + ux, BZ), lat = tileLat(t.y + uy, BZ);
+      const ux = u.at[i * 3] / WX + 0.5, uy = u.at[i * 3 + 1] / WZ + 0.5, lon = tileLon(t.x + ux, BZ), lat = tileLat(t.y + uy, BZ);
       const e = this.groundAt ? this.groundAt(lat, lon) : { elev: 0, z: 0 };
       // on a slope it stands on the lowest ground under it (its walls go into the hill), never in the air
       const r = (u.at[i * 3 + 2] * 0.7) / W;
@@ -220,7 +239,7 @@ export class OsmCity {
   drop(t) {
     const mesh = t.mesh; t.mesh = null; t.band = null;
     if (!mesh) return;
-    this.group.remove(mesh); mesh.geometry.dispose(); this.stats.tiles--; this.stats.all -= mesh.userData.count;
+    this.group.remove(mesh); mesh.geometry.dispose(); mesh.material.userData.table.dispose(); mesh.material.dispose(); this.stats.tiles--; this.stats.all -= mesh.userData.count;
   }
 
   // draw only the buildings of each square that are large enough to see from here

@@ -231,7 +231,7 @@
   #warn { position: absolute; display: none; cursor: var(--cur-go); pointer-events: auto; left: 50%; top: 14px; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255, 138, 106, 0.6); background: rgba(60, 20, 12, 0.9); font-size: 13px; z-index: 5; }
   #warn b { color: #ffb39c; }
   #credit { position: absolute; left: calc(26px + var(--sl)); right: calc(26px + var(--sr)); bottom: calc(4px + var(--sb)); color: rgba(206, 228, 255, 0.5); font-size: 9.5px; text-align: center; pointer-events: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #credit a { color: inherit; }
+  #credit a, #gCredit a, #mCredit a { color: inherit; }
   #turn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(80vmin, 320px); padding: 14px 18px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: center; display: none; }
   @media (orientation: portrait) and (pointer: coarse) { body.flying #turn { display: block; } }
   #fail { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 30px; text-align: center; font-size: 15px; background: rgba(5, 11, 23, 0.9); pointer-events: auto; }

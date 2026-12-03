@@ -6,8 +6,8 @@ Nothing below is bundled except the two libraries. The data is fetched from its 
 
 | What | Publisher | Terms | Credit line used on the page |
 |---|---|---|---|
-| 3D city model of Tokyo (buildings, bridges), 3D Tiles | Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism (MLIT), Japan. Catalogue: https://api.plateau.reearth.io/datacatalog/plateau-datasets | PLATEAU site policy: free to copy, adapt and use commercially with the source stated; compatible with CC BY 4.0 | Buildings: Project PLATEAU, MLIT Japan (CC BY 4.0) |
-| Seamless aerial photo tiles | Geospatial Information Authority of Japan (GSI). https://maps.gsi.go.jp/development/ichiran.html | GSI content terms of use: free with the source stated. At small scales the layer includes Landsat 8 imagery (GSI, TSIC, GEO Grid / AIST; courtesy of the U.S. Geological Survey) and GEBCO bathymetry | Ground photo and elevation: GSI Japan |
+| 3D city model of Tokyo (buildings, bridges), 3D Tiles | Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism (MLIT), Japan. Catalogue: https://api.plateau.reearth.io/datacatalog/plateau-datasets | PLATEAU site policy: free to copy, adapt and use commercially with the source stated; compatible with CC BY 4.0 | Buildings: Project PLATEAU, MLIT Japan (CC BY 4.0) · Both processed for this game |
+| Seamless aerial photo tiles | Geospatial Information Authority of Japan (GSI). https://maps.gsi.go.jp/development/ichiran.html | GSI content terms of use: free with the source stated. At small scales the layer includes Landsat 8 imagery (GSI, TSIC, GEO Grid / AIST; courtesy of the U.S. Geological Survey) and GEBCO bathymetry | Ground photo and elevation: GSI Japan (地理院タイル) |
 | Elevation tiles (10 m model, 5 m laser survey) | GSI, same page | Same | Same |
 | Names and positions of shops and other places (`data/pois/`, used for the signs) | OpenStreetMap contributors, fetched through the Overpass API by `tools/build_pois.py` | Open Database Licence (ODbL) 1.0: credit required, and a database made from it must stay under ODbL | Place names: © OpenStreetMap contributors |
 | Live weather: cloud, rain, snow, wind, visibility, temperature on a grid of points | Open-Meteo (https://open-meteo.com/), from the Japan Meteorological Agency's models | CC BY 4.0; free for non-commercial use without a key, up to 10,000 calls a day | Weather: Open-Meteo (CC BY 4.0) |
@@ -16,9 +16,10 @@ Nothing below is bundled except the two libraries. The data is fetched from its 
 The signs show real business names as plain text. They do not reproduce logos, lettering or colours of any
 business, and their placement on the building is generated.
 
-The terms above are my reading of the publishers' pages, not legal advice. Before publishing this anywhere
-public, read both terms pages; GSI asks for an application for some kinds of redistribution of its tiles,
-which does not apply to a page that loads them live from GSI.
+GSI's tile list puts the seamless photo and the elevation tiles among its content that is not a basic survey
+result and may be used with the source stated, no application needed (read Dec 3 2026). The credit line names
+GSI and 地理院タイル with a link to that list, and says that the buildings and the ground are processed for this
+game (they are cut, re-packed, re-shaded and drawn by the game, not shown as the publishers made them).
 
 Building names, heights and uses shown in the info card come from the PLATEAU attribute tables.
 

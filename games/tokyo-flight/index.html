@@ -270,12 +270,14 @@
       <div class="row"><button class="opt" id="mCity"></button></div>
       <p id="gfx"></p>
       <p style="margin-top:12px"><a id="mExplore" href="./explore.html">Leave the aircraft and explore the map here</a></p>
+      <p id="mCredit" style="margin-top:14px; font-size:11px; opacity:0.7"></p>
     </div>
   </div>
 
   <div id="fade" class="layer"></div>
   <div id="warn"></div>
-  <div id="credit">Buildings: <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">Project PLATEAU</a>, MLIT Japan (CC BY 4.0) · Ground photo and elevation: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">GSI Japan</a> · Runway and airfield layout: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), <a href="https://aviationweather.gov/" target="_blank" rel="noopener">NOAA Aviation Weather Center</a></div>
+  <div id="credit">Buildings: <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">Project PLATEAU</a>, MLIT Japan (CC BY 4.0) · Ground photo and elevation: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">GSI Japan</a> (地理院タイル) · Both processed for this game · Runway and airfield layout: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), <a href="https://aviationweather.gov/" target="_blank" rel="noopener">NOAA Aviation Weather Center</a></div>
+  <script>document.getElementById('mCredit').innerHTML = document.getElementById('credit').innerHTML; /* the credit line, in the menu too: on a touch screen the line itself is hidden */</script>
   <div id="fail"></div>
 </div>
 <script>

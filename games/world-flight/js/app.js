@@ -18,7 +18,7 @@ import { Airports } from './airports.js';
 import { Globe } from './globe.js';
 import { Picker } from './picker.js';
 import { setOrigin, moveOrigin, worldToGeo, geoToWorld, destination } from './geo.js';
-import { NET, CREDITS } from './net.js';
+import { NET, CREDITS, CREDITS_HTML } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
 import { Flight, SPEC, AD1 } from './fly/flight.js';
@@ -76,7 +76,7 @@ async function boot() {
   const BOOT = window.__boot || (window.__boot = {});      // the page's own watchdog reads this (index.html)
   const load = (f) => { $('start').style.setProperty('--load', Math.min(1, f).toFixed(3)); };
   BOOT.stage = 'aircraft'; note('Loading the aircraft'); load(0.1);
-  $('credit').textContent = CREDITS; $('gCredit').textContent = CREDITS; $('mCredit').textContent = CREDITS;
+  for (const id of ['credit', 'gCredit', 'mCredit']) { $(id).innerHTML = CREDITS_HTML; $(id).title = CREDITS; }
 
   /* ---------------------------------------------------------------- the hangar and the two aircraft: enough for the title */
   installCascades();

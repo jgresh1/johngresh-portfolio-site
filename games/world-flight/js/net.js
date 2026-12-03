@@ -47,5 +47,9 @@ export const mapUrl = (z, x, y) => (mapTemplate ? mapTemplate.replace('{z}', z).
 // kept as a function of its own so every tile goes through one door (counts, and one place to add a cache route)
 export function fetchTile(url, init) { return fetch(url, init); }
 
-export const CREDITS = 'Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community · Heights: Mapzen / AWS Terrain Tiles (SRTM, GEBCO and national surveys) · Map: OpenFreeMap © OpenMapTiles; search: Photon, Nominatim; data © OpenStreetMap contributors · Weather: Open-Meteo, NOAA · Airports: OurAirports · Clouds and city lights on the globe: NASA EOSDIS GIBS';
+// The credit line, as the sources ask for it: Esri wants "Powered by Esri" and its imagery providers named, Open-Meteo a
+// link beside its data, OpenStreetMap a link to its copyright page (LICENSES.md has the terms). CREDITS is the plain text.
+const A = (href, t) => `<a href="${href}" target="_blank" rel="noopener">${t}</a>`;
+export const CREDITS_HTML = `${A('https://www.esri.com/', 'Powered by Esri')} · Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community · Heights: Mapzen / AWS Terrain Tiles (SRTM, GEBCO and national surveys) · Map: ${A('https://openfreemap.org/', 'OpenFreeMap')} © ${A('https://openmaptiles.org/', 'OpenMapTiles')}; search: Photon, Nominatim; data © ${A('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors')} · Weather: ${A('https://open-meteo.com/', 'Open-Meteo.com')}, ${A('https://aviationweather.gov/', 'NOAA')} · Airports: ${A('https://ourairports.com/', 'OurAirports')} · Clouds and city lights on the globe: NASA EOSDIS GIBS`;
+export const CREDITS = CREDITS_HTML.replace(/<[^>]+>/g, '');
 export const opt = (k, d = null) => (Q.has(k) ? Q.get(k) : d);

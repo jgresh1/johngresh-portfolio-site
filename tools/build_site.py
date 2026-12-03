@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Copies the web games into the site and adds the site menu button to each.
 
-  index.html                  <- ../phantom-gp/index.html       (the front page; it loads its files from games/phantom-gp/)
+  index.html                  <- ../world-flight/site/index.html (the front page; it loads its files from games/world-flight/)
+  games/world-flight/         <- ../world-flight/site (index.html, js, vendor, assets, data)
   games/phantom-gp/           <- ../phantom-gp (index.html, js, vendor, assets)
   games/tokyo-flight/         <- ../tokyo-3d/site (index.html, js, vendor, assets, data/tilesets.json)
-  games/world-flight/         <- ../world-flight/site (index.html, js, vendor, assets, data)
   games/camp-hollowpine/      <- ../camp-hollowpine/game.html
   games/lamplight-cove/       <- ../lamplight-cove/game.html
   games/descent/              <- ../ocean-3d (index.html, css, js, vendor, icons)
@@ -56,9 +56,31 @@ def write(path, text):
     print('wrote', os.path.relpath(path, ROOT), len(text), 'bytes')
 
 
+def world(src):
+    # World Flight is the front page (since Dec 3 2026). Its files live in games/world-flight/; the root page is the same
+    # document with a <base> pointing there (the old-link redirect runs before the <base>, so it still resolves at the
+    # root). None of the world is stored: the page asks the map services itself, and the live weather through the route
+    # Tokyo Flight's Worker has at tokyo.johngresh.org.
+    wf = os.path.join(src, 'world-flight', 'site')
+    wdst = os.path.join(ROOT, 'games', 'world-flight')
+    for d in ('js', 'vendor', 'assets', 'data'):
+        shutil.rmtree(os.path.join(wdst, d), ignore_errors=True)
+        shutil.copytree(os.path.join(wf, d), os.path.join(wdst, d), ignore=shutil.ignore_patterns('__pycache__', '*.py'))
+    shutil.copy(os.path.join(src, 'world-flight', 'LICENSES.md'), os.path.join(wdst, 'LICENSES.md'))
+    html = open(os.path.join(wf, 'index.html'), encoding='utf-8').read()
+    menu = '<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>\n'
+    head = ('<meta property="og:title" content="World Flight">\n'
+            '<meta property="og:description" content="Pick any place on the globe and fly it: satellite photographs, real terrain, every mapped building, live weather, in the browser.">\n'
+            '<meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp">\n'
+            f'<link rel="icon" href="{ICON}">\n')
+    assert '</body>' in html and '<meta charset="utf-8">' in html and '</head>' in html
+    sub = html.replace('</head>', head + '</head>', 1).replace('</body>', menu + '</body>', 1)
+    write(os.path.join(wdst, 'index.html'), sub)
+    write(os.path.join(ROOT, 'index.html'), sub.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LEGACY + '<base href="games/world-flight/">', 1))
+
+
 def phantom(src):
-    # Phantom GP is the front page. The game's files live in games/phantom-gp/; the root page is the same document
-    # with a <base> pointing there (the old-link redirect runs before the <base>, so it still resolves at the root).
+    # Phantom GP, in games/phantom-gp/ (it was the front page until Dec 3 2026).
     ph = os.path.join(src, 'phantom-gp')
     pdst = os.path.join(ROOT, 'games', 'phantom-gp')
     for d in ('js', 'vendor', 'assets'):
@@ -77,9 +99,7 @@ def phantom(src):
             f'<link rel="icon" href="{ICON}">\n')
     assert '</body>' in html and '<meta charset="UTF-8">' in html and '</head>' in html
     assert html.count(game) == 1
-    sub = html.replace('</head>', head + '</head>', 1).replace(game, menu + game, 1)
-    write(os.path.join(pdst, 'index.html'), sub)
-    write(os.path.join(ROOT, 'index.html'), sub.replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n' + LEGACY + '<base href="games/phantom-gp/">', 1))
+    write(os.path.join(pdst, 'index.html'), html.replace('</head>', head + '</head>', 1).replace(game, menu + game, 1))
 
 
 def main():
@@ -91,23 +111,7 @@ def main():
     if args.only == 'phantom-gp':
         phantom(src)
         return
-
-    # World Flight, in games/world-flight/. None of the world is stored: the page asks the map services itself, and
-    # the live weather through the route Tokyo Flight's Worker has at tokyo.johngresh.org.
-    wf = os.path.join(src, 'world-flight', 'site')
-    wdst = os.path.join(ROOT, 'games', 'world-flight')
-    for d in ('js', 'vendor', 'assets', 'data'):
-        shutil.rmtree(os.path.join(wdst, d), ignore_errors=True)
-        shutil.copytree(os.path.join(wf, d), os.path.join(wdst, d), ignore=shutil.ignore_patterns('__pycache__', '*.py'))
-    shutil.copy(os.path.join(src, 'world-flight', 'LICENSES.md'), os.path.join(wdst, 'LICENSES.md'))
-    html = open(os.path.join(wf, 'index.html'), encoding='utf-8').read()
-    menu = '<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>\n'
-    head = ('<meta property="og:title" content="World Flight">\n'
-            '<meta property="og:description" content="Pick any place on the globe and fly it: satellite photographs, real terrain, every mapped building, live weather, in the browser.">\n'
-            '<meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp">\n'
-            f'<link rel="icon" href="{ICON}">\n')
-    assert '</body>' in html and '<meta charset="utf-8">' in html and '</head>' in html
-    write(os.path.join(wdst, 'index.html'), html.replace('</head>', head + '</head>', 1).replace('</body>', menu + '</body>', 1))
+    world(src)
     if args.only == 'world-flight':
         return
     assert not args.only, 'only world-flight or phantom-gp can be copied on its own'

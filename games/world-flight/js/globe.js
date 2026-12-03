@@ -33,7 +33,7 @@ const SURFACE_V = /* glsl */`
   void main() { vUv = uv; vP = normalize( position ); gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`;
 const SURFACE_F = /* glsl */`
   precision highp float;
-  uniform sampler2D tDay, tCloud, tNight;
+  uniform sampler2D tDay, tCloud, tNight, tSeen;
   uniform vec4 uCloudST; uniform vec3 uNightST;          // a tile's own square inside the wider cloud and night pictures: scale, offset (and for the clouds, how many of their tiles go round the Earth)
   uniform vec3 uSun; uniform float uCloud, uNight, uDim, uHasDay, uHasCloud, uHasNight, uGlint;
   varying vec2 vUv; varying vec3 vP;
@@ -43,6 +43,12 @@ const SURFACE_F = /* glsl */`
     vec3 c = texture2D( tCloud, clamp( uv, 0.002, 0.998 ) ).rgb; float mn = min( c.r, min( c.g, c.b ) ), mx = max( c.r, max( c.g, c.b ) );
     return smoothstep( 0.07, 0.52, mn ) * smoothstep( 0.44, 0.76, mn / max( mx, 1e-3 ) );
   }
+  // how much of the cloud picture to believe here: none where NASA has no photograph (the satellite passed in the dark),
+  // rising gently inside it (seen(), on the whole Earth's map)
+  float seenAt( vec3 n ) {
+    float lat = clamp( asin( clamp( n.y, -1.0, 1.0 ) ), -1.4844, 1.4844 );
+    return texture2D( tSeen, vec2( atan( n.x, n.z ) * 0.15915494 + 0.5, 0.5 - log( tan( 0.78539816 + lat * 0.5 ) ) * 0.15915494 ) ).r;
+  }
   void main() {
     vec3 n = normalize( vP ), v = normalize( cameraPosition - vP );
     float mu = dot( n, uSun );
@@ -51,12 +57,13 @@ const SURFACE_F = /* glsl */`
     // the sea, told from the land by its colour: dark and bluer than it is red
     float sea = smoothstep( 0.0, 0.05, day.b - day.r * 1.04 ) * ( 1.0 - smoothstep( 0.22, 0.42, lum ) );
     vec2 cuv = vUv * uCloudST.x + uCloudST.yz;
-    float cl = cloudAt( cuv ) * uCloud * uHasCloud;
+    float trust = seenAt( n ) * uCloud * uHasCloud;
+    float cl = cloudAt( cuv ) * trust;
     // a cloud's shadow falls on the ground away from the sun: look for cloud a little way towards it
     vec3 east = normalize( cross( vec3( 0.0, 1.0, 0.0 ), n ) + vec3( 1e-5, 0.0, 0.0 ) ), north = cross( n, east );
     vec2 toSun = vec2( dot( uSun, east ), - dot( uSun, north ) );
     float low = 1.0 - smoothstep( 0.0, 0.55, mu );
-    float shade = cloudAt( cuv + toSun * uCloudST.w * ( 0.00045 + 0.0014 * low ) ) * uCloud * uHasCloud;
+    float shade = cloudAt( cuv + toSun * uCloudST.w * ( 0.00045 + 0.0014 * low ) ) * trust;
     // daylight: full from a little way inside the terminator, warm and dim where the sun is low
     float lit = smoothstep( -0.07, 0.24, mu );
     vec3 sunCol = mix( vec3( 1.0, 0.50, 0.24 ), vec3( 1.0, 0.985, 0.96 ), smoothstep( 0.0, 0.34, mu ) );
@@ -115,7 +122,9 @@ export class Globe {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x000000);
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.01, 200);
     this.sun = new THREE.Vector3(1, 0, 0); this.at = null; this.setSun(new Date());
-    this.u = { uSun: { value: this.sun }, uCloud: { value: 1 }, uNight: { value: 1 }, uDim: { value: 0 }, uGlint: { value: 1 } };
+    // (no clouds at all until seen() has a map of where NASA's picture has photographs)
+    const none = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); none.needsUpdate = true;
+    this.u = { uSun: { value: this.sun }, uCloud: { value: 1 }, uNight: { value: 1 }, uDim: { value: 0 }, uGlint: { value: 1 }, tSeen: { value: none } };
     this.tiles = new Map(); this.layers = { cloud: new Map(), night: new Map() }; this.cloudZ = clouds; this.nightZ = nightZ;
     this.cloudMax = clouds + 4; this.nightMax = Math.min(nightZ + 3, 7);          // how sharp those two pictures may be asked for where the view is close
     this.capC = Math.min(clouds, 3); this.capN = Math.min(nightZ, 3);            // ... and the level in use just now (the whole Earth in view: one level everywhere)
@@ -326,12 +335,52 @@ export class Globe {
     const run = async (tries = 0) => {
       let tex = null, gone = false;
       try { const r = await fetch(url, { mode: 'cors' }); if (r.status === 404 || r.status === 400) gone = true; else if (r.ok) tex = await this.bitmap(await r.blob()); } catch { /* tried again below */ }
-      if (tex) { rec.tex = tex; for (const t of this.tiles.values()) this.wire(t); }
+      if (tex) {
+        rec.tex = tex; for (const t of this.tiles.values()) this.wire(t);
+        if (name === 'cloud' && (z === 2 || (z === 3 && !this.layers.cloud.get(`2/${x >> 1}/${y >> 1}`)?.tex))) { clearTimeout(this.seenT); this.seenT = setTimeout(() => this.seen(), 200); }
+      }
       else if (!gone && tries < 2) setTimeout(() => { this.queue.push({ pri: pri - 20, run: () => run(tries + 1) }); this.pump(); }, 900 + 900 * tries);
       else if (!gone) this.stats.failed++;
     };
     this.queue.push({ pri, run: () => run(0) });
     this.pump();
+  }
+  // Where NASA's cloud picture has photographs at all. Where the satellite passed in the dark it has none (in December
+  // everything north of about 57 degrees, in June south of about 54, now and then a lost pass anywhere), and the
+  // picture stops there in straight cuts, one for each pass, with a flat grey veil of low sun just before them. So the
+  // clouds are believed only some way inside it. This is a map of the whole Earth (square, the tiles' own projection,
+  // 256 across) of how far in a place is, made from the coarse cloud tiles as they arrive: each square marked
+  // photograph or not (a few dark specks are not a gap; a black patch is), the gaps grown by two squares, then
+  // softened. The clouds come in from nothing near the cut to all of them about ten degrees inside it (a narrower
+  // fade still read as a line, the veil ending).
+  seen() {
+    const S = 512, q = S / 4, N = 256, L = this.layers.cloud;
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+      const r = L.get(`2/${x}/${y}`);
+      if (r?.tex?.image) { g.drawImage(r.tex.image, x * q, y * q, q, q); continue; }
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const c = L.get(`3/${2 * x + i}/${2 * y + j}`); if (c?.tex?.image) g.drawImage(c.tex.image, (x + i / 2) * q, (y + j / 2) * q, q / 2, q / 2); }
+    }
+    // a pass over the map, east-west round the Earth and north-south to the edge: the mean of 2r+1 squares, or the most
+    const sep = (a, r, most) => {
+      const b = new Float32Array(N * N), c = new Float32Array(N * N), k1 = 1 / (2 * r + 1);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -r; k <= r; k++) { const v = a[y * N + ((x + k + N) % N)]; s = most ? Math.max(s, v) : s + v; } b[y * N + x] = most ? s : s * k1; }
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -r; k <= r; k++) { const v = b[Math.min(N - 1, Math.max(0, y + k)) * N + x]; s = most ? Math.max(s, v) : s + v; } c[y * N + x] = most ? s : s * k1; }
+      return c;
+    };
+    const d = g.getImageData(0, 0, S, S).data, black = new Float32Array(N * N);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = (y * S + x) * 4; if (d[a + 3] < 250 || (d[a] < 7 && d[a + 1] < 7 && d[a + 2] < 7)) black[(y >> 1) * N + (x >> 1)] += 0.25; }
+    let gap = sep(black, 1, false);
+    for (let i = 0; i < N * N; i++) gap[i] = gap[i] > 0.3 ? 1 : 0;
+    gap = sep(gap, 2, true);
+    let m = new Float32Array(N * N); for (let i = 0; i < N * N; i++) m[i] = 1 - gap[i];
+    m = sep(sep(sep(m, 4, false), 4, false), 4, false);
+    const px = new Uint8Array(N * N * 4);
+    for (let i = 0; i < N * N; i++) { const t = Math.min(Math.max((m[i] - 0.5) / 0.495, 0), 1); px[i * 4] = Math.round(t * t * (3 - 2 * t) * 255); px[i * 4 + 3] = 255; }
+    const tex = new THREE.DataTexture(px, N, N);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    const old = this.u.tSeen.value; this.u.tSeen.value = tex; old.dispose();
   }
   // The photographs changed source (net.js): every tile that got none is asked again, the base levels at once.
   restart() {

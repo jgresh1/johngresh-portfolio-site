@@ -288,7 +288,7 @@ export async function buildProps(scene, qual) {
         }
         for (let k = k0; k <= k1; k++) { const sd = Math.min(sB - 0.11, Math.max(sA + 0.11, k * w)); bx(TR, sd - 0.11, sd + 0.11, -0.08, 0.45, yF, yC, false); }      // fins on the bay lines
         bx(TR, sA - eA * ext(thA, 1.1), sB + eB * ext(thB, 1.1), -0.3, 1.1, yC, top, true);
-        if (i === nameWall && sA <= L / 2 && L / 2 < sB) { const cl = SIGNS.cell('SPA-FRANCORCHAMPS', CORNICE_NAME), hh = 0.62, ww = hh * cl.aspect, sc = (sA + sB) / 2; SIGNS.board(pt(sc - ww / 2, 0), pt(sc + ww / 2, 0), yC + 0.14, yC + 0.14 + hh, out, 1.112, cl); }
+        if (i === nameWall && sA <= L / 2 && L / 2 < sB) { const cl = SIGNS.cell('PHANTOM GP', CORNICE_NAME), hh = 0.62, ww = hh * cl.aspect, sc = (sA + sB) / 2; SIGNS.board(pt(sc - ww / 2, 0), pt(sc + ww / 2, 0), yC + 0.14, yC + 0.14 + hh, out, 1.112, cl); }
         if (L >= 40 && !qual.lo) {
           // floodlights on arms under the cornice, one over every bay line; a flagpole on the roof over the middle of the group
           for (let k = k0; k <= k1; k++) { const sd = Math.min(sB - 0.3, Math.max(sA + 0.3, k * w)); bx(RL, sd - 0.03, sd + 0.03, 1.1, 1.52, yC - 0.2, yC - 0.14, true); bx(arch.paint(mid[0], mid[1], I_DARK), sd - 0.24, sd + 0.24, 1.42, 1.74, yC - 0.4, yC - 0.2, true); bx(arch.paint(mid[0], mid[1], I_LIGHT), sd - 0.2, sd + 0.2, 1.46, 1.7, yC - 0.415, yC - 0.4, true); }

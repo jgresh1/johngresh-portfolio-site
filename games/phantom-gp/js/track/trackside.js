@@ -59,7 +59,7 @@ function boardTex() {
 
 const BRANDS = [   // invented names; no real company is depicted
   ['ARDENNA', '#0f3d6b', '#ffffff'], ['VELORA', '#e9e6dd', '#b3121a'], ['TRIVANT', '#111111', '#ffd21f'], ['OXBEL', '#c8102e', '#ffffff'],
-  ['QUARTZ & PINE', '#0b5d3b', '#f3efe2'], ['SEPTANTE-SEPT', '#f6c200', '#101010'], ['HALDEN', '#ffffff', '#12305a'], ['SPA-FRANCORCHAMPS', '#16181c', '#ffffff'],
+  ['QUARTZ & PINE', '#0b5d3b', '#f3efe2'], ['SEPTANTE-SEPT', '#f6c200', '#101010'], ['HALDEN', '#ffffff', '#12305a'], ['PHANTOM GP', '#16181c', '#ffffff'],
 ];
 function bannerTex() {
   const [c, x] = canvas(1024, 1024), rowH = 1024 / BRANDS.length, n = periodicNoise(256, 5, 4, 31);

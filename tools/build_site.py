@@ -11,7 +11,7 @@
 
 Run it after rebuilding a game:  python tools/build_site.py
 The game folders sit next to this repo on the Desktop; pass --src to point elsewhere.
-`--only world-flight` copies that one game and leaves the others as they are.
+`--only world-flight` or `--only phantom-gp` copies that one game and leaves the others as they are.
 """
 import argparse, os, shutil
 
@@ -56,12 +56,41 @@ def write(path, text):
     print('wrote', os.path.relpath(path, ROOT), len(text), 'bytes')
 
 
+def phantom(src):
+    # Phantom GP is the front page. The game's files live in games/phantom-gp/; the root page is the same document
+    # with a <base> pointing there (the old-link redirect runs before the <base>, so it still resolves at the root).
+    ph = os.path.join(src, 'phantom-gp')
+    pdst = os.path.join(ROOT, 'games', 'phantom-gp')
+    for d in ('js', 'vendor', 'assets'):
+        shutil.rmtree(os.path.join(pdst, d), ignore_errors=True)
+        shutil.copytree(os.path.join(ph, d), os.path.join(pdst, d), ignore=shutil.ignore_patterns('__pycache__', '*.py'))
+    shutil.copy(os.path.join(ph, 'LICENSES.md'), os.path.join(pdst, 'LICENSES.md'))
+    html = open(os.path.join(ph, 'index.html'), encoding='utf-8').read()
+    # The site's menu button is on the page from the first moment, over the game's loading screen. It used to be a
+    # deferred script after the game's own module, so it waited for all of the game's code to arrive and start, and a
+    # visitor who did not want to wait for a game had no way to the other projects until then.
+    menu = '<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#h-btns"></script>\n'
+    game = '<script type="module" src="./js/game/main.js"></script>'
+    head = ('<meta property="og:title" content="Phantom GP">\n'
+            '<meta property="og:description" content="Race identical cars round a full 7 km road circuit, in the browser.">\n'
+            '<meta property="og:image" content="https://johngresh.org/assets/home/phantom-hero.webp">\n'
+            f'<link rel="icon" href="{ICON}">\n')
+    assert '</body>' in html and '<meta charset="UTF-8">' in html and '</head>' in html
+    assert html.count(game) == 1
+    sub = html.replace('</head>', head + '</head>', 1).replace(game, menu + game, 1)
+    write(os.path.join(pdst, 'index.html'), sub)
+    write(os.path.join(ROOT, 'index.html'), sub.replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n' + LEGACY + '<base href="games/phantom-gp/">', 1))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--src', default=os.path.dirname(ROOT), help='folder holding the game projects')
-    ap.add_argument('--only', default='', help='copy just this game (world-flight)')
+    ap.add_argument('--only', default='', help='copy just this game (world-flight or phantom-gp)')
     args = ap.parse_args()
     src = args.src
+    if args.only == 'phantom-gp':
+        phantom(src)
+        return
 
     # World Flight, in games/world-flight/. None of the world is stored: the page asks the map services itself, and
     # the live weather through the route Tokyo Flight's Worker has at tokyo.johngresh.org.
@@ -81,7 +110,7 @@ def main():
     write(os.path.join(wdst, 'index.html'), html.replace('</head>', head + '</head>', 1).replace('</body>', menu + '</body>', 1))
     if args.only == 'world-flight':
         return
-    assert not args.only, 'only world-flight can be copied on its own'
+    assert not args.only, 'only world-flight or phantom-gp can be copied on its own'
 
     # Tokyo Flight, in games/tokyo-flight/. Its map tiles come from the Cloudflare cache at tokyo.johngresh.org, which also hosts the map page (explore.html):
     # that page and its 14 MB of place names are not copied here.
@@ -103,29 +132,7 @@ def main():
     sub = html.replace('</head>', head + '</head>', 1).replace('</body>', menu + '</body>', 1)
     write(os.path.join(tdst, 'index.html'), sub)
 
-    # Phantom GP is the front page. The game's files live in games/phantom-gp/; the root page is the same document
-    # with a <base> pointing there (the old-link redirect runs before the <base>, so it still resolves at the root).
-    ph = os.path.join(src, 'phantom-gp')
-    pdst = os.path.join(ROOT, 'games', 'phantom-gp')
-    for d in ('js', 'vendor', 'assets'):
-        shutil.rmtree(os.path.join(pdst, d), ignore_errors=True)
-        shutil.copytree(os.path.join(ph, d), os.path.join(pdst, d), ignore=shutil.ignore_patterns('__pycache__', '*.py'))
-    shutil.copy(os.path.join(ph, 'LICENSES.md'), os.path.join(pdst, 'LICENSES.md'))
-    html = open(os.path.join(ph, 'index.html'), encoding='utf-8').read()
-    # The site's menu button is on the page from the first moment, over the game's loading screen. It used to be a
-    # deferred script after the game's own module, so it waited for all of the game's code to arrive and start, and a
-    # visitor who did not want to wait for a game had no way to the other projects until then.
-    menu = '<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#h-btns"></script>\n'
-    game = '<script type="module" src="./js/game/main.js"></script>'
-    head = ('<meta property="og:title" content="Phantom GP">\n'
-            '<meta property="og:description" content="A one-on-one race round the full Spa-Francorchamps circuit, in the browser.">\n'
-            '<meta property="og:image" content="https://johngresh.org/assets/home/phantom-hero.webp">\n'
-            f'<link rel="icon" href="{ICON}">\n')
-    assert '</body>' in html and '<meta charset="UTF-8">' in html and '</head>' in html
-    assert html.count(game) == 1
-    sub = html.replace('</head>', head + '</head>', 1).replace(game, menu + game, 1)
-    write(os.path.join(pdst, 'index.html'), sub)
-    write(os.path.join(ROOT, 'index.html'), sub.replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n' + LEGACY + '<base href="games/phantom-gp/">', 1))
+    phantom(src)
 
     camp = open(os.path.join(src, 'camp-hollowpine', 'game.html'), encoding='utf-8').read()
     write(os.path.join(ROOT, 'games', 'camp-hollowpine', 'index.html'), page(

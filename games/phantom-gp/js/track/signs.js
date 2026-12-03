@@ -1,7 +1,7 @@
 // signs.js — the lettering round the circuit: names on buildings, numbers over the pit garages, block codes on the
-// stands, numbers on the marshal posts, the circuit's name on the pit building. Every text is drawn once into one
+// stands, numbers on the marshal posts, the game's name on the pit building. Every text is drawn once into one
 // atlas; a sign is a quad that shows its cell of it. (All trade names in the game are invented; these are plain
-// words, numbers and the circuit's own name.)
+// words and numbers. The real circuit's name is not shown anywhere: see LICENSES.md.)
 import * as THREE from 'three';
 import { canvas, toTex } from './tex.js';
 

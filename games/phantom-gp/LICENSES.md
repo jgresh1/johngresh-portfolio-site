@@ -50,7 +50,8 @@ banner names are invented; no real team, series or company is shown.
 
 ## Names
 
-"Spa-Francorchamps" and the corner names are used descriptively. No circuit, series or sponsor logos are reproduced.
+The game does not use the circuit's name or its corner names (corners are shown as turn numbers), and no circuit,
+series or sponsor logos are reproduced. Road names in free roam are the public street names from OpenStreetMap.
 
 ## Free roam roads
 

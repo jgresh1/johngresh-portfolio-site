@@ -179,7 +179,7 @@ export class Hud {
 
   result(r) {
     $('r-title').textContent = r.title || (r.won ? 'Victory' : 'Beaten');
-    const eb = $('r-eyebrow'); if (eb) eb.textContent = (r.n > 2 ? `Race · ${r.n} cars` : 'Duel') + ' · Spa-Francorchamps'; $('r-title').className = r.won ? 'win' : 'lose';
+    const eb = $('r-eyebrow'); if (eb) eb.textContent = r.n > 2 ? `Race · ${r.n} cars` : 'Duel'; $('r-title').className = r.won ? 'win' : 'lose';
     $('r-line').textContent = r.line;
     $('r-stats').innerHTML = r.stats.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
   }

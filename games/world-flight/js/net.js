@@ -1,6 +1,7 @@
 // net.js — where the world comes from. Four open sources, none needing an account or a key:
 //
-//   photo      Esri World Imagery (satellite and aerial photographs, the whole Earth; a metre or better over most land)
+//   photo      Esri World Imagery (satellite and aerial photographs, the whole Earth; a metre or better over most land),
+//              or EOX's Sentinel-2 mosaic if Esri stops answering (photoFetch, below)
 //   height     the Terrain Tiles on AWS Open Data ("terrarium": SRTM and national surveys on land, GEBCO under the sea)
 //   map        OpenFreeMap's vector tiles of OpenStreetMap: water, buildings, woods, runways, place names
 //   weather    Open-Meteo and NOAA's airport reports (weather.js)
@@ -30,9 +31,62 @@ const PHOTO = ['https://server.arcgisonline.com', 'https://services.arcgisonline
 const HEIGHT = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
 const MAPS = 'https://tiles.openfreemap.org/planet';
 
+// If Esri stops answering this site while the rest of the internet still answers (a block, or its servers down), the
+// photographs come from EOX's Sentinel-2 mosaic for the rest of the visit: free (the 2016 edition is CC BY 4.0), no key,
+// the whole Earth, but 10 m a pixel, so it is soft close to the ground. Its level 14 is the sharpest worth asking for
+// (deeper levels are the same picture enlarged); deeper ground stretches it. `?photo=open` starts with it.
+const OPEN = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/';
+const OPEN_MAX = 14, FAILS = 12;
+export const SRC = { photo: Q.get('photo') === 'open' ? 'open' : 'esri', esriFails: 0, probing: false };
+export const photoMax = () => (SRC.photo === 'open' ? OPEN_MAX : PHOTO_MAX);
+// Esri's "not yet available" card (EOX has none; a plain tile of its own could be that size by chance)
+export const isBlank = (size) => SRC.photo === 'esri' && size === PHOTO_BLANK;
+
 const wrap = (x, z) => { const n = 2 ** z; return ((x % n) + n) % n; };
-export const photoUrl = (z, x, y) => { const c = wrap(x, z); return `${PHOTO[(c + y) & 1]}${z}/${y}/${c}`; };
+export const photoUrl = (z, x, y) => {
+  const c = wrap(x, z);
+  if (SRC.photo === 'open') return z > OPEN_MAX ? null : `${OPEN}${z}/${y}/${c}.jpg`;
+  return `${PHOTO[(c + y) & 1]}${z}/${y}/${c}`;
+};
 export const heightUrl = (z, x, y) => `${HEIGHT}${z}/${wrap(x, z)}/${y}.png`;
+
+// Every ground photograph is asked for through here, so Esri's answers can be watched. A level the source does not
+// have answers as a 404, which the callers already read as "nothing sharper here".
+export async function photoFetch(z, x, y, init) {
+  const url = photoUrl(z, x, y), esri = SRC.photo === 'esri';
+  if (!url) return new Response(null, { status: 404 });
+  try {
+    const r = await fetch(url, init);
+    if (esri) { if (r.ok || r.status === 404) SRC.esriFails = 0; else esriFailed(); }
+    return r;
+  } catch (e) { if (esri && e.name !== 'AbortError') esriFailed(); throw e; }
+}
+// A dozen refusals in a row with no answer between: is it Esri, or this visitor's whole connection? One small tile
+// from another server says. Only if that one arrives does the game change source (a dropped connection must not).
+function esriFailed() {
+  if (++SRC.esriFails < FAILS || SRC.probing || SRC.photo !== 'esri') return;
+  SRC.probing = true;
+  fetch(heightUrl(0, 0, 0), { mode: 'cors', cache: 'no-store' })
+    .then((r) => { if (r.ok && SRC.esriFails >= FAILS && SRC.photo === 'esri') { use('open'); recheck(15); } })
+    .catch(() => {})
+    .finally(() => { SRC.probing = false; if (SRC.photo === 'esri') SRC.esriFails = 0; });
+}
+// While the stand-in is in use, one tile is asked of Esri now and then (after 15 s, then twice as long each time it is
+// still refused, at most ten minutes): a short outage costs a few seconds of soft ground, a block one request in ten
+// minutes. When it answers, Esri's photographs come back and the ground sharpens again as it is seen.
+function recheck(s) {
+  setTimeout(() => {
+    if (SRC.photo !== 'open') return;
+    fetch(`${PHOTO[0]}3/3/2`, { mode: 'cors', cache: 'no-store' })
+      .then((r) => { if (r.ok) use('esri'); else recheck(Math.min(s * 2, 600)); })
+      .catch(() => recheck(Math.min(s * 2, 600)));
+  }, s * 1000);
+}
+function use(src) {
+  SRC.photo = src; SRC.esriFails = 0;
+  console.warn(src === 'open' ? 'photographs: Esri does not answer this site; the Sentinel-2 mosaic stands in' : 'photographs: Esri answers again');
+  window.dispatchEvent(new Event('photosource'));
+}
 
 // The vector tiles' address carries the date of the weekly build, so it is read from the service's own
 // description once (a small JSON file) and every tile is asked for at the address that gives.
@@ -47,9 +101,14 @@ export const mapUrl = (z, x, y) => (mapTemplate ? mapTemplate.replace('{z}', z).
 // kept as a function of its own so every tile goes through one door (counts, and one place to add a cache route)
 export function fetchTile(url, init) { return fetch(url, init); }
 
-// The credit line, as the sources ask for it: Esri wants "Powered by Esri" and its imagery providers named, Open-Meteo a
-// link beside its data, OpenStreetMap a link to its copyright page (LICENSES.md has the terms). CREDITS is the plain text.
+// The credit line, as the sources ask for it: Esri wants "Powered by Esri" and its imagery providers named, EOX its
+// mosaic's own line, Open-Meteo a link beside its data, OpenStreetMap a link to its copyright page (LICENSES.md has the
+// terms). It names whichever photographs are in use; creditsText() is the same without the links.
 const A = (href, t) => `<a href="${href}" target="_blank" rel="noopener">${t}</a>`;
-export const CREDITS_HTML = `${A('https://www.esri.com/', 'Powered by Esri')} · Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community · Heights: Mapzen / AWS Terrain Tiles (SRTM, GEBCO and national surveys) · Map: ${A('https://openfreemap.org/', 'OpenFreeMap')} © ${A('https://openmaptiles.org/', 'OpenMapTiles')}; search: Photon, Nominatim; data © ${A('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors')} · Weather: ${A('https://open-meteo.com/', 'Open-Meteo.com')}, ${A('https://aviationweather.gov/', 'NOAA')} · Airports: ${A('https://ourairports.com/', 'OurAirports')} · Clouds and city lights on the globe: NASA EOSDIS GIBS`;
-export const CREDITS = CREDITS_HTML.replace(/<[^>]+>/g, '');
+const IMAGERY = {
+  esri: `${A('https://www.esri.com/', 'Powered by Esri')} · Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community`,
+  open: `Imagery: ${A('https://cloudless.eox.at/', 'EOxCloudless')} by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0`,
+};
+export const creditsHtml = () => `${IMAGERY[SRC.photo]} · Heights: Mapzen / AWS Terrain Tiles (SRTM, GEBCO and national surveys) · Map: ${A('https://openfreemap.org/', 'OpenFreeMap')} © ${A('https://openmaptiles.org/', 'OpenMapTiles')}; search: Photon, Nominatim; data © ${A('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors')} · Weather: ${A('https://open-meteo.com/', 'Open-Meteo.com')}, ${A('https://aviationweather.gov/', 'NOAA')} · Airports: ${A('https://ourairports.com/', 'OurAirports')} · Clouds and city lights on the globe: NASA EOSDIS GIBS`;
+export const creditsText = () => creditsHtml().replace(/<[^>]+>/g, '');
 export const opt = (k, d = null) => (Q.has(k) ? Q.get(k) : d);

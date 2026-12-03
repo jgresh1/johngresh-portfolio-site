@@ -12,7 +12,7 @@
 //   mark('touchdown' | 'crash')   a mark where the aircraft is
 //   next()   Close -> Area -> Whole trip; returns the new view's name
 import { worldToGeo, lonTile, latTile } from '../geo.js';
-import { photoUrl, fetchTile, PHOTO_BLANK } from '../net.js';
+import { photoFetch, isBlank, photoMax } from '../net.js';
 
 const D2R = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // "Map metres": web mercator, scaled so that a metre is a metre where the flight began. x is east, y is south.
@@ -151,12 +151,12 @@ export class MiniMap {
     if (this.loading >= JOBS) return;
     t.s = LOADING; t.asked = true; this.loading++; this.stats.asked++;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), GIVE_UP);
-    fetchTile(photoUrl(t.z, t.x, t.y), { mode: 'cors', signal: stop.signal })
+    photoFetch(t.z, t.x, t.y, { mode: 'cors', signal: stop.signal })
       .then(async (r) => {
         if (r.status === 404) { t.s = NONE; this.stats.none++; return; }            // open sea has no photo
         if (!r.ok) throw new Error('http ' + r.status);
         const b = await r.blob();
-        if (b.size === PHOTO_BLANK) { t.s = NONE; this.stats.none++; return; }      // nothing photographed at this level
+        if (isBlank(b.size)) { t.s = NONE; this.stats.none++; return; }      // nothing photographed at this level
         t.bmp = await createImageBitmap(b); t.s = READY; this.ready++; this.stats.got++;
       })
       .catch(() => { t.s = FAILED; t.at = performance.now(); this.stats.failed++; })
@@ -200,7 +200,7 @@ export class MiniMap {
 
     // The photo. The level is the one whose dots are about the canvas's own, for the view that is wanted (not the
     // one easing towards it, or every level between would be fetched on the way).
-    const zT = this.zT = clamp(Math.ceil(Math.log2(W / 256 / (wantSpan / S)) - 0.35), 5, 16), n = 2 ** zT;
+    const zT = this.zT = clamp(Math.ceil(Math.log2(W / 256 / (wantSpan / S)) - 0.35), 5, Math.min(16, photoMax())), n = 2 ** zT;
     const wx0 = ax + wox - wantSpan / 2, wy0 = ay + woy - wantSpan / 2;
     const a0 = Math.floor((wx0 / W + X0) * n), a1 = Math.floor(((wx0 + wantSpan) / W + X0) * n);
     const b0 = Math.floor((wy0 / W + Y0) * n), b1 = Math.floor(((wy0 + wantSpan) / W + Y0) * n);

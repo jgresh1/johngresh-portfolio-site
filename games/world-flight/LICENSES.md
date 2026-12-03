@@ -6,6 +6,7 @@ on the title, the globe and in the menu (`CREDITS` in `site/js/net.js`).
 | What | Source | Terms | Note |
 |---|---|---|---|
 | Ground and globe photographs | Esri World Imagery (`server.arcgisonline.com` and `services.arcgisonline.com`, two addresses of the one service; the ground's tiles are shared between them) | Esri Master License Agreement; "Powered by Esri" and the imagery providers shown | On the credit line. The address is one line in `net.js` |
+| Ground and globe photographs, if Esri's do not arrive | EOxCloudless (Sentinel-2 cloudless 2016) by EOX IT Services GmbH, from `tiles.maps.eox.at` | CC BY 4.0 (the 2016 edition; later editions are not); "Proper attribution is required for any usage" | Used only for the rest of a visit in which Esri stopped answering while other servers still did (`photoFetch` in `net.js`). Credit line then reads "EOxCloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0" |
 | Ground heights | Terrain Tiles on AWS Open Data ("terrarium", from Mapzen) | Open; attribution to the underlying sets (SRTM, GMTED, GEBCO, national surveys) | |
 | Water, buildings, names | OpenFreeMap vector tiles (OpenMapTiles layout) of OpenStreetMap | OpenStreetMap: ODbL. OpenMapTiles: CC BY 4.0. OpenFreeMap's public server: free, no key, no limit stated | Credit: "OpenFreeMap © OpenMapTiles, data from OpenStreetMap" |
 | Airports and runways | OurAirports (`ourairports.com`) | Public domain | Cut down by `tools/build_airports.py` into `site/data/airports.json` |

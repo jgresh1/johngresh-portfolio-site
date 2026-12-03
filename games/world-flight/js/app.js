@@ -18,7 +18,7 @@ import { Airports } from './airports.js';
 import { Globe } from './globe.js';
 import { Picker } from './picker.js';
 import { setOrigin, moveOrigin, worldToGeo, geoToWorld, destination } from './geo.js';
-import { NET, CREDITS, CREDITS_HTML } from './net.js';
+import { NET, SRC, creditsHtml, creditsText } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
 import { Flight, SPEC, AD1 } from './fly/flight.js';
@@ -76,7 +76,8 @@ async function boot() {
   const BOOT = window.__boot || (window.__boot = {});      // the page's own watchdog reads this (index.html)
   const load = (f) => { $('start').style.setProperty('--load', Math.min(1, f).toFixed(3)); };
   BOOT.stage = 'aircraft'; note('Loading the aircraft'); load(0.1);
-  for (const id of ['credit', 'gCredit', 'mCredit']) { $(id).innerHTML = CREDITS_HTML; $(id).title = CREDITS; }
+  const credits = () => { for (const id of ['credit', 'gCredit', 'mCredit']) { $(id).innerHTML = creditsHtml(); $(id).title = creditsText(); } };
+  credits();
 
   /* ---------------------------------------------------------------- the hangar and the two aircraft: enough for the title */
   installCascades();
@@ -272,6 +273,10 @@ async function boot() {
   };
 
   const globe = new Globe(renderer, { clouds: W.cloudZ, nightZ: W.nightZ });
+  // The photographs changed source (net.js): Esri stopped answering and the free mosaic stands in, or Esri is back. The
+  // credit line names the one in use and the globe asks again for what it did not get; when Esri is back the ground
+  // also asks again for what the stand-in gave it (lost tiles it asks again for by itself, and so does the map).
+  window.addEventListener('photosource', () => { credits(); globe.restart(); if (SRC.photo === 'esri') terrain.refreshPhotos(); });
   const size = new THREE.Vector2();
   const resize = () => {
     const w = view.clientWidth || innerWidth || 1280, h = view.clientHeight || innerHeight || 720;
@@ -826,7 +831,7 @@ async function boot() {
 
   /* ---------------------------------------------------------------- console / test handle */
   window.__fly = {
-    THREE, renderer, scene, camera, hangar, globe, picker, film, arrival, flight, rig, fx, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, ATMO, FILM, world, weather, clouds, precip, mini, stats, PLANES,
+    THREE, renderer, scene, camera, hangar, globe, picker, film, arrival, flight, rig, fx, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, SRC, ATMO, FILM, world, weather, clouds, precip, mini, stats, PLANES,
     get jet() { return jet; }, get mode() { return mode; }, get fps() { return fps; }, get plane() { return plane; }, get dive() { return dive; }, get here() { return here; },
     setPlane, goTo, openGlobe, toGlobe, startFilm, setHour, aloft, rebase, setPaused,
     // put the aircraft anywhere near the origin: latitude, longitude, metres above sea level, heading

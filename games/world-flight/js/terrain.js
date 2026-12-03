@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { geoToWorld, worldToGeo, frameAt, tileLon, tileLat, lonTile, latTile, tileMetres, ORIGIN } from './geo.js';
 import { ATMO, patch } from './atmo.js';
-import { photoUrl, heightUrl, fetchTile, NET, PHOTO_BLANK, PHOTO_MAX } from './net.js';
+import { photoFetch, heightUrl, fetchTile, NET, isBlank, photoMax, SRC } from './net.js';
 
 const ROOT_Z = 7, N = 32, DS = 256;
 const demLevel = (z) => (z <= 9 ? 6 : z <= 12 ? 9 : 12);      // the level a ground square's heights are read from
@@ -265,7 +265,8 @@ export class Terrain {
     // water first of all from above: a tile wholly at sea needs neither a photograph nor heights
     n.wat = parent ? half(parent.wat, x, y) : { rec: DRY, ox: 0, oy: 0, s: 1 };
     const sea = parent && parent.z >= 8 && allSea(n.wat);
-    const noPhoto = sea || z > PHOTO_MAX || (parent && parent.bare && parent.z >= 10);      // the source already had nothing sharper one level up
+    const noPhoto = sea || z > photoMax() || (parent && parent.bare && parent.z >= 10);      // the source already had nothing sharper one level up
+    const src = sea ? null : SRC.photo;           // which source its photograph (or its lack of one) is from: see refreshPhotos
     const photoP = noPhoto ? Promise.resolve(BLANK) : this.photo(z, x, y, ac.signal);
     photoP.catch(() => {});
     let dem = null;
@@ -284,7 +285,7 @@ export class Terrain {
     const got = await photoP, bmp = got === BLANK ? null : got;
     if (ac.signal.aborted) bmp?.close?.();
     alive();
-    n.bare = got === BLANK;
+    n.bare = got === BLANK; n.src = src;
     if (got === null) { n.missed = 1; n.miss = this.frame + 240; }       // it did not arrive: shown with the photo from above meanwhile, asked for again in a few seconds
     if (bmp) this.own(n, bmp); else this.borrow(n);
     n.dem = dem;
@@ -302,10 +303,10 @@ export class Terrain {
     for (let k = 0; k < 3; k++) {
       if (k) await pause(300 * 3 ** (k - 1), signal);
       try {
-        const r = await fetchTile(photoUrl(z, x, y), { signal, mode: 'cors' });
+        const r = await photoFetch(z, x, y, { signal, mode: 'cors' });
         if (!r.ok) { if (r.status === 404) { ph.blank++; return BLANK; } ph.http++; continue; }
         const b = await r.blob();
-        if (b.size === PHOTO_BLANK) { ph.blank++; return BLANK; }
+        if (isBlank(b.size)) { ph.blank++; return BLANK; }
         const bmp = await createImageBitmap(b, { colorSpaceConversion: 'none' });
         NET.photo++; NET.bytes += b.size; ph.ok++; this.stats.byZ[z]++;
         return bmp;
@@ -332,11 +333,14 @@ export class Terrain {
   // and every loaded tile under it that was showing a stretched part of the same borrowed picture is drawn again.
   again(n) {
     n.miss = 0; n.fixing = true; this.active++; this.stats.ph.again++;
-    const ac = new AbortController(); n.abort = ac;
-    this.photo(n.z, n.x, n.y, ac.signal).then((got) => {
+    const ac = new AbortController(), src = SRC.photo; n.abort = ac;
+    const job = n.z > photoMax() ? Promise.resolve(BLANK) : this.photo(n.z, n.x, n.y, ac.signal);
+    job.then((got) => {
       if (n.state !== READY || ac.signal.aborted) { if (got && got !== BLANK) got.close?.(); return; }
       if (got === null) { n.missed++; n.miss = this.frame + Math.min(300 * 2 ** n.missed, 3600); return; }
+      n.src = src;
       if (got === BLANK) { n.bare = true; return; }
+      if (n.ownsTex && n.tex) { n.tex.dispose(); n.tex.image?.close?.(); }      // a stand-in photograph being replaced
       this.own(n, got);
       const down = (k) => {
         if (k !== n) { if (k.ownsTex) return; this.borrow(k); }
@@ -466,6 +470,18 @@ export class Terrain {
     const t0 = performance.now(); let any = false;
     while (this.redo.length && performance.now() - t0 < ms) { const n = this.redo.pop(); if (n.state === READY && n.mesh) { this.rebuild(n); any = true; } }
     if (any) this.changed++;
+  }
+
+  // Esri's photographs are back after the stand-in was used (net.js): every loaded tile that shows the stand-in's
+  // picture, or has none because the stand-in goes no deeper, asks again as it comes into view (again()).
+  refreshPhotos() {
+    let k = 0;
+    const walk = (n) => {
+      if (n.state === READY && n.src === 'open' && (n.ownsTex || n.bare) && !n.fixing) { n.bare = false; n.missed = 0; n.miss = this.frame + 1 + (k++ % 120); }
+      if (n.children) for (const c of n.children) walk(c);
+    };
+    for (const r of this.roots.values()) walk(r);
+    return k;
   }
 
   dispose(n) {

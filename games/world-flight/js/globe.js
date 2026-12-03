@@ -10,7 +10,7 @@
 //                reddening at the terminator; the sun itself with the flare a lens makes of it
 // The Earth has radius 1 and does not turn; the camera goes round it. North is +y, longitude 0 faces +z.
 import * as THREE from 'three';
-import { photoUrl, PHOTO_BLANK, NET } from './net.js';
+import { photoFetch, isBlank, photoMax, NET } from './net.js';
 
 const D2R = Math.PI / 180, clamp = THREE.MathUtils.clamp;
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/';
@@ -309,7 +309,9 @@ export class Globe {
     if (t.s !== NONE) return;
     t.s = LOADING;
     this.queue.push({ pri, run: async () => {
-      const tex = await this.image(photoUrl(t.z, t.x, t.y), PHOTO_BLANK);
+      let tex = null;
+      try { const r = await photoFetch(t.z, t.x, t.y, { mode: 'cors' }); if (r.ok) { const b = await r.blob(); if (!isBlank(b.size)) tex = await this.bitmap(b); } }
+      catch { /* refused or lost: EMPTY below, asked again if the photographs change source (restart) */ }
       if (!this.tiles.has(t.k)) { tex?.dispose(); return; }
       if (!tex) { t.s = EMPTY; return; }
       t.tex = tex; t.mesh.material.uniforms.tDay.value = tex; t.mesh.material.uniforms.uHasDay.value = 1; t.s = READY; this.stats.got++; NET.photo++;
@@ -330,6 +332,10 @@ export class Globe {
     };
     this.queue.push({ pri, run: () => run(0) });
     this.pump();
+  }
+  // The photographs changed source (net.js): every tile that got none is asked again, the base levels at once.
+  restart() {
+    for (const t of this.tiles.values()) if (t.s === EMPTY) { t.s = NONE; if (t.keep) this.ask(t, 100 - t.z * 10); }
   }
   // a whole level of the day side, with the clouds and the lights that go with it
   base(z) {
@@ -361,7 +367,7 @@ export class Globe {
       const p = this.hit(FEEL[s][0], FEEL[s][1], this._w); if (!p) continue;
       const dist = p.distanceTo(cam.position), g = geoOf(p), cosLat = Math.max(Math.cos(g.lat * D2R), 0.05);
       const span = Math.min(fovK * dist, 2.6);                                  // radians of ground the picture's height covers out there
-      const z = clamp(Math.round(Math.log2((2 * Math.PI * cosLat / span) * (h / 256)) - 0.1), 2, 17);
+      const z = clamp(Math.round(Math.log2((2 * Math.PI * cosLat / span) * (h / 256)) - 0.1), 2, Math.min(17, photoMax()));
       if (s === 0) this.zWant = z; if (z > zTop) zTop = z;
       const reach = s === 0 ? 3 : 1;
       for (let L = Math.max(3, z - 2); L <= z; L++) {

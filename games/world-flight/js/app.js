@@ -62,6 +62,13 @@ async function boot() {
   fitApp(); addEventListener('resize', fitApp); window.visualViewport?.addEventListener('resize', fitApp);
 
   const renderer = new THREE.WebGLRenderer({ antialias: tier.aa, powerPreference: 'high-performance' });
+  // The order things are drawn in is three.js's own (by material, then nearest first; see-through things furthest
+  // first), but its sorters answer with a difference of two distances, and the browser's engine makes a throwaway
+  // object of each such answer: 7 MB a second at 160 frames a second. These answer -1 or 1 and make nothing.
+  renderer.setOpaqueSort((a, b) => (a.groupOrder !== b.groupOrder ? (a.groupOrder < b.groupOrder ? -1 : 1) : a.renderOrder !== b.renderOrder ? (a.renderOrder < b.renderOrder ? -1 : 1)
+    : a.material.id !== b.material.id ? (a.material.id < b.material.id ? -1 : 1) : a.materialVariant !== b.materialVariant ? (a.materialVariant < b.materialVariant ? -1 : 1) : a.z !== b.z ? (a.z < b.z ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  renderer.setTransparentSort((a, b) => (a.groupOrder !== b.groupOrder ? (a.groupOrder < b.groupOrder ? -1 : 1) : a.renderOrder !== b.renderOrder ? (a.renderOrder < b.renderOrder ? -1 : 1)
+    : a.z !== b.z ? (a.z > b.z ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -86,6 +93,7 @@ async function boot() {
   const hangar = new Hangar(renderer, tier);
   const sound = new Sound();
   const flyLod = Q.get('jet') || tier.jet, filmLod = Q.get('jet') || tier.jetFilm || tier.jet;
+  let stageLod = filmLod;                                   // what stands in the hangar: the film's models, unless the card cannot draw them smoothly (stageWatch)
   // Every device starts with the small models (1.6 and 1.3 MB), so the title is up as soon as those are here. The
   // full ones come in behind the title and the film's first shots, and are used from then on.
   const got = { ad1: 0, katy: 0 }, tell = () => { const f = (got.ad1 + got.katy) / 2; load(0.1 + 0.68 * f); note('Loading the aircraft ' + Math.round(Math.min(f, 1) * 100) + '%'); };
@@ -120,7 +128,7 @@ async function boot() {
     const bringIn = (name) => {
       const P = PLANES[name], m = P.jet.models[P.key('hi')];
       const built = m && m.held ? started.then(() => { fx.fitTo(m); return prebuild(m); }) : Promise.resolve();
-      return built.then(() => { P.jet.release(P.key('hi')); if (onStage() ? filmLod === 'hi' : plane === name && flyLod === 'hi') useLod(name, 'hi'); SW.asked = false; });
+      return built.then(() => { P.jet.release(P.key('hi')); if (onStage() ? stageLod === 'hi' : plane === name && flyLod === 'hi') useLod(name, 'hi'); SW.asked = false; });
     };
     loadAD1(adHolder, 'hi').then(() => bringIn('ad1')).catch((e) => console.warn('full model', e.message || e));
     addLod(katyHolder, 'hi').then(() => bringIn('katy')).catch((e) => console.warn('full model', e.message || e));
@@ -277,11 +285,12 @@ async function boot() {
   // credit line names the one in use and the globe asks again for what it did not get; when Esri is back the ground
   // also asks again for what the stand-in gave it (lost tiles it asks again for by itself, and so does the map).
   window.addEventListener('photosource', () => { credits(); globe.restart(); if (SRC.photo === 'esri') terrain.refreshPhotos(); });
+  const STAGE = { k: 1, lite: false, env: null, hold: 0, t: 0, n: 0, slow: 0, last: 0, strikes: 0 };          // the hangar's own allowances for a slow card (drawStage, stageWatch)
   const size = new THREE.Vector2();
   const resize = () => {
     const w = view.clientWidth || innerWidth || 1280, h = view.clientHeight || innerHeight || 720;
     const cap = Q.has('dpr') ? +Q.get('dpr') : Math.min(tier.dpr, Math.sqrt(tier.pixels / (w * h)));
-    const k = mode === 'fly' || mode === 'arrive' ? gov.scale : Math.sqrt(gov.scale);
+    const k = mode === 'fly' || mode === 'arrive' ? gov.scale : Math.sqrt(gov.scale) * (mode === 'title' || mode === 'film' ? STAGE.k : 1);
     renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio || 1, cap) * k));
     renderer.setSize(w, h, false);
     renderer.getDrawingBufferSize(size); clouds.setSize(size.x, size.y);
@@ -331,11 +340,39 @@ async function boot() {
     renderer.getDrawingBufferSize(size); bolt.set(weather.flash.amp, size.x, size.y);
     sound.weather({ rain: precip.level.rain, snow: precip.level.snow, hail: precip.level.hail, speed: camVel.length(), gust: weather.now.gust, cockpit: rig.mode === 'cockpit' });
   }
-  function drawStage(expo) {
+  // The hangar is the heaviest picture in the game for a graphics card: two full aircraft and the room, 1.9 million
+  // triangles a frame, 0.8 million of them the sun's shadow of things that do not move at the title. There the shadow
+  // is redrawn a few times a second, not every frame (`still`), and at once after the room's reflections were
+  // redrawn, which is done with the aircraft hidden and would leave the shadow without them.
+  function drawStage(expo, still = false) {
     ATMO.uniforms.uCloudOn.value = 0; ATMO.uniforms.uShadeOn.value = 0;        // no weather indoors
     stageEnv(false);
+    if (still && hangar.env === STAGE.env && STAGE.hold-- > 0) renderer.shadowMap.autoUpdate = false; else { STAGE.env = hangar.env; STAGE.hold = 30; }
     renderer.toneMappingExposure = expo;
     renderer.render(hangar.scene, hangar.camera);
+    renderer.shadowMap.autoUpdate = true;
+  }
+  // A card that cannot draw the hangar smoothly (most frames over 36 ms, under about 28 a second, for two seconds on
+  // end; four seconds before the first step) gets a smaller picture and then the light models in place of the full
+  // ones (those at the title only: never swapped in the middle of a film shot). A card that can draw
+  // it keeps everything. Not counted: the first seconds, and the time the full models are still coming in, which is
+  // the page settling and not the card. Nothing is kept between visits.
+  const stageSettled = () => Object.values(PLANES).every((P) => { const m = P.jet.models[P.key('hi')]; return m && !m.held; });
+  function stageWatch(inFilm = false) {
+    const S = STAGE, now = performance.now();
+    if (!BOOT.live || now - BOOT.live < 2500 || (stageLod === 'hi' && now - BOOT.live < 20000 && !stageSettled()) || now - S.last > 1000) { S.t = now; S.n = S.slow = 0; S.last = now; return; }
+    S.n++; if (now - S.last > 36) S.slow++; S.last = now;
+    if (now - S.t < 2000) return;
+    const bad = S.slow > 0.7 * S.n, rate = S.n / (now - S.t) * 1000; S.t = now; S.n = S.slow = 0;
+    if (!bad) { S.strikes = 0; return; }
+    if (++S.strikes < 2 && S.k === 1) return;
+    // in order: three quarters of the picture size, the light models, half the picture size (two steps at once under 15 frames a second)
+    const step = () => {
+      if (S.k === 1) { S.k = 0.75; resize(); }
+      else if (!inFilm && !S.lite && stageLod !== 'lo') { S.lite = true; stageLod = 'lo'; useLod('ad1', 'lo'); useLod('katy', 'lo'); stageEnv(true); }
+      else if (S.k > 0.5) { S.k = 0.5; resize(); }
+    };
+    step(); if (rate < 15) step();
   }
   // The full models arrive behind the title. The film opens on the Earth, so there is time: their shaders are built
   // then (off the main thread), and in the dark between the Earth and the hangar they are drawn once into a corner
@@ -344,7 +381,7 @@ async function boot() {
     if (film.t > FILM.dark || !film.playing) return;
     if (!SW.asked && film.t > 0.02) {
       SW.asked = true; SW.built = false; SW.drawn = 0;
-      useLod('ad1', filmLod); useLod('katy', filmLod); stageEnv(true);
+      useLod('ad1', stageLod); useLod('katy', stageLod); stageEnv(true);
       hangar.camera.position.set(-2.6, 1.2, -22.6); hangar.camera.lookAt(0, 1, 0.4); hangar.camera.fov = 44; hangar.camera.updateProjectionMatrix(); hangar.camera.updateMatrixWorld();
       renderer.compileAsync(hangar.scene, hangar.camera).catch((e) => console.warn('precompile', e)).then(() => { SW.built = true; });
     }
@@ -354,7 +391,7 @@ async function boot() {
       renderer.setScissorTest(false); renderer.getSize(size); renderer.setViewport(0, 0, size.x, size.y); SW.drawn++;
     }
   }
-  const toStage = () => { if (!onStage()) { park(); useLod('ad1', filmLod); useLod('katy', filmLod); adHolder.cockpit(false); katyHolder.cockpit(false); adHolder.board(false); katyHolder.board(false); fx.clear(); stageEnv(true); resize(); } };
+  const toStage = () => { if (!onStage()) { park(); useLod('ad1', stageLod); useLod('katy', stageLod); adHolder.cockpit(false); katyHolder.cockpit(false); adHolder.board(false); katyHolder.board(false); fx.clear(); stageEnv(true); resize(); } };
   const toWorld = () => { if (jet.root.parent !== scene) { for (const P of Object.values(PLANES)) P.jet.root.parent?.remove(P.jet.root); scene.add(jet.root); jet.board(true); useLod(plane, flyLod); jet.setEnv(envRT.texture, 1.15); resize(); } };
   // the globe as a place is picked from it: the night side lit as by a full moon, the clouds thinned so the ground reads
   const PICK = { cloud: 0.55, night: 0.7, dim: 0.5, stars: 0.7, air: 1, glint: 0.8, flare: 0.5 };
@@ -763,14 +800,14 @@ async function boot() {
       c.up.set(0, 1, 0); c.lookAt(v1.set(titleL[0], titleL[1], titleL[2])); c.fov = 30 * Math.max(1, 1.5 / Math.max(c.aspect, 0.4)); c.updateProjectionMatrix();
       renderer.getSize(size); c.setViewOffset(size.x, size.y, (c.aspect > 1.2 ? -0.13 : 0) * size.x, (c.aspect > 1.2 ? 0.12 : 0.22) * size.y, size.x, size.y);
       for (const P of Object.values(PLANES)) P.jet.pose(dt, { parked: 1 });
-      drawStage(hangar.exposure);
+      drawStage(hangar.exposure, true); stageWatch();
     } else if (mode === 'film') {
       renderer.getSize(size);
       if (frames % 10 === 0) film.ahead(film.t < FILM.dark ? film.t + 4.5 : FILM.fall + 1.2, size.y);       // the next shot's ground, before it is wanted
       const s = film.update(dt);
       warmStage();
       setBars(s.bars);
-      if (s.stage) drawStage(s.exposure); else { renderer.getSize(size); globe.render(size.x, size.y, s.look, s.exposure); }
+      if (s.stage) { drawStage(s.exposure); stageWatch(true); } else { renderer.getSize(size); globe.render(size.x, size.y, s.look, s.exposure); }
       if (s.done) { Object.assign(pickLook, PICK); toGlobe(); }
     } else if (mode === 'globe') {
       globe.update(dt); drawGlobe(1); renderer.getSize(size); picker.update(dt, size.x, size.y);
@@ -832,7 +869,7 @@ async function boot() {
   /* ---------------------------------------------------------------- console / test handle */
   window.__fly = {
     THREE, renderer, scene, camera, hangar, globe, picker, film, arrival, flight, rig, fx, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, SRC, ATMO, FILM, world, weather, clouds, precip, mini, stats, PLANES,
-    get jet() { return jet; }, get mode() { return mode; }, get fps() { return fps; }, get plane() { return plane; }, get dive() { return dive; }, get here() { return here; },
+    get jet() { return jet; }, get mode() { return mode; }, get fps() { return fps; }, get plane() { return plane; }, get dive() { return dive; }, get stage() { return STAGE; }, get stageLod() { return stageLod; }, get here() { return here; },
     setPlane, goTo, openGlobe, toGlobe, startFilm, setHour, aloft, rebase, setPaused,
     // put the aircraft anywhere near the origin: latitude, longitude, metres above sea level, heading
     goto({ lat, lon, alt = 1500, heading = 0, pitch = 0, bank = 0, speed = 100, look = [0, 0], view = 'chase' }) {

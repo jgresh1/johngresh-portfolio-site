@@ -22,6 +22,13 @@ export async function loadHands(base = './assets/hands/') {
   catch (e) { console.warn('hand meshes', e.message || e); return null; }
 }
 
+// Where each thumb rests is found by a search (hands.js, solve): 28,000 tries for the two hands, a quarter of a
+// second of a slow computer's start-up, and the same answer every time. The answers are kept here and handed back,
+// which skips the search. If the grip (GRIP), the hand meshes or the search itself change: empty this list, load the
+// game, read (await import('/js/fly/pilot.js')).THUMBS in the console, and put the two `x` lists back here.
+const THUMB = { 1: [0.253, -0.755, 0.164, 0.9, 1.1], [-1]: [0.115, 0.712, -0.069, 0.9, 1.1] };          // (searched Dec 10 2026: costs 2.8634 and 25.6221)
+export const THUMBS = {};
+
 function materials() {
   const fabric = TX.fabric(), knit = TX.gloveKnit();
   const WEAVE = '#include <color_fragment>\n#ifdef USE_BUMPMAP\ndiffuseColor.rgb *= 0.80 + 0.40 * texture2D( bumpMap, vBumpMapUv ).r;\n#endif';
@@ -166,7 +173,8 @@ export function buildPilot(hands) {
     let W = null, fd = null;
     if (hands) {
       try {
-        const H = buildGripHand(sz > 0 ? hands.R : hands.L, { oblique: 14, G: K.G, axis: K.axis.clone().normalize(), out: K.out.clone().normalize(), elbow: E, thumbTip: K.G.clone().add(K.thumb), barR: K.barR });
+        const H = buildGripHand(sz > 0 ? hands.R : hands.L, { oblique: 14, G: K.G, axis: K.axis.clone().normalize(), out: K.out.clone().normalize(), elbow: E, thumbTip: K.G.clone().add(K.thumb), barR: K.barR, thumb: THUMB[sz] });
+        THUMBS[sz] = H.thumb;
         add(H.geometry, M.glove);
         const st = H.stub, A = (st.l[1] - st.l[0]) / 2, B = (st.n[1] - st.n[0]) / 2;
         W = H.wrist.clone().addScaledVector(H.across, (st.l[0] + st.l[1]) / 2).addScaledVector(H.palmN, (st.n[0] + st.n[1]) / 2); fd = W.clone().sub(E).normalize();

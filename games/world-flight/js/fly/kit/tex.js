@@ -295,21 +295,33 @@ export function quilt() {
   return tex(c, { repeat: [7, 9] });
 }
 // Glove cloth height map (tile = 40 mm): fine knit plus soft creases that run across the fingers.
+// The creases are 2.7 million sums: a tenth of a second on a fast computer and half a second on a slow one, all of
+// it before the title could show. The texture now starts flat, the creases are worked out a few at a time in the
+// page's idle moments after the first picture, and the finished map (the same one as before) is put on once.
 export function gloveKnit() {
-  const S = 512, c = mk(S, S), g = c.getContext('2d'), d = g.createImageData(S, S), r = rng(77), h = new Float32Array(S * S);
-  for (let i = 0; i < 90; i++) {
+  const S = 512, c = mk(S, S), g = c.getContext('2d'), r = rng(77), h = new Float32Array(S * S);
+  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, S, S);
+  const t = tex(c, { srgb: false, repeat: [25, 25] });
+  const crease = () => {
     const cy = r() * S, cx = r() * S, sg = 5 + r() * 11, len = 70 + r() * 230, amp = (r() < 0.5 ? -1 : 1) * (14 + r() * 26), tilt = (r() - 0.5) * 0.16;
     for (let dy = -Math.ceil(sg * 3); dy <= sg * 3; dy++) for (let dx = -Math.ceil(len); dx <= len; dx++) {
       const yy = dy - dx * tilt, k = Math.exp(-yy * yy / (2 * sg * sg)) * Math.pow(Math.cos(dx / len * Math.PI / 2), 2);
       h[(((Math.round(cy + dy) % S) + S) % S) * S + (((Math.round(cx + dx) % S) + S) % S)] += amp * k;
     }
-  }
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const v = 128 + h[y * S + x] + 16 * Math.sin(x * Math.PI / 3) * Math.sin(y * Math.PI / 3) + (r() - 0.5) * 22, k = (y * S + x) * 4;
-    d.data[k] = d.data[k + 1] = d.data[k + 2] = Math.max(0, Math.min(255, v)); d.data[k + 3] = 255;
-  }
-  g.putImageData(d, 0, 0);
-  return tex(c, { srgb: false, repeat: [25, 25] });
+  };
+  const paint = () => {
+    const d = g.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const v = 128 + h[y * S + x] + 16 * Math.sin(x * Math.PI / 3) * Math.sin(y * Math.PI / 3) + (r() - 0.5) * 22, k = (y * S + x) * 4;
+      d.data[k] = d.data[k + 1] = d.data[k + 2] = Math.max(0, Math.min(255, v)); d.data[k + 3] = 255;
+    }
+    g.putImageData(d, 0, 0); t.needsUpdate = true;
+  };
+  const idle = typeof requestIdleCallback === 'function' ? (f) => requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(() => f({ timeRemaining: () => 6 }), 80);
+  let i = 0;
+  const step = (dl) => { do { crease(); i++; } while (i < 90 && dl.timeRemaining() > 3); idle(i < 90 ? step : paint); };
+  idle(step);
+  return t;
 }
 export function visorStrip(text = 'NORTHWIND') {
   const W = 1024, H = 128, c = mk(W, H), g = c.getContext('2d');

@@ -74,11 +74,18 @@ function allSea(view) {
 
 /* ------------------------------------------------------------------ ground material */
 const GROUND = {
+  // Which part of which photograph and which water mask a square shows comes with its mesh (aTileP, aTileM), so
+  // every square is drawn with the one material: see Terrain's constructor.
+  vertPars: /* glsl */`
+    attribute vec4 aTileP; attribute vec4 aTileM; flat varying vec3 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;`,
+  vert: /* glsl */`
+    vPhotoST = aTileP.xyz; vMaskST = aTileM.xyz; vGuv = uv;`,
   fragPars: /* glsl */`
-    uniform vec3 uPhotoST; uniform vec3 uMaskST; uniform sampler2D tMask; uniform vec2 uShift;`,
+    flat varying vec3 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;
+    uniform sampler2D tPhoto; uniform sampler2D tMask; uniform vec2 uShift;`,
   map: /* glsl */`
-    vec2 gUv = vMapUv * uPhotoST.x + uPhotoST.yz;
-    vec4 sampledDiffuseColor = texture2D( map, gUv );
+    vec2 gUv = vGuv * vPhotoST.x + vPhotoST.yz;
+    vec4 sampledDiffuseColor = texture2D( tPhoto, gUv );
     float gDist = length( vWp - cameraPosition );
     vec2 gq = vWp.xz + uShift;                                   // ground metres that stay put when the page moves its origin
     const vec3 gW = vec3( 0.30, 0.55, 0.15 );
@@ -89,8 +96,8 @@ const GROUND = {
     if ( gSharp > 0.0 ) {
       const vec2 gT = vec2( 1.0 / 256.0, 0.0 );
       float gM = dot( sampledDiffuseColor.rgb, gW );
-      float gA = dot( texture2D( map, gUv + gT.xy ).rgb, gW ), gB = dot( texture2D( map, gUv - gT.xy ).rgb, gW );
-      float gC = dot( texture2D( map, gUv + gT.yx ).rgb, gW ), gD = dot( texture2D( map, gUv - gT.yx ).rgb, gW );
+      float gA = dot( texture2D( tPhoto, gUv + gT.xy ).rgb, gW ), gB = dot( texture2D( tPhoto, gUv - gT.xy ).rgb, gW );
+      float gC = dot( texture2D( tPhoto, gUv + gT.yx ).rgb, gW ), gD = dot( texture2D( tPhoto, gUv - gT.yx ).rgb, gW );
       float gLo = min( gM, min( min( gA, gB ), min( gC, gD ) ) ), gHi = max( gM, max( max( gA, gB ), max( gC, gD ) ) );
       float gEdge = smoothstep( 0.05, 0.16, gHi - gLo );
       float gNew = mix( gLo, gHi, smoothstep( 0.30, 0.70, ( gM - gLo ) / max( gHi - gLo, 1e-4 ) ) );
@@ -98,13 +105,13 @@ const GROUND = {
     }
     diffuseColor *= sampledDiffuseColor;
     vec3 gPhoto = diffuseColor.rgb;
-    vec2 gMuv = vMapUv * uMaskST.x + uMaskST.yz;
+    vec2 gMuv = vGuv * vMaskST.x + vMaskST.yz;
     float gMask = texture2D( tMask, gMuv ).r;
     float gLum = dot( gPhoto, gW );
     // Water is where the map says it is. What stands out from the water round it in the photograph (a ship, a
     // wake, a pier, a bridge deck) is left as photographed; the rest becomes moving water in the photo's own colour:
     // a turquoise lagoon stays turquoise and a muddy river stays brown.
-    vec3 gWide = texture2D( map, gUv, 4.0 ).rgb;
+    vec3 gWide = texture2D( tPhoto, gUv, 4.0 ).rgb;
     float gOpen = smoothstep( 0.86, 0.99, texture2D( tMask, gMuv, 4.0 ).r );
     float gStands = smoothstep( 0.07, 0.16, gLum - dot( gWide, gW ) );
     float gWater = smoothstep( 0.22, 0.40, gMask ) * ( 1.0 - gStands * ( 1.0 - 0.6 * gOpen ) );
@@ -159,16 +166,86 @@ const GROUND = {
 };
 const BARE = { ...GROUND, map: /* glsl */`
     float gDist = length( vWp - cameraPosition ); vec2 gq = vWp.xz + uShift; float gLum = 0.0;
-    float gMask = texture2D( tMask, vMapUv * uMaskST.x + uMaskST.yz ).r;
+    float gMask = texture2D( tMask, vGuv * vMaskST.x + vMaskST.yz ).r;
     float gWater = smoothstep( 0.22, 0.40, gMask );
     vec3 gPhoto = mix( vec3( 0.13, 0.15, 0.12 ), vec3( 0.010, 0.032, 0.040 ), gWater ); diffuseColor.rgb = gPhoto;` };
 
+/* ------------------------------------------------------------------ the grid every square shares */
+// Every square has the same triangles and the same 0-to-1 coordinates across it, skirt included: one copy of each
+// is on the graphics card for all of them. Only the heights (and the normals from them) are a square's own.
+const V = (N + 1) * (N + 1), TOTAL = V + 4 * (N + 1);
+const GRID = (() => {
+  const uv = new Float32Array(TOTAL * 2), idx = new Uint16Array((N * N + 4 * N) * 6), from = new Uint16Array(4 * (N + 1));
+  let q = 0;
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const k = j * (N + 1) + i; uv[k * 2] = i / N; uv[k * 2 + 1] = j / N; }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, b = a + 1, d = a + N + 1, e = d + 1;
+    idx[q++] = a; idx[q++] = d; idx[q++] = b; idx[q++] = b; idx[q++] = d; idx[q++] = e;
+  }
+  const tris = q;                                 // the indices before this are the surface; after, the skirt
+  // skirts hide the cracks between neighbours of different detail: each edge point again, lower
+  const strips = [
+    (i) => i,                                   // north
+    (i) => N * (N + 1) + (N - i),               // south
+    (i) => (N - i) * (N + 1),                   // west
+    (i) => i * (N + 1) + N,                     // east
+  ];
+  let s = V;
+  for (const f of strips) {
+    for (let i = 0; i <= N; i++) { const k = f(i); from[s - V + i] = k; uv[(s + i) * 2] = uv[k * 2]; uv[(s + i) * 2 + 1] = uv[k * 2 + 1]; }
+    for (let i = 0; i < N; i++) { const a = f(i), b = f(i + 1), sa = s + i, sb = s + i + 1; idx[q++] = a; idx[q++] = b; idx[q++] = sa; idx[q++] = b; idx[q++] = sb; idx[q++] = sa; }
+    s += N + 1;
+  }
+  return { uv: new THREE.BufferAttribute(uv, 2), index: new THREE.BufferAttribute(idx, 1), idx, from, tris };
+})();
+// The renderer hands each mesh's three matrices to the card through setters written to serve every kind of value,
+// and written that way the browser's engine makes a throwaway object of every number they copy: with 600 squares
+// a frame at 160 frames a second that was 50 MB a second, cleared out three times a second. These two do the
+// same job for a matrix and nothing else, and make nothing. `quick` puts them on a shader's three matrices.
+const _m4 = new Float32Array(16), _m3 = new Float32Array(9);
+function setM4(gl, v) {
+  const e = v.elements, c = this.kept || (this.kept = new Float64Array(16).fill(NaN));
+  let same = true;
+  for (let i = 0; i < 16; i++) if (c[i] !== e[i]) { same = false; break; }
+  if (same) return;
+  for (let i = 0; i < 16; i++) { c[i] = e[i]; _m4[i] = e[i]; }
+  gl.uniformMatrix4fv(this.addr, false, _m4);
+}
+function setM3(gl, v) {
+  const e = v.elements, c = this.kept || (this.kept = new Float64Array(9).fill(NaN));
+  let same = true;
+  for (let i = 0; i < 9; i++) if (c[i] !== e[i]) { same = false; break; }
+  if (same) return;
+  for (let i = 0; i < 9; i++) { c[i] = e[i]; _m3[i] = e[i]; }
+  gl.uniformMatrix3fv(this.addr, false, _m3);
+}
+export function quick(gl, map) {
+  for (const k of ['modelViewMatrix', 'modelMatrix', 'normalMatrix']) {
+    const u = map[k]; if (!u || u.kept) continue;
+    if (u.type === gl.FLOAT_MAT4) u.setValue = setM4; else if (u.type === gl.FLOAT_MAT3) u.setValue = setM3;
+  }
+}
+function freeArray() { this.array = null; }       // a square's heights are not needed here once they are on the card
+// true when a water mask has open sea in it (ground under open sea is drawn level at 0 m, so its squares change shape)
+function hasSea(rec) {
+  if (rec.sea !== undefined) return rec.sea;
+  const m = rec.mask, S = rec.size, st = S > 512 ? 2 : 1;
+  for (let j = 0; j < S; j += st) for (let i = 0, p = j * S; i < S; i += st) if (m[p + i] >= OCEAN) return (rec.sea = true);
+  return (rec.sea = false);
+}
+
 /* ------------------------------------------------------------------ quadtree */
 const _F = new THREE.Matrix4(), _I = new THREE.Matrix4(), _v = new THREE.Vector3();
+// distance from a point to a box (nil inside it)
+function boxDist(b, p) {
+  const a = b.min, c = b.max;
+  const x = p.x < a.x ? a.x - p.x : p.x > c.x ? p.x - c.x : 0, y = p.y < a.y ? a.y - p.y : p.y > c.y ? p.y - c.y : 0, z = p.z < a.z ? a.z - p.z : p.z > c.z ? p.z - c.z : 0;
+  return Math.sqrt(x * x + y * y + z * z);
+}
 class Node {
   constructor(z, x, y, parent) {
     this.z = z; this.x = x; this.y = y; this.parent = parent; this.children = null;
-    this.state = NONE; this.mesh = null; this.dem = null; this.wat = null; this.tex = null; this.ownsTex = false; this.ownsDem = false; this.ownsWat = false;
+    this.state = NONE; this.mesh = null; this.dem = null; this.wat = null; this.tex = null; this.glTex = null; this.glMask = null; this.ownsTex = false; this.ownsDem = false; this.ownsWat = false;
     this.seen = 0; this.shown = 0; this.pri = 0; this.abort = null; this.masking = false;
     this.bare = false;            // no photograph of its own and none to be had (open sea, or sharper than the source goes here)
     this.miss = 0; this.missed = 0; this.fixing = false;      // its photograph failed to arrive: the frame to ask again at, and how often that has happened
@@ -197,6 +274,7 @@ export class Terrain {
   constructor(renderer) {
     this.renderer = renderer;
     this.group = new THREE.Group(); this.group.name = 'terrain'; this.group.matrixAutoUpdate = false;
+    this.group.updateMatrixWorld = () => {};       // every square places itself (Node.place): walking 2,000 of them at each draw found nothing to do
     this.roots = new Map(); this.rootAt = '';
     this.queue = []; this.active = 0; this.maxActive = 14;
     this.frame = 0; this.shownNodes = [];
@@ -211,6 +289,8 @@ export class Terrain {
     this.dwell = 0.5;             // seconds: a tile the camera would cross in less than this is not asked for
     this.vel = new THREE.Vector3(); this._last = new THREE.Vector3(); this._had = false; this._t = 0; this._a1 = new THREE.Vector3(); this._a2 = new THREE.Vector3(); this._dv = new THREE.Vector3();
     this.aroundK = 2;             // how many times coarser than it would be in view
+    this.grazing = true;          // ground seen at a shallow angle is not made sharper than the card's filter can show it (update)
+    this._walk = -1e9;            // when the tree was last walked
     this.aniso = 8;
     this.changed = 0;             // bumps whenever a tile appears: shadows and the roof lookup re-render
     this.redo = [];               // tiles waiting to be built again (rebuildNear)
@@ -218,6 +298,41 @@ export class Terrain {
     this.nearR = 2500; this.wait = 0; this.wait2 = 0;       // how much of the ground in view within this many metres of the camera is still on its way (stats.near), and how much of that is more than one level from sharp (stats.blurred)
     this.stats = { tiles: 0, loading: 0, masks: 0, near: 0, blurred: 0, ph: { ok: 0, blank: 0, http: 0, net: 0, again: 0, lost: 0 }, byZ: new Array(22).fill(0) };
     this.maxAniso = renderer.capabilities.getMaxAnisotropy();
+    // Every ground square is drawn with one of two materials: with a photograph, or without. Each square used to
+    // have a material of its own (1,200 of them in view at the top level of detail), and the renderer sets a
+    // material up afresh, a hundred values, whenever it differs from the last one drawn: that was most of every
+    // frame. Now a square's own photograph and water mask are put on the graphics card's texture slots by hand
+    // just before it is drawn (bindTile), and what part of each it shows comes with its mesh (dress).
+    const uPhoto = { value: null }, uMask = { value: DRY.tex };
+    const surface = () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+    const mats = this.mats = [null, patch(surface(), 'ground', GROUND, { tPhoto: uPhoto, tMask: uMask }), patch(surface(), 'ground-bare', BARE, { tMask: uMask })];
+    const gl = renderer.getContext(), st = renderer.state, props = this.props = renderer.properties;
+    this.bindTile = function (r, scene, camera, geometry, material) {
+      if (material !== mats[1] && material !== mats[2]) return;         // drawn with something else (the roof lookup paints heights)
+      const n = this.userData.node;
+      // if the renderer sets the material up afresh for this draw, it takes these...
+      uPhoto.value = n.tex; uMask.value = n.wat.rec.tex;
+      // ...and if it does not (the square drawn before was ground too), the slots it used last time are filled here
+      const prog = props.get(material).currentProgram;
+      if (!prog || !prog.isReady()) return;
+      let u = prog._tile; if (!u) { const m = prog.getUniforms().map; u = prog._tile = { p: m.tPhoto, m: m.tMask }; quick(gl, m); }
+      if (u.p && u.p.cache.length && n.glTex) st.bindTexture(gl.TEXTURE_2D, n.glTex, gl.TEXTURE0 + u.p.cache[0]);
+      if (u.m && u.m.cache.length && n.glMask) st.bindTexture(gl.TEXTURE_2D, n.glMask, gl.TEXTURE0 + u.m.cache[0]);
+    };
+    // one hidden square of each kind, so both shaders are built with the rest of the page, before any ground exists
+    for (const k of [1, 2]) {
+      const g = new THREE.InstancedBufferGeometry(); g.instanceCount = 1;
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2));
+      g.setAttribute('aTileP', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); g.setAttribute('aTileM', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+      const m = new THREE.Mesh(g, mats[k]); m.visible = false; m.receiveShadow = true; m.frustumCulled = false; m.name = 'ground shader ' + k;
+      this.group.add(m);
+    }
+    // The graphics card can lose everything it holds (a driver restart). The squares' heights and photographs are no
+    // longer kept in memory once they are on the card, so the ground is asked for afresh; the browser has it cached.
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      for (const r of this.roots.values()) this.dispose(r);
+      this.roots.clear(); this.rootAt = ''; this.redo.length = 0; this.shownNodes = [];
+    });
     this._fr = new THREE.Frustum(); this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._g = {};
     this.setRoots(ORIGIN.lat, ORIGIN.lon);
   }
@@ -320,7 +435,25 @@ export class Terrain {
     t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(this.aniso, this.maxAniso);
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
     t.needsUpdate = true;
+    // onto the graphics card now (not at its first draw, when several come into view in one frame), and the decoded
+    // copy in memory is let go: a quarter of a megabyte a square, for a couple of thousand squares
+    this.renderer.initTexture(t); bmp.close?.();
     n.tex = t; n.ownsTex = true; n.photoST = new THREE.Vector3(1, 0, 0);
+  }
+  // a texture's handle on the graphics card (put there first if it is not yet)
+  onCard(tex) {
+    const p = this.props.get(tex);
+    if (p.__webglTexture === undefined || p.__version !== tex.version) this.renderer.initTexture(tex);
+    return p.__webglTexture || null;
+  }
+  // Which photograph and water mask a square shows and what part of each: set when it is built, and again when a
+  // sharper one arrives for it or for the square above that it borrows from. Nothing is rebuilt for that.
+  dress(n) {
+    const m = n.mesh, P = m.geometry.attributes.aTileP, M = m.geometry.attributes.aTileM, w = n.wat, k = n.tex ? 1 : 2;
+    P.array[0] = n.photoST.x; P.array[1] = n.photoST.y; P.array[2] = n.photoST.z; P.needsUpdate = true;
+    M.array[0] = w.s; M.array[1] = w.ox; M.array[2] = w.oy; M.needsUpdate = true;
+    m.material = this.mats[k]; this.kinds |= k;
+    n.glTex = n.tex ? this.onCard(n.tex) : null; n.glMask = this.onCard(w.rec.tex);
   }
   // no photograph of its own (open water, sharper than was photographed, or not arrived yet): its part of the one above, stretched
   borrow(n) {
@@ -344,7 +477,7 @@ export class Terrain {
       this.own(n, got);
       const down = (k) => {
         if (k !== n) { if (k.ownsTex) return; this.borrow(k); }
-        if (k.mesh) this.rebuild(k);
+        if (k.mesh) this.dress(k);
         if (k.children) for (const c of k.children) if (c.state === READY) down(c);
       };
       down(n); this.changed++;
@@ -369,10 +502,14 @@ export class Terrain {
       n.masking = false;
       if (!w && !n.parent && n.hi <= 0.5) w = { mask: new Uint8Array(16).fill(255), size: 4 };       // nothing mapped and no land in its heights: open sea
       if (!w || n.state !== READY) return;
-      n.wat = { rec: maskRecord(w.mask, w.size), ox: 0, oy: 0, s: 1 }; n.ownsWat = true; this.stats.masks++;
+      // Ground under open sea is drawn level, so a mask with sea in it (or one replacing such) changes the shape of
+      // the squares under it: those are built again a few a frame (redoSome). All at once, as it was, a mask
+      // arriving stopped the page while a hundred squares were rebuilt. Inland nothing changes shape.
+      const old = n.wat, rec = maskRecord(w.mask, w.size), reshape = hasSea(rec) || (old && hasSea(old.rec));
+      n.wat = { rec, ox: 0, oy: 0, s: 1 }; n.ownsWat = true; this.stats.masks++;
       const down = (k) => {
         if (k !== n) { if (k.ownsWat) return; k.wat = half(k.parent.wat, k.x, k.y); }
-        if (k.mesh) this.rebuild(k);
+        if (k.mesh) { this.dress(k); if (reshape) { k.redoAt = 0; this.redo.push(k); } }
         if (k.children) for (const c of k.children) if (c.state === READY) down(c);
       };
       down(n); this.changed++;
@@ -380,11 +517,10 @@ export class Terrain {
   }
 
   build(n) {
-    const V = (N + 1) * (N + 1), total = V + 4 * (N + 1);
-    const pos = new Float32Array(total * 3), uv = new Float32Array(total * 2);
+    const pos = new Float32Array(TOTAL * 3), nor = new Float32Array(TOTAL * 3);
     const F = frameAt(n.latC, n.lonC, 0, _F), inv = _I.copy(F).invert(), v = this._v;
     const y0 = n.y, zz = n.z;
-    let lo = Infinity, hi = -Infinity;
+    let lo = Infinity, hi = -Infinity, ax = Infinity, ay = Infinity, az = Infinity, bx = -Infinity, by = -Infinity, bz = -Infinity;
     for (let j = 0; j <= N; j++) {
       const lat = tileLat(y0 + j / N, zz);
       for (let i = 0; i <= N; i++) {
@@ -394,60 +530,50 @@ export class Terrain {
         if (this.flatten) h = this.flatten(lat, lon, h);
         geoToWorld(lat, lon, h, v).applyMatrix4(inv);
         pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
-        uv[k * 2] = i / N; uv[k * 2 + 1] = j / N;
+        if (v.x < ax) ax = v.x; if (v.x > bx) bx = v.x; if (v.y < ay) ay = v.y; if (v.y > by) by = v.y; if (v.z < az) az = v.z; if (v.z > bz) bz = v.z;
         if (h < lo) lo = h; if (h > hi) hi = h;
       }
     }
-    const idx = [];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const a = j * (N + 1) + i, b = a + 1, d = a + N + 1, e = d + 1;
-      idx.push(a, d, b, b, d, e);
+    // normals from the surface's own triangles, each weighted by its area (as three.js works them out)
+    const I = GRID.idx;
+    for (let t = 0; t < GRID.tris; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const cx = pos[c] - pos[b], cy = pos[c + 1] - pos[b + 1], cz = pos[c + 2] - pos[b + 2], ex = pos[a] - pos[b], ey = pos[a + 1] - pos[b + 1], ez = pos[a + 2] - pos[b + 2];
+      const nx = cy * ez - cz * ey, ny = cz * ex - cx * ez, nz = cx * ey - cy * ex;
+      nor[a] += nx; nor[a + 1] += ny; nor[a + 2] += nz; nor[b] += nx; nor[b + 1] += ny; nor[b + 2] += nz; nor[c] += nx; nor[c + 1] += ny; nor[c + 2] += nz;
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    g.computeBoundingBox();                                    // without the skirt: what the camera's distance is measured to
-    // skirts hide the cracks between neighbours of different detail
-    const nor = g.attributes.normal.array, drop = n.size / N * 1.5 + 4;
-    let s = V;
-    const edge = (k, skirtIdx) => {
-      pos[skirtIdx * 3] = pos[k * 3]; pos[skirtIdx * 3 + 1] = pos[k * 3 + 1] - drop; pos[skirtIdx * 3 + 2] = pos[k * 3 + 2];
-      uv[skirtIdx * 2] = uv[k * 2]; uv[skirtIdx * 2 + 1] = uv[k * 2 + 1];
-      nor[skirtIdx * 3] = nor[k * 3]; nor[skirtIdx * 3 + 1] = nor[k * 3 + 1]; nor[skirtIdx * 3 + 2] = nor[k * 3 + 2];
-    };
-    const strips = [
-      (i) => i,                                   // north
-      (i) => N * (N + 1) + (N - i),               // south
-      (i) => (N - i) * (N + 1),                   // west
-      (i) => i * (N + 1) + N,                     // east
-    ];
-    for (const f of strips) {
-      for (let i = 0; i <= N; i++) edge(f(i), s + i);
-      for (let i = 0; i < N; i++) { const a = f(i), b = f(i + 1), sa = s + i, sb = s + i + 1; idx.push(a, b, sa, b, sb, sa); }
-      s += N + 1;
+    for (let k = 0; k < V * 3; k += 3) { const l = Math.sqrt(nor[k] * nor[k] + nor[k + 1] * nor[k + 1] + nor[k + 2] * nor[k + 2]) || 1; nor[k] /= l; nor[k + 1] /= l; nor[k + 2] /= l; }
+    // the skirt: each edge point again, lower, with the edge's own normal
+    const drop = n.size / N * 1.5 + 4, from = GRID.from;
+    for (let e = 0; e < from.length; e++) {
+      const k = from[e] * 3, q = (V + e) * 3;
+      pos[q] = pos[k]; pos[q + 1] = pos[k + 1] - drop; pos[q + 2] = pos[k + 2]; nor[q] = nor[k]; nor[q + 1] = nor[k + 1]; nor[q + 2] = nor[k + 2];
     }
-    g.setIndex(idx);
-    g.attributes.position.needsUpdate = true;
-    g.computeBoundingSphere();
-    const mat = patch(new THREE.MeshStandardMaterial({ map: n.tex, color: 0xffffff, roughness: 0.95, metalness: 0 }), n.tex ? 'ground' : 'ground-bare', n.tex ? GROUND : BARE,
-      { uPhotoST: { value: n.photoST }, uMaskST: { value: new THREE.Vector3(n.wat.s, n.wat.ox, n.wat.oy) }, tMask: { value: n.wat.rec.tex } });
-    const m = new THREE.Mesh(g, mat);
-    this.kinds |= n.tex ? 1 : 2;
+    const g = new THREE.InstancedBufferGeometry(); g.instanceCount = 1;
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).onUpload(freeArray));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3).onUpload(freeArray));
+    g.setAttribute('uv', GRID.uv); g.setIndex(GRID.index);
+    g.setAttribute('aTileP', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); g.setAttribute('aTileM', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(ax, ay, az), new THREE.Vector3(bx, by, bz));       // without the skirt: what the camera's distance is measured to
+    g.computeBoundingSphere();                                                                          // with it: what is drawn
+    const m = new THREE.Mesh(g, this.mats[1]);
     m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = false; m.visible = false;
-    m.userData.node = n;
+    m.userData.node = n; m.onBeforeRender = this.bindTile;
     n.mesh = m; n.lo = lo; n.hi = hi;
+    this.dress(n);
     n.place();
     this.group.add(m);
     this.stats.tiles++;
   }
+  // a square's mesh off the page (the triangle list and the 0-to-1 coordinates are every square's: they are taken
+  // off it first, or disposing of one square would take them off the graphics card for all)
+  drop(m) { const g = m.geometry; this.group.remove(m); g.setIndex(null); g.deleteAttribute('uv'); g.dispose(); this.stats.tiles--; }
 
   // the same tile again with what is now known (a sharper water mask, a runway to make room for)
   rebuild(n) {
     const old = n.mesh; if (!old) return;
     const shown = old.visible;
-    this.group.remove(old); old.geometry.dispose(); old.material.dispose(); n.mesh = null; this.stats.tiles--;
+    this.drop(old); n.mesh = null;
     this.build(n); n.mesh.visible = shown;
   }
   // every loaded tile that reaches within `radius` metres of a place is built again (a runway has been laid there)
@@ -487,12 +613,10 @@ export class Terrain {
   dispose(n) {
     if (n.children) { for (const c of n.children) this.dispose(c); n.children = null; }
     n.abort?.abort(); n.abort = null;
-    if (n.mesh) {
-      this.group.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.material.dispose(); n.mesh = null; this.stats.tiles--;
-    }
+    if (n.mesh) { this.drop(n.mesh); n.mesh = null; }
     if (n.ownsTex && n.tex) { n.tex.dispose(); n.tex.image?.close?.(); }
     if (n.ownsWat && n.wat) n.wat.rec.tex.dispose();
-    n.tex = null; n.dem = null; n.wat = null; n.ownsTex = n.ownsDem = n.ownsWat = false; n.state = NONE;
+    n.tex = null; n.glTex = null; n.glMask = null; n.dem = null; n.wat = null; n.ownsTex = n.ownsDem = n.ownsWat = false; n.state = NONE;
     n.bare = false; n.miss = 0; n.missed = 0;
   }
 
@@ -505,12 +629,19 @@ export class Terrain {
   }
 
   update(camera, viewportH) {
-    this.frame++;
     this.redoSome();
+    // The tree is walked 90 times a second at most: on a 160 Hz screen that is every other frame, which is plenty
+    // (nothing shown changes that fast), and the counts below that are in walks keep their meaning in seconds (a
+    // square not needed for 600 of them is let go: 4 seconds at 160 a second was fetching the same ground twice).
+    const walked = performance.now();
+    if (walked - this._walk < 11) return;
+    this._walk = walked;
+    this.frame++;
     const fr = this._fr; fr.setFromProjectionMatrix(this._m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const pxK = viewportH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     const splitK = (DS * this.errPx) / pxK;                    // split while tile size > splitK * distance
     const cam = camera.position, show = [];
+    const filter = this.grazing ? 1.5 * Math.min(this.aniso, this.maxAniso) * Math.max(this.errPx, 1) : 0;      // (half as far again as the filter's reach, for safety; and a level that draws the ground softer anyway has that much further to go before the reach is what limits it)
     // how the camera is moving (a cut or a move of the origin is not movement), and where it will be shortly
     const now = performance.now(), dtv = (now - this._t) / 1000; this._t = now;
     if (this._had && dtv > 0.002 && dtv < 0.3) { const v = this._dv.copy(cam).sub(this._last).divideScalar(dtv); if (v.length() < 600) this.vel.lerp(v, Math.min(dtv * 4, 1)); else this.vel.set(0, 0, 0); }
@@ -522,8 +653,8 @@ export class Terrain {
     const visit = (n) => {
       n.seen = this.frame;
       if (n.state !== READY) return;
-      let d = n.box.distanceToPoint(cam);
-      if (ahead && d > 20) d = Math.min(d, n.box.distanceToPoint(a1), n.box.distanceToPoint(a2));
+      let d = boxDist(n.box, cam);
+      if (ahead && d > 20) d = Math.min(d, boxDist(n.box, a1), boxDist(n.box, a2));
       d = Math.max(d, 1);
       const inView = fr.intersectsBox(n.box);
       if (n.z === MASK_NEAR_Z && d < this.maskNear && this.water && !n.ownsWat && !n.masking && !n.dry && inView) { if (allSea(n.wat)) n.dry = true; else this.mask(n); }
@@ -531,7 +662,17 @@ export class Terrain {
       // Split while a photo pixel covers more than `errPx` screen pixels. Ground that is out of view but close is
       // kept too, a level or so coarser, so a turn of the head or of the aircraft does not find it blurred. A tile
       // with no photograph of its own is not split past the level the heights give out at: there is nothing to gain.
-      const over = n.size / (splitK * d);
+      let over = n.size / (splitK * d);
+      // Ground seen at a shallow angle is squashed on screen: one photo pixel across is many along the line of
+      // sight, and the card's filter only reaches `aniso` of them. Past that it reads a blurrier level of the photo
+      // whatever is loaded, so a square is asked for only as sharp as can be shown. The angle is the one the ground
+      // itself is seen at: how far below the camera it lies, less the Earth's curve (at the horizon it is nil), plus
+      // the square's own slope, so a hillside facing the camera keeps its detail. From 260 m up over flat country
+      // this takes hold 4 km out and was two fifths of all the squares; past the horizon it was every one of them.
+      if (filter && d > 200) {
+        const k = filter * (Math.max(cam.y - n.box.min.y, n.box.max.y - cam.y, 0) / d - d / 6371000 + (n.hi - n.lo) / n.size);
+        if (k < 1) over *= Math.max(k, 0.0625);
+      }
       const want = n.z < this.maxZ && !(n.bare && n.z >= 15) && (inView ? over > 1 : d < this.around && over > this.aroundK);
       if (want) {
         if (!n.children) n.children = [0, 1, 2, 3].map((q) => new Node(n.z + 1, n.x * 2 + (q & 1), n.y * 2 + (q >> 1), n));
@@ -638,19 +779,21 @@ export class GroundBake {
   // on screen. Built at its first use it stopped the page for most of a second, so it is built in the background
   // first, and until it is ready the copy is left as it is.
   ready() {
-    const want = this.terrain.kinds;
-    if (want === this.kinds) return want > 0;
+    if (this.kinds) return this.terrain.kinds > 0;
     if (this.building) return false;
-    const r = this.renderer, L = this.levels[0], prev = r.getRenderTarget();
+    const r = this.renderer, L = this.levels[0], prev = r.getRenderTarget(), probe = new THREE.Group();
+    const own = this.terrain.group.children.filter((o) => o.name.startsWith('ground shader'));
+    for (const o of own) probe.add(o);
     r.setRenderTarget(L.rt);
-    const mats = r.compile(this.terrain.group, L.cam);
+    const mats = r.compile(probe, L.cam);
     r.setRenderTarget(prev);
+    for (const o of own) this.terrain.group.add(o);
     const progs = new Set();
     for (const m of mats) { const pr = r.properties.get(m).currentProgram; if (pr) progs.add(pr); }
-    this.building = want;
+    this.building = 3;
     const poll = () => { for (const pr of progs) if (pr.isReady()) progs.delete(pr); if (progs.size) setTimeout(poll, 20); else { this.kinds = this.building; this.building = 0; } };
     poll();
-    return this.kinds === want;
+    return false;
   }
 
   reset() { for (const L of this.levels) { L.cx = 1e9; L.cz = 1e9; L.last = -1e9; } }

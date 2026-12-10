@@ -12,7 +12,7 @@ import { grab, fetchBin, clearMaterial } from './jet.js';
 import { NOISE, FINE, GLOSS, finish } from './finish.js';
 import { shadowProxies } from './merge.js';
 
-const MODEL_V = 3;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
+const MODEL_V = 4;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
 const D2R = Math.PI / 180;
 const LIMIT = { ail: 20, elev: 20, rud: 22, sweep: 60, flap: 30 };      // degrees
 export const AD1_VIEW = { dist: 19, height: 3.3, min: 10.5, size: 1.9 };      // the chase camera's arm for an aircraft 11.8 m long

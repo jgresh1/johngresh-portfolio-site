@@ -12,9 +12,15 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3
 const PI = Math.PI, H = PI / 2;
 
 // a box with rounded edges (a unit cube's grid pushed out to a sphere at each corner, the middle of each face left flat)
+// (The unit cube's grid is made once for each count of segments and copied: the hangar asks for hundreds of these,
+// and building a cube and unpacking its index each time was a sixth of a second of a slow computer's start-up.)
+const RBOX = new Map();
 export function rbox(w, h, d, r = 0.012, seg = 1) {
   r = Math.max(Math.min(r, w / 2, h / 2, d / 2) - 1e-5, 1e-5);
-  const n = seg * 2 + 1, g = new THREE.BoxGeometry(1, 1, 1, n, n, n).toNonIndexed();
+  const n = seg * 2 + 1;
+  let T = RBOX.get(n); if (!T) { const t = new THREE.BoxGeometry(1, 1, 1, n, n, n).toNonIndexed(); T = { p: t.attributes.position.array, uv: t.attributes.uv.array }; RBOX.set(n, T); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(T.p.slice(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(T.p.length), 3)); g.setAttribute('uv', new THREE.BufferAttribute(T.uv.slice(), 2));
   const P = g.attributes.position.array, N = g.attributes.normal.array, hs = 0.5 / n, bx = w / 2 - r, by = h / 2 - r, bz = d / 2 - r;
   for (let i = 0; i < P.length; i += 3) {
     const sx = Math.sign(P[i]), sy = Math.sign(P[i + 1]), sz = Math.sign(P[i + 2]);

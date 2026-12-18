@@ -21,20 +21,20 @@ import { setOrigin, moveOrigin, worldToGeo, geoToWorld, destination } from './ge
 import { NET, SRC, creditsHtml, creditsText } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
-import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu42';
-import { Flight, SPEC, AD1, PULQUI } from './fly/flight.js?v=pu35';
+import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu46';
+import { Flight, SPEC, AD1, PULQUI } from './fly/flight.js?v=pu46';
 import { loadAD1, AD1_VIEW } from './fly/ad1.js';
 import { FINE } from './fly/finish.js';
-import { Effects, heatOf, topSpeed } from './fly/fx.js?v=pu33';
+import { Effects, heatOf, topSpeed } from './fly/fx.js?v=pu46';
 import { Rig } from './fly/chase.js';
 import { directBeam } from './fly/lighting.js?v=pu36';
-import { FlightDeck } from './fly/deck.js?v=pu35';
+import { FlightDeck } from './fly/deck.js?v=pu46';
 import { Input, padNav } from './fly/input.js?v=pu33';
 import { Sound } from './fly/sound.js?v=pu33';
 import { tireContact } from './fly/hall.js?v=pu33';
 import { Hangar } from './fly/hangar.js?v=pu33';
 import { Optics } from './fly/optics.js?v=pu33';
-import { Film, T as FILM } from './fly/film.js?v=pu33';
+import { Film, T as FILM } from './fly/film.js?v=pu46';
 import { Arrival } from './fly/arrive.js?v=pu33';
 import { Roofs } from './fly/roofs.js';
 import { MiniMap } from './fly/minimap.js';
@@ -389,6 +389,7 @@ async function boot() {
       camera.layers.set(1); camera.near = nearJet; camera.far = 1500; camera.updateProjectionMatrix();
       renderer.render(scene, camera);
       fx.draw(renderer, camera);
+      if (plane==='pulqui') fx.drawNene(renderer,camera,jet,ATMO.night);
       camera.layers.set(0); renderer.autoClear = true;
     }
   }
@@ -448,8 +449,13 @@ async function boot() {
     hangar.reflection.draw(hangar,still,!STAGE.lite && STAGE.k >= .75 && expo>.005);
     if (still && hangar.env === STAGE.env && STAGE.hold-- > 0) renderer.shadowMap.autoUpdate = false; else { STAGE.env = hangar.env; STAGE.hold = 30; }
     renderer.toneMappingExposure = expo;
-    if (optics && !STAGE.lite && STAGE.k>=.99 && !renderer.getScissorTest()) optics.draw(hangar);
+    const useLens=optics && !STAGE.lite && STAGE.k>=.99 && !renderer.getScissorTest();
+    if (useLens) optics.draw(hangar);
     else renderer.render(hangar.scene, hangar.camera);
+    if (plane==='pulqui' && !still && expo>.008 && hangar.camera.position.z>jet.root.position.z+3.5) {
+      const depth=useLens && optics.size.x*optics.size.y<=4350000 ? optics.rt.depthTexture : null;
+      fx.drawNene(renderer,hangar.camera,jet,.08,depth);
+    }
     renderer.shadowMap.autoUpdate = true;
   }
   // A card that cannot draw the hangar smoothly (most frames over 36 ms, under about 28 a second, for two seconds on
@@ -914,7 +920,7 @@ async function boot() {
   $('inspectPu').onclick = () => {
     if (mode !== 'title' || inspection.open) return;
     inspection.showModal();
-    booth.src = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar';
+    booth.src = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar&v=pu46';
     $('closeInspection').focus();
   };
   $('closeInspection').onclick = () => inspection.close();

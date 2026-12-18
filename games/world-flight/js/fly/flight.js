@@ -15,7 +15,7 @@
 // Body frame: -Z forward, +Y up, +X starboard. World: x east, y up, z south (geo.js).
 import { Vector3, Quaternion } from '../../vendor/three.module.js';
 
-import { PulquiSystems } from './systems.js?v=pu35';
+import { PulquiSystems } from './systems.js?v=pu46';
 
 const G = 9.81, D2R = Math.PI / 180;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);

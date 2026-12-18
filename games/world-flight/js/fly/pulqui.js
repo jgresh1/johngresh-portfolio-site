@@ -5,10 +5,12 @@ import * as THREE from 'three';
 import { ATMO, patch } from '../atmo.js';
 import { navigationLenses } from './lighting.js?v=pu36';
 import { Jet, fetchBin, clearMaterial, NOISE } from './jet.js';
+import { neneFlowSpeed, rotorOptics } from './nene.js?v=pu46';
+import { poseAviator } from './pulqui-crew.js?v=pu46';
 import { ShadowProxy } from './merge.js';
 
 export const PULQUI_VIEW = { dist: 18.35, height: 3.84, min: 9.5, size: 1.98, trackingShot: true };
-export const PULQUI_VERSION = 1;
+export const PULQUI_VERSION = 2;
 const D = Math.PI / 180, TAU = Math.PI * 2;
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const body = new THREE.Matrix4().makeBasis(Z, X, Y);
@@ -84,14 +86,16 @@ async function texture(bytes, rec) {
   return t;
 }
 
-const finishShader = (cut, fine) => ({
+const finishShader = (cut, fine, running) => ({
   vertPars: `attribute vec4 finish; varying vec4 pFinish; varying vec3 pLocal;
     ${cut ? 'attribute float sectionDistance; varying float pSection;' : ''}`,
   vert: `pLocal = position; pFinish = finish; ${cut ? 'pSection = sectionDistance;' : ''}`,
   fragPars: `${fine ? NOISE : ''}
     varying vec4 pFinish; varying vec3 pLocal;
     ${cut ? 'varying float pSection;' : ''}
-    uniform float puCut, puPower, puDial, puGear, puPulse, puHeat;
+    uniform vec3 puExposure;
+    ${running ? rotorOptics : ''}
+    uniform float puCut, puPower, puDial, puGear, puPulse, puHeat, puSoak;
     uniform vec4 puLight, puWarn, puState;
     uniform float puCabin, puMotor, puDuct, puSweep, puLayer, puOpen, puBay;`,
   color: `
@@ -103,13 +107,39 @@ const finishShader = (cut, fine) => ({
     diffuseColor.rgb *= vColor.rgb;
     diffuseColor.a *= pFinish.a;
     float pMark = floor(255.*pFinish.b+.5);
+    ${running ? `
+    if (puExposure.z<=155.) discard;
+    float warm=float(pMark>75.5);
+    float cover=smoothstep(155.,1285.,puExposure.z)*(.996-.212*exp(-puExposure.z/1700.));
+    diffuseColor.a=min(.998,cover*(1.+.021*warm));
+    diffuseColor.rgb*=exposeWheel(vec3(pLocal.x,pLocal.z,-pLocal.y),puExposure,warm);
+    ` : ''}
     float pNoise = 0.;
     ${fine ? `
       float broad = kfbm(pLocal * 3.9) - .5;
       float patina = kfbm(pLocal * 95.) - .5;
       pNoise = (broad + .37*patina) * (.24 + .52*pFinish.g + .57*puMotor);
+      // Close views show woven fibres on the harness and small pebbles
+      // in the gloves and leather seat. Fade when the weave is subpixel.
+      if (pMark==79. || pMark==80.) {
+        float fibre=1.-smoothstep(.00028,.002,length(fwidth(pLocal)));
+        float grain=kfbm(pLocal*465.)-.5;
+        pNoise+=grain*.61;
+        if (pMark==79.) {
+          vec2 uv=vec2(pLocal.x-pLocal.y,pLocal.z+.31*pLocal.y);
+          pNoise+=fibre*.17*sin(uv.x*5110.)*sin(uv.y*4130.);
+        }
+      }
+      if (pMark==77.) pNoise*=.1;
       diffuseColor.rgb *= clamp(1.+pNoise*.24,.78,1.17);
     ` : ''}
+    // Occlusion under the cockpit coaming and the helmet brow.
+    if (puCabin>.5) {
+      if (pMark==78.) diffuseColor.rgb*=vec3(.62,.68,.77);
+      if (pMark==79.) diffuseColor.rgb*=vec3(.43,.49,.52);
+      if (pMark==80.) diffuseColor.rgb*=vec3(.5,.5,.54);
+      if (pMark==77.) diffuseColor.rgb*=.68;
+    }
     if (!gl_FrontFacing && puMotor<.5 && abs(puDuct)<.5) {
       #ifdef USE_MAP
         if (puCabin < .5) diffuseColor.rgb = vec3(.155,.166,.131);
@@ -157,14 +187,35 @@ const finishShader = (cut, fine) => ({
       float bounce = (.075+.212*viewToLip) * (1.-.9*uNight);
       totalEmissiveRadiance += diffuseColor.rgb * bounce * vec3(.87,.943,1.);
     }
-    if (puDuct<-.5 && puOpen<.5)
+    if (puDuct<-.5 && puOpen<.5) {
       totalEmissiveRadiance += diffuseColor.rgb * (.15-.12*uNight);
+      // Only the deep end of the pipe sees incandescent turbine hardware.
+      float distanceToWheel=max(0.,pLocal.x-.73);
+      totalEmissiveRadiance += vec3(1.,.245,.053) * (.39*puSoak) * exp(-1.385*distanceToWheel);
+    }
     // Soft light reflected from the apron reaches the down-facing walls
     // of the gear bays, with the deeper ribs and hoses still in shade.
     if (puBay>.01)
       totalEmissiveRadiance += diffuseColor.rgb * puBay * (.12+.084*max(0.,-vWn.y)) * (1.-.92*uNight);
     if (cutting) totalEmissiveRadiance += vec3(1.4,.62,.135) * (1.-smoothstep(.003,.034,abs(cutGap)));
-    if (pMark==70.) totalEmissiveRadiance += vec3(1.,.245,.035) * puHeat;
+    // The flame is recessed behind the perforations. Its uneven light
+    // travels down each can. Heat stain on the cone decays with EGT.
+    if (pMark==70. && puHeat>0.) {
+      float phase = puExposure.y;
+      float around = dot(pLocal.yz,vec2(18.3,32.44));
+      float core = sin(37.*pLocal.x + around - phase + .91*sin(around));
+      float gas = cos(55.*pLocal.x - 2.*phase + sin(pLocal.y*65.+phase) + core);
+      float flicker = .878+.124*core+.106*gas;
+      totalEmissiveRadiance += vec3(1.,.206+.132*flicker,.026+.035*core*core) * puHeat*flicker;
+    }
+    if (pMark==81.) {
+      float cone = pLocal.x/.809;
+      float fade = smoothstep(1.16,1.478,cone);
+      totalEmissiveRadiance += vec3(.094,.036,.013) * puSoak * (1.-.79*fade);
+    }
+    if (pMark==82.||pMark==76.)
+      totalEmissiveRadiance += vec3(.189,.052,.014) * puSoak * (.9+.11*cos(46.*length(pLocal.yz)));
+    if (pMark==83.) totalEmissiveRadiance += vec3(.048,.012,.002) * puSoak;
     if (pMark==71.) totalEmissiveRadiance += vec3(1.,.87,.65) * puGear * puPower * puLight.y * 3.;
     if (pMark==72.) totalEmissiveRadiance += vec3(1.,.05,.011) * puPulse;
     if (pMark==73.) totalEmissiveRadiance += diffuseColor.rgb * puPower * puLight.x * 4.;
@@ -184,7 +235,7 @@ const finishShader = (cut, fine) => ({
     if (uNight>.01 && puCabin<.5 && puMotor<.5 && puDuct==0. && puSweep>8.) {
       float upSky=.54+.46*max(0.,vWn.y);
       totalEmissiveRadiance += diffuseColor.rgb * uNight * (.043*upSky);
-      vec3 lampDelta=pLocal-vec3(-.875,0.,.952);
+      vec3 lampDelta=pLocal-vec3(-.28,0.,.957);
       totalEmissiveRadiance += vec3(.18,.002,.001)*puPulse*uNight*exp(-9.*dot(lampDelta,lampDelta));
     }
     totalEmissiveRadiance += diffuseColor.rgb * (.047*puCabin + .075*puMotor + .24*puOpen*abs(puDuct));
@@ -236,27 +287,39 @@ class PulquiModel {
     this.eye = new THREE.Vector3(-2.655, 0, 1.122).applyMatrix4(body);
     this.tris = 0; this.parts = {}; this.materials = []; this.glass = [];
     this.batches = []; this.joints = []; this.gear = -1; this.mode = '';
-    this.u = { puCut: one(0), puSweep: one(12), puOpen: one(0), puPower: one(0), puDial: one(0), puGear: one(1), puPulse: one(0), puHeat: one(0),
+    this.u = { puExposure: one(new THREE.Vector3()), puCut: one(0), puSweep: one(12), puOpen: one(0), puPower: one(0), puDial: one(0), puGear: one(1), puPulse: one(0), puHeat: one(0), puSoak: one(0),
       puLight: one(new THREE.Vector4()), puWarn: one(new THREE.Vector4()), puState: one(new THREE.Vector4()) };
     this.tmp = new THREE.Quaternion(); this.tmp2 = new THREE.Quaternion();
+    // Keep the seat, stick, pedals and throttle in the aircraft's original
+    // coordinates. The crew has a single basis change, then 13 local joints.
+    this.crewRig = {};
+    this.pilot = new THREE.Group(); this.pilot.name = 'Test pilot';
+    this.pilot.rotation.x = Math.PI/2;
+    this.model.add(this.pilot);
     for (const r of man.rig) {
       const pivot = new THREE.Group(); pivot.name = r.name;
       pivot.position.fromArray(r.pose); pivot.quaternion.fromArray(r.pose, 3); pivot.scale.fromArray(r.pose, 7);
       const p = { ...r, pivot, at: pivot.position.clone(), q: pivot.quaternion.clone(), axis: r.axis && v(r.axis) };
-      this.parts[r.name] = p; this.joints.push(p); this.model.add(pivot);
+      this.parts[r.name] = p; this.joints.push(p);
+      if (r.kind === 'crew') {
+        pivot.position.set(0,0,0); pivot.rotation.set(0,0,0); pivot.scale.setScalar(1);
+        this.crewRig[r.key] = pivot; this.pilot.add(pivot);
+      } else this.model.add(pivot);
     }
     const palette = man.materials.map(({ rgb, p }) => [...rgb.map(x => Math.round(255 * Math.sqrt(clamp(x)))), Math.round(255*p[0]), Math.round(255*p[1]), p[2], Math.round(255*p[3])]);
     const cache = new Map();
     for (const g of man.groups) {
       const { kind, tex, clear, alpha } = g, clip = !!g.clip;
-      const inside = kind === 'cabin' || kind === 'instruments';
-      const metal = kind === 'engine' || kind === 'exhaust';
+      const inside = kind === 'cabin' || kind === 'instruments' || kind === 'crew' || kind === 'emptyBelts';
+      const helmet = kind === 'crew' && this.joints[g.anchor]?.key === 'head';
+      const running=kind==='rotorBlur';
+      const metal = kind === 'engine' || kind === 'exhaust' || running;
       const paint = !clear && (kind === 'wing' || kind === 'skin' || (kind === 'outer' && tex >= 0));
-      const fine = this.lod === 'hi' && (paint || metal || inside || kind === 'gear' || kind === 'ribs');
+      const fine = !running && this.lod === 'hi' && (paint || metal || inside || kind === 'gear' || kind === 'ribs');
       const duct = kind === 'intake' ? 1 : kind === 'duct' ? -1 : 0;
       const bay = kind === 'well' ? 1 : kind === 'gear' ? .57 : 0;
       const layer = (g.bits & 3) === 1 ? 1 : (g.bits & 3) === 2 ? -1 : 0;
-      const key = [tex, clear, alpha, clip, paint, inside, metal, fine, duct, layer, bay].join('/');
+      const key = [tex, clear, alpha, clip, paint, inside, metal, fine, duct, layer, bay, running, helmet].join('/');
       let m = cache.get(key);
       if (!m) {
         if (clear && !inside) {
@@ -264,12 +327,12 @@ class PulquiModel {
           m.userData.envK = .78; m.forceSinglePass = true;
         } else {
           const opt = { side: THREE.DoubleSide, color: 0xffffff, vertexColors: true,
-            map: maps[tex] || null, roughness: .32, metalness: .22, transparent: clear, depthWrite: !clear,
+            map: maps[tex] || null, roughness: .32, metalness: .22, transparent: clear || running, depthWrite: !clear,
             alphaTest: alpha, forceSinglePass: true };
-          m = paint && fine ? new THREE.MeshPhysicalMaterial({ ...opt, clearcoat: .68, clearcoatRoughness: .148 }) : new THREE.MeshStandardMaterial(opt);
-          patch(m, 'jet-pulqui-' + Number(clip) + Number(fine), finishShader(clip, fine),
+          m = (paint || helmet) && fine ? new THREE.MeshPhysicalMaterial({ ...opt, clearcoat: helmet ? .32 : .68, clearcoatRoughness: helmet ? .101 : .148 }) : new THREE.MeshStandardMaterial(opt);
+          patch(m, 'jet-pulqui-' + Number(clip) + Number(fine) + Number(running), finishShader(clip, fine, running),
             { ...this.u, puCabin: one(+inside), puMotor: one(+metal), puDuct: one(duct), puLayer: one(layer), puBay: one(bay) });
-          m.userData.envK = duct > 0 ? .47 : duct < 0 ? .127 : inside ? .51 : metal ? 1.19 : 1;
+          m.userData.envK = duct > 0 ? .47 : duct < 0 ? .16 : helmet ? 1.2 : inside ? .51 : metal ? 1.19 : 1;
         }
         cache.set(key, m); this.materials.push(m);
       }
@@ -277,9 +340,10 @@ class PulquiModel {
       const mesh = new THREE.Mesh(geo, m);
       const r = this.joints[g.anchor];
       mesh.name = 'Pulqui:' + kind; mesh.receiveShadow = !clear && !inside; mesh.castShadow = false;
+      if (running) mesh.renderOrder=3;
       if (clear) { this.glass.push(mesh); mesh.renderOrder = inside ? 17 : 20; }
       (r?.pivot || this.model).add(mesh);
-      if (!clear && !inside && !['lines','well','duct','intake'].includes(kind)) shadow(mesh);
+      if (!running && !clear && !inside && !['lines','well','duct','intake'].includes(kind)) shadow(mesh);
       if (r?.key === 'attitude' && geo.attributes.uv) {
         this.horizon = geo.attributes.uv; this.horizonBase = this.horizon.array.slice();
       }
@@ -301,12 +365,8 @@ class PulquiModel {
       }
       this.batches.push({ g, mesh, r, exposed }); this.tris += g.t;
     }
-    // The period pilot shares the game's existing hand, leather and fabric resources.
-    this.pilot = new THREE.Group(); this.pilot.name = 'Test pilot';
-    const person = jet.newPilot(); this.head = person.userData.head;
-    this.pilot.add(person); this.pilot.scale.setScalar(.99);
-    this.pilot.position.set(-4.663, 0, -.656);
-    this.model.add(this.pilot); this.materials.push(...person.userData.materials);
+    this.head = this.crewRig.head;
+    poseAviator(THREE, this.crewRig, 0, 0, .24, 0, 0, 0);
     this.lenses=navigationLenses(this.u,ATMO.uniforms.uNight);
     this.lenses.visible=false;
     this.model.add(this.lenses);
@@ -318,7 +378,7 @@ class PulquiModel {
   // survive a cut or a return to the runway, including in the light build.
   select(mode, inside, gear, close = false) {
     const mask = ({ whole: 1, reveal: 3, cutaway: 2, engine: 4, section: 8 })[mode] || 1;
-    const key = mode + '/' + inside + '/' + (gear > .002) + '/' + close;
+    const key = mode + '/' + inside + '/' + (gear > .002) + '/' + close + '/' + this.jet.aboard;
     if (this.lastSelect === key) return;
     this.lastSelect = key; this.mode = mode; this.u.puCut.value = +(mask === 8);
     let rendered = 0;
@@ -335,10 +395,12 @@ class PulquiModel {
         for (const child of mesh.children) if (child.isShadowProxy) child.visible = mask !== 1;
       }
       if (mask === 1) {
-        if (inside && ['well','exhaust','duct','intake','gear'].includes(k)) show = false;
+        if (inside && ['well','exhaust','rotorBlur','duct','intake','gear'].includes(k)) show = false;
         if (k === 'instruments' && !(inside || close)) show = false;
         if (gear <= .002 && (k === 'well' || r?.stow)) show = false;
       }
+      if (k === 'emptyBelts' && this.jet.aboard) show = false;
+      if (k === 'crew' && (inside || !this.jet.aboard)) show = false;
       mesh.visible = show;
       if (show) rendered += count;
     }
@@ -368,13 +430,17 @@ class PulquiModel {
     this.u.puSweep.value = opening ? -5.95 + 12.4*c.reveal : 12;
     this.select(opening ? 'reveal' : c.exhibit || 'whole', this.jet.inside, gear, c.close || false);
     this.setGear(gear, c.rolled);
-    this.head.rotation.y = -(c.look || 0)*.57;
+    if (this.pilot.visible && !this.jet.inside) poseAviator(THREE, this.crewRig, c.ail, c.elev, c.thr, c.rud, clamp(-c.look-.29*c.rud,-1,1), .23*c.elev);
     const s = this.u, sys = f?.systems, sw = sys?.switches;
     const bus = sys ? +sys.bus : on;
     this.lenses.visible=!!(sys && bus && !this.jet.inside && c.exhibit==='whole');
     s.puPower.value = bus;
+    s.puExposure.value.set(rotor,c.glintAngle||0,c.shaftRPM||0);
     s.puDial.value = bus * (sw ? sw.panel*sw.dimmer*1.4 : 1) * (.34 + this.jet.uLamp.value * .35);
-    s.puHeat.value = on * (.09 + 1.2*spool*spool);
+    const n1=clamp(c.shaftRPM/12300);
+    const burning=sys ? +sys.burning : clamp((c.shaftRPM-1050)/1150);
+    s.puHeat.value = burning*(.47+4.3*Math.pow(n1,1.92));
+    s.puSoak.value = sys ? clamp((sys.egt-205)/469)**1.58 : burning*(.145+.855*n1*n1);
     s.puPulse.value = bus * (sw?.beacon ?? 1) * ((c.age || 0) % 1.08 < .094 ? 4.4 : 0);
     s.puGear.value = +(gear > .985);
     s.puLight.value.set(sw?.nav ?? 1, sw?.landing ?? 1, sw?.flood ?? 0, +(gear>.015 && gear<.985));
@@ -383,7 +449,7 @@ class PulquiModel {
     const alt = Math.max(0, f?.pos.y || 0), bank = sys?.gyroBank ?? (f?.bank || 0), pitch = sys?.gyroPitch ?? (f?.pitch || 0);
     const read = { speed: (f?.V || 0)*3.6, climb: f?.vs || 0,
       fuel: Math.max(0,1150-(c.fuelUsed || 0)), oil: (2.4+spool*3.91)*on,
-      rpm: (3500+8800*spool)*on, egt: 18+(340+320*spool)*on, pressure: 136*on,
+      rpm: (2500+9800*spool)*on, egt: 18+(340+320*spool)*on, pressure: 136*on,
       volt: 28*on, amps: 11*on, alt: alt%1000 };
     if (sys) {
       read.fuel=sys.indicatedFuel; read.rpm=sys.rpm; read.egt=sys.indicatedTemp;
@@ -395,9 +461,18 @@ class PulquiModel {
     const column = this.tmp, q2 = this.tmp2;
     for (const r of this.joints) {
       const a = r.pivot;
-      if (r.kind === 'gear') continue;
+      if (r.kind === 'gear' || r.kind === 'crew') continue;
       if (r.kind === 'rotor') { a.quaternion.copy(r.q).multiply(column.setFromAxisAngle(X, rotor)); continue; }
-      if (r.kind === 'hood') { a.position.copy(r.at); a.position.x += ctl.canopy*.946; a.position.z += ctl.canopy*.131; continue; }
+      if (r.kind === 'carriage') {
+        const samples = this.man.gear, u=clamp(ctl.canopy);
+        let i=1; while(i<samples.length-1 && samples[i]<u) ++i;
+        const t=(u-samples[i-1])/(samples[i]-samples[i-1]), b=r.keys[i-1], d=r.keys[i];
+        const at=j=>b[j]+t*(d[j]-b[j]);
+        a.position.set(at(0),at(1),at(2)); a.scale.set(at(7),at(8),at(9));
+        a.quaternion.fromArray(b,3).slerp(column.fromArray(d,3),t);
+        continue;
+      }
+      if (r.kind === 'hood') { a.position.copy(r.at); a.position.x += ctl.canopy*.946; a.position.z += ctl.canopy*.08+.019*(1-(1-ctl.canopy)**7); continue; }
       if (r.kind === 'dial') {
         const angle = r.key === 'alt10' ? -TAU*(alt/10000%1) : r.key === 'heading' ? (sys?.gyroHeading ?? (f?.heading || 0))*D :
           r.key === 'attitude' ? bank : -D*(r.start+r.sweep*clamp((read[r.key] || 0)/r.max+r.zero));
@@ -407,7 +482,7 @@ class PulquiModel {
           r.key==='gear' && f ? +f.gearDown : sw?.[r.key] ?? ctl[r.key] ?? on;
         a.quaternion.copy(r.q);
         switch (r.motion) {
-          case 'column': a.quaternion.multiply(column.setFromAxisAngle(X,-c.ail*.28)).multiply(q2.setFromAxisAngle(Y,c.elev*.225)); break;
+          case 'column': a.quaternion.multiply(column.setFromAxisAngle(X,-c.ail*.153)).multiply(q2.setFromAxisAngle(Y,c.elev*.185)); break;
           case 'pedal': a.position.x = r.at.x + (r.key === 'portPedal' ? 1 : -1)*c.rud*.053; break;
           case 'quadrant': a.rotateX(.551-1.114*c.thr); break;
           case 'lever': a.rotateX((val-.5)*1.27); break;
@@ -438,11 +513,21 @@ export class PulquiJet extends Jet {
     c.canopy = options.canopy ?? f?.systems?.canopy ?? 0;
     c.fuelUsed = f?.fuelUsed || 0;
     c.brake = options.brake ?? f?.systems?.brake ?? f?.input.brake ?? 0;
-    c.rotor = options.rotor ?? (((c.rotor || 0) + dt * c.power * (2.1 + c.spool * 7.8)) % TAU);
+    const rpm=clamp(f?.systems?.rpm ?? (2500+9800*c.spool)*c.power,0,12300);
+    const mean=.5*((c.shaftRPM ?? rpm)+rpm);
+    c.rotor=options.rotor ?? ((c.rotor||0)+dt*TAU*mean/60)%TAU;
+    c.jetTravel = options.jetTravel ?? ((c.jetTravel||0)+dt*.5*(neneFlowSpeed(c.shaftRPM??rpm)+neneFlowSpeed(rpm)))%4096;
+    c.shaftRPM=rpm;
+    c.glintAngle=options.glintAngle ?? ((c.glintAngle||0)+dt*(3+36*rpm/12300)*clamp(rpm/1260))%TAU;
     if (f?.systems?.switches.trim) {
       options = { ...options, pitch:clamp((options.pitch||0)+f.systems.switches.trim*.108,-1,1) };
     }
     super.pose(dt, options);
+  }
+  board(on) {
+    if (this.aboard === on) return;
+    super.board(on);
+    this.active?.apply(this.ctl);
   }
   cockpit(on) {
     if (this.inside === on) return;

@@ -18,6 +18,7 @@
 // real lamps, a real sun through real doors, a lens that stops down for daylight, a flare when the sun is in frame.
 // Everything is a function of the film's time, so any moment can be drawn on its own (film.at(t)).
 import * as THREE from 'three';
+import { neneFlowSpeed } from './nene.js?v=pu46';
 import { CITIES } from '../places.js';
 import { dirOf } from '../globe.js';
 
@@ -35,6 +36,28 @@ export const T = (() => { const at = {}; let t = 0; for (const k of ORDER) { at[
 T.lamps = [T.dark + 1.0, T.dark + 1.9, T.dark + 2.8, T.dark + 3.7];
 T.start = T.vertigo + 0.5;                                // the engine is lit
 T.doorA = T.doors + 0.5; T.doorB = T.doors + 5.7; T.roll = T.doors + 3.7;
+// The film can be scrubbed or sampled out of order. Integrate the same
+// rpm ramp at 120 Hz once and interpolate accumulated (unwrapped) phase.
+const introDrive = t => .34 * ease(seg(t,T.start,T.start+4.4)) + .2 * ease(seg(t,T.roll-.8,T.roll+1.8));
+const neneStart = t => ease(seg(t,T.band+.42,T.name+.85));
+const neneTimeline = (() => {
+  const rate=120, n=Math.ceil((T.end-T.band)*rate)+1;
+  const angle=new Float64Array(n), glint=new Float64Array(n), gas=new Float64Array(n);
+  let lastRPM=0, lastG=0;
+  for(let i=1;i<n;i++){
+    const t=T.band+i/rate, fraction=neneStart(t), throttle=Math.max(introDrive(t),.23*fraction);
+    const rpm=(2500+9800*throttle)*fraction,g=(3+36*rpm/12300)*clamp(rpm/1260,0,1);
+    angle[i]=angle[i-1]+(lastRPM+rpm)*Math.PI/(60*rate);
+    glint[i]=glint[i-1]+(lastG+g)*.5/rate;
+    gas[i]=gas[i-1]+(neneFlowSpeed(lastRPM)+neneFlowSpeed(rpm))*.5/rate;
+    lastRPM=rpm; lastG=g;
+  }
+  return t=>{
+    const w=clamp((t-T.band)*rate,0,n-1),i=Math.min(n-2,Math.floor(w));
+    const phase=a=>mix(a[i],a[i+1],w-i)%(2*Math.PI);
+    return {rotor:phase(angle), glintAngle:phase(glint), jetTravel:mix(gas[i],gas[i+1],w-i)%4096};
+  };
+})();
 const ROLL_A = 1.7, STOP = 0.21, DIP = 0.55;
 // open ocean, far from land: [latitude, longitude]
 const SEAS = [[0, -140], [-22, -112], [18, -162], [-14, -24], [24, -46], [-22, 80], [-32, 62], [8, 160], [-36, -150], [34, -160], [-8, -90], [-40, -20], [-38, 100], [12, 62], [-18, 176]];              // m/s2 out of the hangar; how far the lens closes for daylight; seconds to and from black
@@ -67,8 +90,8 @@ const SHOTS = {
 // reveal and the engine table share one set of parts and one continuous shaft.
 const PULQUI_SHOTS = {
   helmet: { id: 'canopy', label: ['FMA  /  I.AE. 33', 'Pulqui II'], ...move(
-    [[-3.9,2.04,-7.7],[-3.22,2.62,-5.72],[-2.71,3.06,-3.4]],
-    [[0,1.92,-4.57],[0,2.24,-3.56],[0,2.53,-2.82]], 31, 28) },
+    [[-3.66,2.36,-6.19],[-2.23,2.97,-4.36],[-1.28,3.1,-3.55],[-.871,2.955,-3.28]],
+    [[0,2.18,-4.13],[0,2.58,-3.04],[0,2.685,-2.769],[0,2.756,-2.726]], 32, 27) },
   pivot: { id:'airframe', label:['AIRFRAME  /  CUTAWAY','Inlet, frames and jet pipe'], ...move(
     [[-16.5,5.68,-4.4],[-15.8,6.14,-1.5],[-13.1,5.65,.22],[-7.97,3.36,1.52]],
     [[0,1.64,.16],[0,1.64,.25],[0,1.56,.13],[0,1.68,-.2]], 31, 24) },
@@ -228,15 +251,15 @@ export class Film {
       const own = P === hero, z = P.at.z - (own ? d : 0);
       P.jet.root.position.set(P.at.x, P.gearH, z); P.jet.root.quaternion.identity();
       P.jet.root.visible = own || !isolated;
-      P.jet.cockpit(false); P.jet.board(own && t >= T.vertigo);
+      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || (pulqui && name === 'helmet')));
       if (P.blob) { P.blob.position.z = z + .4; P.blob.visible = !isolated; }
       if (P.contacts) { P.contacts.position.z = z; P.contacts.visible = !isolated; }
       if (!own) { P.jet.uHeat.value = 0; P.jet.uLamp.value = 0; }
     }
     // engine: lit in the dolly zoom, idling by the long take, a little more to roll
-    const spool = 0.34 * ease(seg(t, T.start, T.start + 4.4)) + 0.2 * ease(seg(t, T.roll - 0.8, T.roll + 1.8));
+    const spool = introDrive(t);
     hero.jet.uHeat.value = 0.4 * Math.pow(spool / 0.54, 1.5); hero.jet.uLamp.value = 0.9 * seg(t, T.start - 0.4, T.start);
-    const spinning = ease(seg(t, T.band + .42, T.name + .85));
+    const spinning = neneStart(t);
     const spoolNene = pulqui ? Math.max(spool, .23 * spinning) : spool;
     if (pulqui && t >= T.band) hero.jet.uHeat.value = .03 + .59 * spoolNene;
     // full and free: the AD-1's wing on its pivot, the Katy's rudder, each in its own close shot
@@ -246,11 +269,12 @@ export class Film {
       const ad = P === PL.ad1;
       if (P === PL.pulqui) {
         const section = cut ? 'cutaway' : track?.display || 'whole';
-        const r = Math.max(0,t-T.band);
+        const phase = neneTimeline(t);
         P.jet.pose(dt, { parked: t < T.vertigo || !isHero ? 1 : 0, close: !!track, exhibit: section,
           reveal: cut ? ease(seg(k,.045,.63)) : 1, power: isHero ? spinning : 0, spool: isHero ? spoolNene : 0,
+          look: isHero && name==='helmet' ? -.55*ease(seg(k,.24,.91)) : 0,
           throttle: isHero ? spoolNene : 0, wheel: isHero ? d-this.rolled : 0, shotTime:t,
-          rotor: isHero ? (.15*r + .31*r*r) % (Math.PI*2) : 0, gear:1 });
+          jetTravel:isHero ? phase.jetTravel : 0, rotor:isHero ? phase.rotor : 0, glintAngle:isHero ? phase.glintAngle : 0, gear:1 });
         return;
       }
       P.jet.pose(dt, { yaw: ad ? 0 : sw(T.rudder + 0.35, T.rudder + 2.35), sweep: ad ? sweep : 0, throttle: isHero ? spool / 0.72 : 0,
@@ -269,6 +293,11 @@ export class Film {
     } else {
       const S = track || SHOTS[name], P = track ? hero : S.on === 'a' ? PL.ad1 : S.on === 'k' ? PL.katy : S.on === 'h' ? hero : null;
       S.pos.getPointAt(e, cam.position); S.look.getPointAt(e, L);
+      if (isolated) {
+        for (const v of [cam.position,L]){
+          v.x*=.809; v.z*=.809; v.y=hero.gearH+(v.y-hero.gearH)*.809;
+        }
+      }
       if (P) {
         // an aircraft's shots are in its own metres; the Katy's were drawn with her standing at the hangar's middle
         const k0 = S.on === 'h' ? Math.min(hero.wide / 5.4, 1.2) : 1;

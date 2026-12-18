@@ -31,7 +31,7 @@ export class PulquiSystems {
     this.starter=this.transferring=false;
     this.brake=this.canopy=this.testLeft=0;
     this.core=this.gyro=this.authority=Number(!cold);
-    this.rpm=cold?0:3500+8800*f.spool;
+    this.rpm=cold?0:2500+9800*f.spool;
     this.egt=cold?18:358+320*f.spool;
     this.gyroBank=cold?1.137:f.bank; this.gyroPitch=cold?-.525:f.pitch;
     this.gyroHeading=f.heading;
@@ -56,7 +56,7 @@ export class PulquiSystems {
   step(h,f,moving) {
     const c=this.switches, i=f.input;
     this.testLeft=Math.max(0,this.testLeft-h); c.test=+(this.testLeft>0);
-    this.generated=!!(c.generator && this.rpm>2500);
+    this.generated=!!(c.generator && this.rpm>2350);
     const battery=!!(c.battery && this.charge>0);
     this.bus=this.generated||battery;
     const lamps=c.panel*(.97+c.dimmer*1.7)+c.nav*2.2+c.landing*8.8+c.flood*3+c.beacon*.8;
@@ -76,16 +76,16 @@ export class PulquiSystems {
 
     // The starter spools the core before combustion can sustain it. Only
     // combustion commands thrust. At idle the motor keeps the bus alive.
-    const target=this.burning ? 1 : this.starter ? .46 : 0;
+    const target=this.burning ? 1 : this.starter ? .69 : 0;
     this.core=follow(this.core,target,this.burning ? 1.13 : this.starter ? .82 : .77,h);
     const requested=this.burning?i.throttle:0;
     f.spool=follow(f.spool,requested,1/(requested>f.spool?1.9:1.2),h);
-    this.rpm=this.core*(3500+8800*f.spool);
+    this.rpm=this.core*(2500+9800*f.spool);
     this.egt=follow(this.egt,18+(this.burning?(340+320*f.spool):0),this.burning?1.8:.2,h);
     if(this.burning){
       const burn=Math.min(this.main,(.075+.55*f.spool)*h);
       this.main-=burn; f.fuelUsed+=burn;
-      if(this.guiding && !this.nextSwitch() && this.rpm>2600) this.guiding=false;
+      if(this.guiding && !this.nextSwitch() && this.rpm>2420) this.guiding=false;
     }
     const demand=moving||Math.abs(this.brake-Math.max(c.brake,i.brake))>.005;
     this.pressure=follow(this.pressure,this.bus&&c.hyd?(demand?112:136):0,demand?3.9:1.8,h);

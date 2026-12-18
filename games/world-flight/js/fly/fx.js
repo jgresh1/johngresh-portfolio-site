@@ -22,6 +22,7 @@
 // from the model, so it fits either aircraft and turns with the AD-1's wing). Parcels, smoke and threads are in the
 // world. Everything in the world is drawn after the aircraft, in its pass: `draw(renderer, camera)`.
 import * as THREE from 'three';
+import { createNeneWash } from './nene.js?v=pu46';
 
 const clamp = THREE.MathUtils.clamp;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -121,6 +122,7 @@ export class Effects {
   // where it is not, the plume, the bank and the cone are also worked out more coarsely
   constructor({ renderer, haze = true }) {
     this.renderer = renderer; this.hazeOn = haze; this.fine = haze;
+    this.neneWash = null; this.nenePose = new THREE.Matrix4(); this.neneBasis = new THREE.Matrix4().makeRotationX(Math.PI/2);
     this.scene = new THREE.Scene(); this.hazeScene = new THREE.Scene();
     this.light = new THREE.Vector3(1, 1, 1); this.sunV = new THREE.Vector3(0, 1, 0);
     this.U = { uLight: { value: this.light }, uSunV: { value: this.sunV }, uTime: { value: 0 }, uPxScale: { value: 1000 } };
@@ -180,17 +182,18 @@ export class Effects {
   // plumes, bank and cone made for it (they are its children, drawn with it).
   fitTo(m) {
     if (m.fx) return m.fx;
-    const pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], ad1 };
+    const pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], ad1, pulqui };
     const wing = []; let pipe = [];
     m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy) return; if (pulqui ? o.name === 'Pulqui:wing' : ad1 ? o.name === 'AD1Wing:wing' : o.name === 'KatyPaintWing') wing.unshift(o); else if (ad1 && /^AD1White:(wing|ail_|flap_)/.test(o.name)) wing.push(o); if (o.name === 'AD1Bronze') pipe.push(o); });
     if (ad1) {
       for (const o of pipe) { const p = o.geometry.attributes.position; for (const sgn of [-1, 1]) { let x = -1e9, y = 0, z0 = 1e9, z1 = -1e9, n = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) * sgn > 0) { x = Math.max(x, p.getX(i)); y += p.getY(i); z0 = Math.min(z0, p.getZ(i)); z1 = Math.max(z1, p.getZ(i)); n++; } if (n) F.nozzles.push({ p: new THREE.Vector3(x, y / n, (z0 + z1) / 2), r: (z1 - z0) / 2 }); } }
-    } else if (pulqui) F.nozzles.push({ p: new THREE.Vector3(4.29, 0, .071), r: .31 });
+    } else if (pulqui) F.nozzles.push({ p: new THREE.Vector3(4.278, 0, .09), r: .238125 });
     else F.nozzles.push({ p: new THREE.Vector3(4.60, 0, 1.198), r: 0.073 });
     for (const k of ['wheel_L', 'wheel_R', 'wheel_N']) if (m.parts[k]) F.wheels.push({ part: m.parts[k], r: m.parts[k].radius || 0.15, nose: k === 'wheel_N' });
     if (wing.length) { const S = buildSheet(wing, this.U, this.fine); if (S) { F.sheet = S.mesh; F.sheetU = S.uniforms; F.tips = S.tips; } }
     const C = COLLAR[pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar);
-    for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
+    // The Nene uses one depth-tested refractive volume in both scenes.
+    if (!pulqui) for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
     for (const o of [F.sheet, F.collar, ...F.plumes]) if (o) { o.layers.set(1); o.visible = false; }
     this.fits.push(F);
     return (m.fx = F);
@@ -228,7 +231,7 @@ export class Effects {
     // ---- the heat: parcels leave each pipe all along the path it moved this frame
     const hotLife = 0.26 + 0.55 * (1 - sstep(10, 70, speed)), heat = 0.30 + 0.70 * spool, ve = 70 + 190 * spool;
     this.flow.copy(aft).multiplyScalar(60).sub(this.vel).normalize();
-    if (this.hazeOn && J.root.visible) {
+    if (!F.pulqui && this.hazeOn && J.root.visible) {
       const rate = 64; this.acc += dt * rate; const nNew = Math.floor(this.acc); this.acc -= nNew;
       for (const Z of F.nozzles) {
         const p0 = this._b.copy(Z.p).applyMatrix4(M);
@@ -281,6 +284,16 @@ export class Effects {
 
   // After the aircraft has been drawn (same camera, depth still there): the smoke and threads, then the heat, which
   // needs the finished picture: the part of the frame the parcels cover is copied, and drawn again through them.
+  drawNene(renderer, camera, jet, night=0, depth=null) {
+    const m=jet?.active, c=jet?.ctl;
+    if (!m?.crewRig || jet.inside || !jet.root.visible || c.exhibit!=='whole' || !(c.shaftRPM>650)) return false;
+    const sys=c.flight?.systems;
+    const heat=sys ? (sys.burning ? clamp((sys.egt-80)/460,0,1) : 0) : c.power;
+    if (!heat) return false;
+    if (!this.neneWash) this.neneWash=createNeneWash(THREE,!this.fine);
+    this.nenePose.multiplyMatrices(m.model.matrixWorld,this.neneBasis);
+    return this.neneWash.draw(renderer,camera,this.nenePose,c.shaftRPM,c.jetTravel,heat,night,depth);
+  }
   draw(renderer, camera) {
     const mask = camera.layers.mask, auto = renderer.autoClear; camera.layers.enableAll(); renderer.autoClear = false;
     renderer.getDrawingBufferSize(this._v2); const W = this._v2.x, H = this._v2.y;

@@ -1,7 +1,7 @@
 // A closer view of the aircraft already in the world. Control centres come
 // from its moving joints, so changing detail levels needs no separate layout.
 import * as THREE from 'three';
-import { AXES } from './systems.js?v=pu35';
+import { AXES } from './systems.js?v=pu46';
 
 const $ = id=>document.getElementById(id);
 const clamp=THREE.MathUtils.clamp;
@@ -10,7 +10,7 @@ const VIEWS={
   panel:[[-2.697,0,1.098],[-3.295,0,.735],46.5,1.41],
   left:[[-2.815,-.07,1.097],[-2.887,-.303,.588],43,1.86],
   right:[[-2.815,.07,1.097],[-2.887,.303,.588],43,1.86],
-  pedals:[[-2.648,.02,.793],[-3.142,0,.46],56,1.07]
+  pedals:[[-2.63,.012,.941],[-3.142,0,.584],48,1.07]
 };
 const zone={
   panel:['battery','generator','pump','hyd','gyro','panel','nav','test'],
@@ -124,7 +124,7 @@ export class FlightDeck {
       if(r.motion==='lever')offset.y=THREE.MathUtils.lerp(bounds.min.y,bounds.max.y,.15);
       if(r.motion==='toggle')offset.y=THREE.MathUtils.lerp(bounds.min.y,bounds.max.y,.24);
       if(r.motion==='quadrant'){offset.y=THREE.MathUtils.lerp(bounds.min.y,bounds.max.y,.19);offset.x=.026;}
-      if(k==='column')offset.z=bounds.max.z-.026;
+      if(k==='column')offset.set(.023,0,.410); // Middle of the ivory grip in pivot space.
       this.centres.push({r,id,b,offset,dial});
     }
   }

@@ -70,8 +70,8 @@ def world(src):
     html = open(os.path.join(wf, 'index.html'), encoding='utf-8').read()
     menu = '<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>\n'
     head = ('<meta property="og:title" content="World Flight">\n'
-            '<meta property="og:description" content="Pick any place on the globe and fly it: satellite photographs, real terrain, every mapped building, live weather, in the browser.">\n'
-            '<meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp">\n'
+            '<meta property="og:description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. See inside the Pulqui and its Nene turbojet before taking off.">\n'
+            '<meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp?v=pu42">\n'
             f'<link rel="icon" href="{ICON}">\n')
     assert '</body>' in html and '<meta charset="utf-8">' in html and '</head>' in html
     sub = html.replace('</head>', head + '</head>', 1).replace('</body>', menu + '</body>', 1)

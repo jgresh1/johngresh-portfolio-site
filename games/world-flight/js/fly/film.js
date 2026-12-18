@@ -1,4 +1,4 @@
-// film.js — the opening, about a minute: the Earth from orbit, the two aircraft in their hangar, and down to the globe.
+// film.js — the opening, about a minute: the Earth from orbit, the three aircraft in their hangar, and down to the globe.
 //
 //   first light   low over the night side, city lights under the nose, the thin blue line of air along the limb;
 //                 the sun comes over the edge of the world and the lens slowly tightens on it
@@ -45,7 +45,7 @@ const move = (pos, look, lens, lens1 = lens) => ({ pos: curve3(pos), look: curve
 // points at -z, towards the doors). `on` says which aircraft: 'a' the AD-1, 'k' the Katy, 'w' the hangar itself.
 const SHOTS = {
   // from the dark of the floor by the doors, in and up towards the two of them, while the lamps come on
-  dark: { on: 'w', ...move([[-2.6, 0.42, -22.6], [-2.0, 0.8, -20.2], [-1.3, 1.2, -17.8], [-0.6, 1.55, -15.6]], [[0, 1.0, 0.4], [0, 1.05, 0], [0, 1.1, -0.5], [0, 1.15, -1.0]], 42, 37) },
+  dark: { on:'w', ...move([[-4.2,6.7,-26.5],[-3.2,5.8,-24.8],[-2.1,3.37,-22.4],[-1.27,1.71,-19.9]], [[0,1.0,.5],[0,1.35,-.2],[0,1.5,-1.7],[0,1.68,-3.65]], 53,38) },
   // the AD-1: nobody is aboard in the hangar, so the push in is over the cockpit's sill to the instrument panel and the
   // stick, through the long flat canopy, the lens tightening as the camera closes (it was a push in to the pilot's visor)
   helmet: { on: 'a', ...move([[-2.5, 2.0, -0.7], [-1.45, 1.62, -1.25], [-0.52, 1.30, -1.86]], [[0, 0.62, -2.5], [0, 0.54, -2.68], [0, 0.49, -2.76]], 31, 22) },
@@ -63,10 +63,32 @@ const SHOTS = {
   doors: { on: 'h', ...move([[3.4, 6.2, 16], [2.6, 4.4, 13], [1.4, 2.8, 10], [0.4, 1.9, 5.5], [0, 1.72, -1.0]], [[0, 1.6, -6], [0, 1.6, -6.4], [0, 1.58, -7], [0, 1.56, -8], [0, 1.55, -9]], 30, 33) },
 };
 
+// The Pulqui's shorter cut begins in the workshop. The outside, the structural
+// reveal and the engine table share one set of parts and one continuous shaft.
+const PULQUI_SHOTS = {
+  helmet: { id: 'canopy', label: ['FMA  /  I.AE. 33', 'Pulqui II'], ...move(
+    [[-3.9,2.04,-7.7],[-3.22,2.62,-5.72],[-2.71,3.06,-3.4]],
+    [[0,1.92,-4.57],[0,2.24,-3.56],[0,2.53,-2.82]], 31, 28) },
+  pivot: { id:'airframe', label:['AIRFRAME  /  CUTAWAY','Inlet, frames and jet pipe'], ...move(
+    [[-16.5,5.68,-4.4],[-15.8,6.14,-1.5],[-13.1,5.65,.22],[-7.97,3.36,1.52]],
+    [[0,1.64,.16],[0,1.64,.25],[0,1.56,.13],[0,1.68,-.2]], 31, 24) },
+  band: { id:'compressor', display:'engine', label:['ROLLS-ROYCE  /  NENE II', 'Front accessory drive'], ...move(
+    [[-2.42,2.54,-4.85],[-3.41,2.75,-4.12],[-4.16,2.88,-2.65]],
+    [[0,1.68,-.29],[0,1.71,-.18],[0,1.73,-.11]], 28, 27) },
+  probe: { id:'exhaust', display:'engine', label:['NENE II  /  AFT','Turbine outlet'], ...move(
+    [[3.16,2.71,3.53],[1.91,2.47,4.13],[.18,2.03,4.24]],
+    [[0,1.68,.15],[0,1.68,.33],[0,1.68,.71]], 30, 26) },
+  name: { id:'hotsection', display:'section', label:['NENE II  /  SECTION','Nine combustion chambers'], ...move(
+    [[-4.11,2.67,1.92],[-4.28,2.46,.56],[-4.15,2.06,-.69]],
+    [[0,1.67,.06],[0,1.69,-.03],[0,1.69,-.10]], 31, 30) },
+  rudder: { id:'shaft', display:'section', label:['NENE II  /  ROTATION','Compressor and turbine'], ...move(
+    [[-2.03,1.94,-1.79],[-2.12,1.82,-1.12],[-2.45,1.61,.34]],
+    [[0,1.68,-.51],[0,1.67,-.22],[0,1.67,.33]], 29, 37) },
+};
 export class Film {
   // planes: { ad1: { jet, at: Vector3 (where its centre of gravity stands), gearH, nose, wide }, katy: {...} }
   // hero(): which one was picked ('ad1' | 'katy'); home(): { lat, lon, dist } the globe's view the film ends on
-  constructor({ hangar, globe, planes, sound, hero = () => 'ad1', home = () => ({ lat: 25, lon: 0, dist: 3.3 }) }) {
+  constructor({ hangar, globe, planes, sound, hero = () => 'pulqui', home = () => ({ lat: 25, lon: 0, dist: 3.3 }) }) {
     Object.assign(this, { hangar, globe, planes, sound, hero, home });
     this.t = 0; this.playing = false; this.end = T.end; this.fired = new Set(); this.rolled = 0;
     this.state = { stage: false, exposure: 1, bars: 1, done: false, look: { cloud: 1, night: 1, dim: 0, stars: 1, air: 1, glint: 1, flare: 1 } };
@@ -74,7 +96,7 @@ export class Film {
     this.S = new THREE.Vector3(); this.E = new THREE.Vector3(); this.N = new THREE.Vector3(); this.psi = 0;
   }
 
-  start() { this.t = 0; this.playing = true; this.fired.clear(); this.rolled = 0; this.frame(); }
+  start() { this.t = this.hero() === 'pulqui' ? T.dark : 0; this.playing = true; this.fired.clear(); this.rolled = 0; this.frame(); }
   skip() { this.t = this.end; }
 
   // The orbit the Earth shots are flown on: a plane through the sun's direction, turned so that the night half of it
@@ -105,6 +127,7 @@ export class Film {
     const cross = (at, fn) => { if (t0 <= at && this.t > at && !this.fired.has(at)) { this.fired.add(at); fn(); } };
     T.lamps.forEach((at) => cross(at, () => this.sound.hit('clunk')));
     cross(T.start, () => this.sound.hit('click'));
+    if(this.hero()==='pulqui') cross(T.band+.42,()=>this.sound.hit('starter'));
     cross(T.doorA, () => this.sound.door(T.doorB - T.doorA));
     const s = this.at(this.t, dt);
     // the music bed: in with first light, opening over the whole Earth, close in the hangar, wide again for the fall
@@ -129,7 +152,7 @@ export class Film {
 
   at(t, dt = 0) {
     const st = this.state, name = this.shotAt(t), k = seg(t, T[name], T[name] + LEN[name]);
-    st.done = false; st.bars = 1 - ease(seg(t, this.end - 1.6, this.end - 0.3)); st.shot = name;
+    st.caption = null; st.alpha = 0; st.done = false; st.bars = 1 - ease(seg(t, this.end - 1.6, this.end - 0.3)); st.shot = name;
     // to black and back between the acts
     const dip = t < T.dark ? Math.min(ease(seg(t, 0, 1.6)), 1 - ease(seg(t, T.dark - DIP, T.dark - 0.04))) : ease(seg(t, T.fall + 0.05, T.fall + 0.9));
     if (EARTH.has(name)) { st.stage = false; this.earth(name, k, st); st.exposure = dip; this.sound.update({ spool: 0, where: 'hangar', dist: 400, gain: 0 }); return st; }
@@ -189,26 +212,51 @@ export class Film {
 
   /* ---------------------------------------------------------------- the hangar */
   stage(name, k, t, dt, st) {
-    const H = this.hangar, cam = H.camera, PL = this.planes, heroName = this.hero(), hero = PL[heroName], other = PL[heroName === 'ad1' ? 'katy' : 'ad1'];
+    const H = this.hangar, cam = H.camera, PL = this.planes, heroName = this.hero(), hero = PL[heroName];
+    const pulqui = hero === PL.pulqui, track = pulqui && PULQUI_SHOTS[name];
+    const isolated = !!track?.display, cut = pulqui && name === 'pivot';
+    H.showEngine(isolated);
+    if (track) {
+      st.shot = track.id; st.caption = track.label;
+      st.alpha = String(ease(seg(k,.038,.21)) * (1 - ease(seg(k,.78,.977))));
+    }
     let n = 0; for (const at of T.lamps) n += ease(seg(t, at, at + 0.5));
     H.setLamps(n); H.setDoor(seg(t, T.doorA, T.doorB));
-    // the picked one rolls out; the other stays where it stands
-    const d = t > T.roll ? 0.5 * ROLL_A * (t - T.roll) ** 2 : 0;
-    hero.jet.root.position.set(hero.at.x, hero.gearH, hero.at.z - d); hero.jet.root.quaternion.identity(); if (hero.blob) hero.blob.position.z = hero.at.z + 0.4 - d;
-    other.jet.root.position.set(other.at.x, other.gearH, other.at.z); other.jet.root.quaternion.identity(); if (other.blob) other.blob.position.z = other.at.z + 0.4;
+    // Leave two aircraft in place, even if the pilot changed aircraft during the last flight.
+    const d = t > T.roll ? .5 * ROLL_A * (t - T.roll)**2 : 0;
+    for (const P of Object.values(PL)) {
+      const own = P === hero, z = P.at.z - (own ? d : 0);
+      P.jet.root.position.set(P.at.x, P.gearH, z); P.jet.root.quaternion.identity();
+      P.jet.root.visible = own || !isolated;
+      P.jet.cockpit(false); P.jet.board(own && t >= T.vertigo);
+      if (P.blob) { P.blob.position.z = z + .4; P.blob.visible = !isolated; }
+      if (P.contacts) { P.contacts.position.z = z; P.contacts.visible = !isolated; }
+      if (!own) { P.jet.uHeat.value = 0; P.jet.uLamp.value = 0; }
+    }
     // engine: lit in the dolly zoom, idling by the long take, a little more to roll
     const spool = 0.34 * ease(seg(t, T.start, T.start + 4.4)) + 0.2 * ease(seg(t, T.roll - 0.8, T.roll + 1.8));
     hero.jet.uHeat.value = 0.4 * Math.pow(spool / 0.54, 1.5); hero.jet.uLamp.value = 0.9 * seg(t, T.start - 0.4, T.start);
-    other.jet.uHeat.value = 0; other.jet.uLamp.value = 0;
+    const spinning = ease(seg(t, T.band + .42, T.name + .85));
+    const spoolNene = pulqui ? Math.max(spool, .23 * spinning) : spool;
+    if (pulqui && t >= T.band) hero.jet.uHeat.value = .03 + .59 * spoolNene;
     // full and free: the AD-1's wing on its pivot, the Katy's rudder, each in its own close shot
     const sw = (a, b) => (t > a && t < b ? Math.sin(((t - a) / (b - a)) * Math.PI * 2) : 0);
     const pk = seg(t, T.pivot, T.pivot + LEN.pivot), sweep = t >= T.pivot && t < T.band ? ease(seg(pk, 0.06, 0.56)) - 0.55 * ease(seg(pk, 0.66, 0.98)) : 0;
     const poseOf = (P, isHero) => {
       const ad = P === PL.ad1;
+      if (P === PL.pulqui) {
+        const section = cut ? 'cutaway' : track?.display || 'whole';
+        const r = Math.max(0,t-T.band);
+        P.jet.pose(dt, { parked: t < T.vertigo || !isHero ? 1 : 0, close: !!track, exhibit: section,
+          reveal: cut ? ease(seg(k,.045,.63)) : 1, power: isHero ? spinning : 0, spool: isHero ? spoolNene : 0,
+          throttle: isHero ? spoolNene : 0, wheel: isHero ? d-this.rolled : 0, shotTime:t,
+          rotor: isHero ? (.15*r + .31*r*r) % (Math.PI*2) : 0, gear:1 });
+        return;
+      }
       P.jet.pose(dt, { yaw: ad ? 0 : sw(T.rudder + 0.35, T.rudder + 2.35), sweep: ad ? sweep : 0, throttle: isHero ? spool / 0.72 : 0,
         parked: isHero ? 1 - seg(t, T.start + 0.4, T.start + 1.4) : 1, wheel: isHero ? d - this.rolled : 0, look: ad ? 0 : (t > T.name && t < T.rudder ? -0.6 : 0) });
     };
-    poseOf(hero, true); poseOf(other, false); this.rolled = d;
+    for (const P of Object.values(PL)) poseOf(P, P === hero); this.rolled = d;
     const e = pace(k), L = this._l;
     let fov, wideShot = false;
     if (name === 'vertigo') {
@@ -219,20 +267,28 @@ export class Film {
       L.set(hero.at.x, hero.gearH + 0.32, hero.at.z + hero.nose * 0.42);
       fov = (2 * Math.atan((hero.wide * 0.74) / (dist * Math.max(cam.aspect, 0.6)))) / D2R; wideShot = true;
     } else {
-      const S = SHOTS[name], P = S.on === 'a' ? PL.ad1 : S.on === 'k' ? PL.katy : S.on === 'h' ? hero : null;
+      const S = track || SHOTS[name], P = track ? hero : S.on === 'a' ? PL.ad1 : S.on === 'k' ? PL.katy : S.on === 'h' ? hero : null;
       S.pos.getPointAt(e, cam.position); S.look.getPointAt(e, L);
       if (P) {
         // an aircraft's shots are in its own metres; the Katy's were drawn with her standing at the hangar's middle
         const k0 = S.on === 'h' ? Math.min(hero.wide / 5.4, 1.2) : 1;
         if (S.on === 'h') { cam.position.x *= k0; cam.position.z *= k0; cam.position.y = 1.2 + (cam.position.y - 1.2) * k0; }
         cam.position.x += P.at.x; cam.position.z += P.at.z; L.x += P.at.x; L.z += P.at.z;
-        if (S.on === 'h') { L.y = hero.gearH + 0.4; L.z -= 0.85 * d; }                          // the look goes with it as it rolls away
+        if (S.on === 'h' && pulqui) {
+          const chase = ease(seg(e,.38,1));
+          cam.position.set(hero.at.x+mix(4.27,-2.6,e),mix(7.4,3.18,e),hero.at.z + mix(18.1,13.79,e) - d*(.38+.33*chase));
+          L.set(hero.at.x,hero.gearH+.52,hero.at.z-d-1.22);
+        } else if (S.on === 'h') { L.y = hero.gearH + 0.4; L.z -= 0.85 * d; }                          // the look goes with it as it rolls away
       }
       fov = mix(S.lens, S.lens1, e);
     }
-    cam.up.set(0, 1, 0); cam.lookAt(L); cam.fov = wideShot ? fov : fov * Math.max(1, 1.5 / Math.max(cam.aspect, 0.4)); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.up.set(0, 1, 0); cam.lookAt(L); cam.userData.focus=cam.position.distanceTo(L);
+    // Maintain a finite field of view on phones and keep both ends of the engine in frame.
+    cam.fov = wideShot ? fov : 2*Math.atan(Math.tan(.5*D2R*fov)*Math.max(1,(track ? 1.68 : 1.5)/Math.max(cam.aspect,.32)))/D2R;
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     // the lens stops down as the doors let the day in; over the last moments the picture dips to black
     st.exposure = H.exposure * mix(1, STOP, ease(seg(t, T.doorA + 0.3, T.doorB - 0.4))) * (1 - ease(seg(t, T.fall - 0.8, T.fall - 0.05)));
-    this.sound.update({ spool, where: 'hangar', dist: cam.position.distanceTo(hero.jet.root.position) });
+    if (isolated) st.exposure = 1.34;
+    this.sound.update({ spool: spoolNene, where: 'hangar', dist: cam.position.distanceTo(hero.jet.root.position), aft:(cam.position.z-hero.jet.root.position.z)/Math.max(.1,cam.position.distanceTo(hero.jet.root.position)) });
   }
 }

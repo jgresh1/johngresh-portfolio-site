@@ -243,7 +243,7 @@ function makeArt() {
   // the bay's name: a painted board across the back wall, twenty years old
   part('bay', 0, 880, 1024, 144, (w, h) => {
     c.fillStyle = '#172330'; c.fillRect(0, 0, w, h); c.strokeStyle = '#d9d6ca'; c.lineWidth = 4; c.strokeRect(9, 9, w - 18, h - 18);
-    text('HANGAR', 300, h / 2 + 5, 104, '#e4e1d6'); text('3', 560, h / 2 + 5, 128, '#e9a13b'); text('MAINTENANCE', 800, h / 2 - 20, 34, '#e4e1d6'); text('KEEP THE DOORS CLEAR', 800, h / 2 + 26, 24, '#e4e1d6');
+    text('HANGAR', 277, h / 2 + 5, 104, '#e4e1d6'); text('3', 563, h / 2 + 5, 128, '#e9a13b'); text('MAINTENANCE', 800, h / 2 - 20, 34, '#e4e1d6'); text('KEEP THE DOORS CLEAR', 800, h / 2 + 26, 24, '#e4e1d6');
     c.globalAlpha = 0.16; c.fillStyle = '#0a0f14'; let q = 11; for (let i = 0; i < 420; i++) { q = (q * 16807) % 2147483647; const x = q % w; q = (q * 16807) % 2147483647; const y = q % h; c.fillRect(x, y, 1 + (q % 3), 6 + (q % 40)); } c.globalAlpha = 1;
   });
   // more of the same kinds, so that a wall of stores does not say one thing twenty times

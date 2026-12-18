@@ -5,7 +5,8 @@
 // file, fetched once behind the title. Runways are built when the aircraft comes within a few kilometres of an
 // airport (or is put on one), the ground is pressed level under them, and they are taken away again far behind.
 import * as THREE from 'three';
-import { Runway } from './fly/runway.js';
+import { Runway } from './fly/runway.js?v=pu36';
+import { linkGrades, gradedTerrain } from './fly/grading.js?v=pu33';
 
 const D2R = Math.PI / 180;
 const km = (lat0, lon0, lat1, lon1) => { let dl = lon1 - lon0; if (dl > 180) dl -= 360; else if (dl < -180) dl += 360; return Math.hypot((lat1 - lat0) * 110.574, dl * 111.32 * Math.cos(lat0 * D2R)); };
@@ -62,9 +63,11 @@ export class Airports {
     rec = { a, runways: [] };
     for (const q of a.rw) {
       const e0 = q[8] ?? a.elev ?? elevAt?.(q[2], q[3]) ?? 0, e1 = q[9] ?? a.elev ?? elevAt?.(q[4], q[5]) ?? 0;
-      const r = new Runway({ a: [q[2], q[3]], b: [q[4], q[5]], width: q[6], names: [q[0], q[1]], elev: [e0, e1], hard: q[7] === 0, lit: !!q[10], airport: a.iata || a.id });
-      rec.runways.push(r); if (r.mesh) this.group.add(r.mesh);
+      const r = new Runway({ a: [q[2], q[3]], b: [q[4], q[5]], width: q[6], names: [q[0], q[1]], elev: [e0, e1], hard: q[7] === 0, lit: !!q[10], airport: a.iata || a.id, defer: true });
+      rec.runways.push(r);
     }
+    rec.runways=linkGrades(rec.runways);
+    for(const r of rec.runways) if(r.hard){r.build();this.group.add(r.mesh);}
     this.active.set(a.id, rec); this.all = [...this.active.values()].flatMap((x) => x.runways); this.rev++;
     return rec;
   }
@@ -85,8 +88,51 @@ export class Airports {
     return laid;
   }
 
+  // Only used when there is no height tile, even at the coarsest level.
+  // The same smooth height field serves the mesh, scenery and collision tests.
+  // Cache nearby surveys in quarter-degree cells, but evaluate weights at the
+  // vertex. The extra 28 km covers corners and runway length, so cell edges never form steps.
+  _surveys = new Map();
+  estimate = (lat,lon) => {
+    if (!this.ready) return 0;
+    if (lon >= 180) lon -= 360; else if (lon < -180) lon += 360;
+    const i=Math.floor(lat*4), j=Math.floor(lon*4), cell=i*1440+j;
+    let list=this._surveys.get(cell);
+    if (!list) {
+      list=[];
+      for (const {a} of this.near((i+.5)/4,(j+.5)/4,78)) {
+        // Interpolate along the surveyed centreline, including sloping
+        // strips. Airport elevation alone can be tens of metres higher
+        // than the threshold, leaving the runway in a deep trench.
+        const sx=111.32*Math.cos(a.lat*D2R);
+        for (const q of a.rw) {
+          const z=q[8] ?? a.elev ?? q[9];
+          if (!Number.isFinite(z)) continue;
+          let dl=q[5]-q[3]; if (dl>180) dl-=360; else if (dl< -180) dl+=360;
+          const dx=dl*sx, dy=(q[4]-q[2])*110.574;
+          list.push({y:q[2],x:q[3],z,sx,dx,dy,dz:(q[9]??a.elev??z)-z,k:1/Math.max(1e-5,dx*dx+dy*dy)});
+        }
+      }
+      if (this._surveys.size>=1024) this._surveys.delete(this._surveys.keys().next().value);
+      this._surveys.set(cell,list);
+    }
+    let h=0, sum=0, nearest=2500;
+    for (const a of list) {
+      let dx=lon-a.x; if(dx>180) dx-=360; else if(dx< -180) dx+=360;
+      const x=dx*a.sx,y=(lat-a.y)*110.574;
+      const t=Math.min(1,Math.max(0,(x*a.dx+y*a.dy)*a.k));
+      const u=x-t*a.dx,v=y-t*a.dy,r=u*u+v*v;
+      if (r>=2500) continue;
+      const k=(2500-r)/(.0064+r), w=k*k;
+      sum+=w;h+=w*(a.z+t*a.dz);nearest=Math.min(nearest,r);
+    }
+    if (!sum) return 0;
+    const t=Math.max(0,(nearest-625)/1875);
+    return (h/sum)*(1-t*t*(3-2*t));
+  };
+
   // the ground model is pressed level under every runway laid
-  flatten = (lat, lon, h) => { for (const r of this.all) h = r.flatten(lat, lon, h); return h; };
+  flatten = (lat,lon,h) => gradedTerrain(this.all,lat,lon,h);
   // the surface height where a place is on a runway, else null
   at(lat, lon) { let best = null; for (const r of this.all) { const e = r.at(lat, lon); if (e != null && (best == null || e > best)) best = e; } return best; }
   rebase() { for (const r of this.all) r.place(); }

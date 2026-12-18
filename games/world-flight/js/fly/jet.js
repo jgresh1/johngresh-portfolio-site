@@ -450,7 +450,7 @@ export class Jet {
 }
 
 // Build a model's shaders before it is shown, without stopping the page. The places are where it is drawn, the one
-// it is in now first: [{ env, camera, scene }, ...] (the hangar and the sky are mirrored in a surface from pictures of
+// it is in now first: [{ env, camera, scene, target? }, ...] (the hangar and the sky are mirrored in a surface from pictures of
 // different sizes, which makes them different shaders, so each place is asked for with its own picture in the
 // material's hands for the moment of asking). `placesNow()` gives them afresh each time it is asked. Asked for all at once, sixty shaders stopped the page for a second
 // and the frames stuttered while the graphics card built them; so they are asked for one a frame. It resolves when
@@ -458,10 +458,21 @@ export class Jet {
 export async function prebuild(renderer, m, placesNow) {
   const seen = new Set(), meshes = [], done = new Set();
   m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy || Array.isArray(o.material)) return; const k = o.material.uuid + (o.receiveShadow ? 'r' : ''); if (!seen.has(k)) { seen.add(k); meshes.push(o); } });
-  const one = (o, P) => { const mat = o.material, keep = mat.envMap; try { mat.envMap = P.env; renderer.compile(o, P.camera, P.scene); } catch (e) { console.warn('precompile', e); } finally { mat.envMap = keep; } };
+  // Match the actual render target while requesting a shader. The hangar
+  // camera resolves an HDR texture, whereas direct flight goes to the canvas.
+  const request = (P, obj, asyncBuild) => {
+    const previous = renderer.getRenderTarget(), target = P.target || null;
+    try {
+      if (target !== previous) renderer.setRenderTarget(target);
+      return asyncBuild ? renderer.compileAsync(obj, P.camera, P.scene) : renderer.compile(obj, P.camera, P.scene);
+    } finally {
+      if (target !== previous) renderer.setRenderTarget(previous);
+    }
+  };
+  const one = (o, P) => { const mat = o.material, keep = mat.envMap; try { mat.envMap = P.env; request(P, o, false); } catch (e) { console.warn('precompile', e); } finally { mat.envMap = keep; } };
   const next = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
   const pass = async (P, gap) => { for (const o of meshes) { one(o, P); for (let k = 0; k < gap; k++) await next(); } };
-  const whole = (P) => { const keep = m.materials.map((x) => x.envMap); try { for (const x of m.materials) x.envMap = P.env; return renderer.compileAsync(m.model, P.camera, P.scene); } finally { m.materials.forEach((x, i) => { x.envMap = keep[i]; }); } };
+  const whole = (P) => { const keep = m.materials.map((x) => x.envMap); try { for (const x of m.materials) x.envMap = P.env; return request(P, m.model, true); } finally { m.materials.forEach((x, i) => { x.envMap = keep[i]; }); } };
   const wait = (P) => Promise.race([whole(P), new Promise((r) => setTimeout(r, 15000))]).catch((e) => console.warn('precompile', e));
   const left = () => placesNow().filter((P) => P && P.env && !done.has(P.scene));
   // where it stands now; and if it has been moved meanwhile (the flight began), where it stands then

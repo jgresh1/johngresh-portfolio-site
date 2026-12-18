@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { geoToWorld, worldToGeo, frameAt, tileLon, tileLat, lonTile, latTile, tileMetres, ORIGIN } from './geo.js';
 import { ATMO, patch } from './atmo.js';
+import { landing, beamPars, beamLight } from './fly/lighting.js?v=pu36';
 import { photoFetch, heightUrl, fetchTile, NET, isBlank, photoMax, SRC } from './net.js';
 
 const ROOT_Z = 7, N = 32, DS = 256;
@@ -82,6 +83,7 @@ const GROUND = {
     vPhotoST = aTileP.xyz; vMaskST = aTileM.xyz; vGuv = uv;`,
   fragPars: /* glsl */`
     flat varying vec3 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;
+    ${beamPars}
     uniform sampler2D tPhoto; uniform sampler2D tMask; uniform vec2 uShift;`,
   map: /* glsl */`
     vec2 gUv = vGuv * vPhotoST.x + vPhotoST.yz;
@@ -160,6 +162,7 @@ const GROUND = {
     }`,
   // after dark: lit streets and yards show as a dim warm copy of the photo, strongest where it is pale (roads, roofs, paving)
   emissive: /* glsl */`
+    ${beamLight}
     totalEmissiveRadiance += gPhoto * vec3( 1.0, 0.74, 0.46 ) * ( 0.055 * uNight ) * ( 1.0 - gWater ) * smoothstep( 0.05, 0.35, gLum );`,
   final: /* glsl */`
     if ( uBake > 0.5 ) gl_FragColor = vec4( gPhoto, 1.0 );`,
@@ -168,7 +171,22 @@ const BARE = { ...GROUND, map: /* glsl */`
     float gDist = length( vWp - cameraPosition ); vec2 gq = vWp.xz + uShift; float gLum = 0.0;
     float gMask = texture2D( tMask, vGuv * vMaskST.x + vMaskST.yz ).r;
     float gWater = smoothstep( 0.22, 0.40, gMask );
-    vec3 gPhoto = mix( vec3( 0.13, 0.15, 0.12 ), vec3( 0.010, 0.032, 0.040 ), gWater ); diffuseColor.rgb = gPhoto;` };
+    // Soft field boundaries and fine grass for squares with no aerial image.
+    // Use continuous ground metres so a change of tile level is invisible.
+    vec2 farm = mat2(0.940, -0.341, 0.341, 0.940) * gq;
+    float meadow = apFbm(gq * 0.00147);
+    vec2 parcels = farm / vec2(417.0, 288.0) + (meadow - 0.5)*0.18;
+    vec2 seg = floor(parcels);
+    float crop = apNoise(seg * 3.48 + 0.7);
+    vec2 m = min(fract(parcels), 1.0-fract(parcels));
+    float verge = smoothstep(0.002, 0.013, min(m.x,m.y));
+    float farField = 1.0-smoothstep(3800.0, 16000.0, gDist);
+    vec3 turf = mix(vec3(.072,.091,.046), vec3(.171,.148,.089), smoothstep(.16,.80,meadow));
+    turf *= 1.0 + ((crop - 0.5)*0.43 - (1.0-verge)*0.19) * farField;
+    turf *= 0.77 + apNoise(gq * 0.035) * 0.23 + apNoise(gq * .49) * 0.23;
+    vec3 gPhoto = mix(turf, vec3(0.010,0.032,0.040), gWater);
+    gLum = dot(gPhoto,vec3(.3,.55,.15));
+    diffuseColor.rgb = gPhoto;` };
 
 /* ------------------------------------------------------------------ the grid every square shares */
 // Every square has the same triangles and the same 0-to-1 coordinates across it, skirt included: one copy of each
@@ -281,6 +299,12 @@ export class Terrain {
     this.errPx = 1.25;            // photo pixels per screen pixel before a tile splits
     this.maxZ = 18;               // deepest photo zoom asked for
     this.demZ = 12; this.dems = new Map();
+    this.estimate = () => 0;     // supplied by the local airport catalogue
+    this.imagePause = 0; this.loadErrors = 0;
+    window.addEventListener('online', () => {
+      this.imagePause = this.loadErrors = 0;
+      for (const n of this.shownNodes) if (n.miss) n.miss=this.frame+1;
+    });
     this.flatten = null;          // optional (lat, lon, height) -> height, applied to every ground vertex as it is built (runways)
     this.water = null;            // optional (z, x, y) -> Promise of { mask, size } or null: the water outlines for a tile (maps.js)
     this.maskNear = 5000;         // metres from the camera within which the sharp outlines are asked for
@@ -305,7 +329,7 @@ export class Terrain {
     // just before it is drawn (bindTile), and what part of each it shows comes with its mesh (dress).
     const uPhoto = { value: null }, uMask = { value: DRY.tex };
     const surface = () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
-    const mats = this.mats = [null, patch(surface(), 'ground', GROUND, { tPhoto: uPhoto, tMask: uMask }), patch(surface(), 'ground-bare', BARE, { tMask: uMask })];
+    const mats = this.mats = [null, patch(surface(), 'ground', GROUND, { ...landing, tPhoto: uPhoto, tMask: uMask }), patch(surface(), 'ground-bare', BARE, { ...landing, tMask: uMask })];
     const gl = renderer.getContext(), st = renderer.state, props = this.props = renderer.properties;
     this.bindTile = function (r, scene, camera, geometry, material) {
       if (material !== mats[1] && material !== mats[2]) return;         // drawn with something else (the roof lookup paints heights)
@@ -415,7 +439,10 @@ export class Terrain {
   // but one lost to a bad moment on the connection must not leave the ground under it blurred for good.
   async photo(z, x, y, signal) {
     const ph = this.stats.ph;
+    // Do not hold the tile queue behind repeated image retries while offline.
+    // The normal missed-tile path still replaces the temporary surface later.
     for (let k = 0; k < 3; k++) {
+      if (performance.now() < this.imagePause) return null;
       if (k) await pause(300 * 3 ** (k - 1), signal);
       try {
         const r = await photoFetch(z, x, y, { signal, mode: 'cors' });
@@ -423,9 +450,16 @@ export class Terrain {
         const b = await r.blob();
         if (isBlank(b.size)) { ph.blank++; return BLANK; }
         const bmp = await createImageBitmap(b, { colorSpaceConversion: 'none' });
+        this.loadErrors = this.imagePause = 0;
         NET.photo++; NET.bytes += b.size; ph.ok++; this.stats.byZ[z]++;
         return bmp;
-      } catch (e) { if (e.name === 'AbortError') throw e; ph.net++; }
+      } catch (e) { if (e.name === 'AbortError') throw e; ph.net++;
+        if (++this.loadErrors >= 12) {
+          this.imagePause = performance.now() + 2400;
+          this.loadErrors = 0;
+          break;
+        }
+      }
     }
     ph.lost++; NET.fails++;
     return null;
@@ -500,8 +534,9 @@ export class Terrain {
     n.masking = true;
     this.water(n.z, n.x, n.y).then((w) => {
       n.masking = false;
-      if (!w && !n.parent && n.hi <= 0.5) w = { mask: new Uint8Array(16).fill(255), size: 4 };       // nothing mapped and no land in its heights: open sea
-      if (!w || n.state !== READY) return;
+      if (n.state !== READY) return;
+      if (!w && !n.parent && n.dem.rec !== FLAT && n.hi <= 0.5) w = { mask: new Uint8Array(16).fill(255), size: 4 };       // nothing mapped and no land in its heights: open sea
+      if (!w) return;
       // Ground under open sea is drawn level, so a mask with sea in it (or one replacing such) changes the shape of
       // the squares under it: those are built again a few a frame (redoSome). All at once, as it was, a mask
       // arriving stopped the page while a hundred squares were rebuilt. Inland nothing changes shape.
@@ -525,8 +560,8 @@ export class Terrain {
       const lat = tileLat(y0 + j / N, zz);
       for (let i = 0; i <= N; i++) {
         const k = j * (N + 1) + i, lon = n.lon0 + (n.lon1 - n.lon0) * (i / N);
-        let h = sample(n.dem, i / N, j / N, n.dem.rec.h);
-        if (wet(n.wat, i / N, j / N) >= OCEAN) h = 0;
+        let h = wet(n.wat, i / N, j / N) >= OCEAN ? 0 :
+          n.dem.rec === FLAT ? this.estimate(lat,lon) : sample(n.dem, i / N, j / N, n.dem.rec.h);
         if (this.flatten) h = this.flatten(lat, lon, h);
         geoToWorld(lat, lon, h, v).applyMatrix4(inv);
         pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
@@ -739,9 +774,10 @@ export class Terrain {
   // ground elevation (m above sea level) and whether it is water, at a latitude / longitude
   elevation(lat, lon) {
     const n = this.nodeAt(lat, lon);
-    if (!n) return { elev: 0, water: false, z: -1 };
+    if (!n) return { elev: this.estimate(lat,lon), water: false, z: -1, estimated: true };
     const u = (this._lon - n.lon0) / (n.lon1 - n.lon0), v = latTile(lat, n.z) - n.y, w = wet(n.wat, u, v);
-    return { elev: w >= OCEAN ? 0 : sample(n.dem, u, v, n.dem.rec.h), water: w > 64, z: n.z };
+    const estimated = n.dem.rec === FLAT && w < OCEAN;
+    return { elev: w >= OCEAN ? 0 : estimated ? this.estimate(lat,lon) : sample(n.dem, u, v, n.dem.rec.h), water: w > 64, z: n.z, estimated };
   }
 
   // world height of the ground under a world point

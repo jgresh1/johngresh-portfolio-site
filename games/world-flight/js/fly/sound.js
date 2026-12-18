@@ -12,7 +12,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export class Sound {
   constructor() {
     this.ctx = null; this.muted = false; this.level = 0.85;
-    this.musicOn = true;
+    this.musicOn = true; this.aircraft=''; this.actuators=0;this.doorSources=null;
     try { this.muted = localStorage.getItem('world.mute') === '1'; this.musicOn = localStorage.getItem('world.music') !== '0'; } catch { /* private window */ }
   }
 
@@ -38,6 +38,13 @@ export class Sound {
     this.rumble = chain(noise(), 'lowpass', 110, 0.5, 0); this.rumble.gn.connect(this.eng);
     this.hiss = chain(noise(), 'highpass', 2600, 0.5, 0); this.hiss.gn.connect(this.eng);
     this.whine = [1, 2.01, 3.03].map((m, i) => { const o = c.createOscillator(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = 400 * m; const g = c.createGain(); g.gain.value = 0; o.connect(g).connect(this.eng); o.start(); return { o, g, m, k: [1, 0.42, 0.18][i] }; });
+    // Separate low shaft tone and broadband jet noise. Their levels follow
+    // spool and microphone angle as the camera moves from intake to exhaust.
+    this.shaft=c.createOscillator();this.shaft.type='sine';
+    this.shaftGain=c.createGain();this.shaftGain.gain.value=0;
+    this.shaft.connect(this.shaftGain).connect(this.eng);this.shaft.start();
+    this.plume=chain(noise(),'bandpass',143,.63,0);this.plume.gn.connect(this.eng);
+    this.hydraulic=chain(noise(),'bandpass',720,3.2,0);this.hydraulic.gn.connect(out);
     this.wind = chain(noise(), 'bandpass', 500, 0.6, 0); this.wind.gn.connect(out);
     this.windLo = chain(noise(), 'lowpass', 160, 0.4, 0); this.windLo.gn.connect(out);
     this.rainHi = chain(noise(), 'highpass', 3200, 0.4, 0); this.rainHi.gn.connect(out);
@@ -56,7 +63,7 @@ export class Sound {
   suspend(on) { if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); }
 
   // spool 0..1, speed m/s, where: 'chase' | 'cockpit' | 'flyby' | 'hangar'; dist m and closing m/s (positive = coming nearer) for fly-by and film
-  update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1 }) {
+  update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1, aft = 0, moving = 0 }) {
     const c = this.ctx; if (!c || c.state !== 'running') return;
     const t = c.currentTime, set = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
     const N = clamp(spool, 0, 1.05), run = N > 0.005 ? 1 : 0;
@@ -65,9 +72,18 @@ export class Sound {
     else if (where === 'flyby' || where === 'film') { dop = clamp(343 / (343 - clamp(closing, -200, 200)), 0.62, 1.6); level = clamp(2.2 / (1 + (dist / 28) ** 1.7), 0, 1.5); lp = clamp(16000 / (1 + dist / 900), 1500, 18000); windK = clamp(1.4 / (1 + (dist / 40) ** 2), 0, 1); }
     else if (where === 'hangar') { level = clamp(1.6 / (1 + (dist / 14) ** 1.5), 0, 1.3); hall = 0.5; windK = 0; }
     set(this.eng.gain, level * gain * run); set(this.engLP.frequency, lp, 0.1); set(this.hallIn.gain, hall, 0.2);
-    const f0 = (700 + 3300 * N) * dop;
-    for (const w of this.whine) { set(w.o.frequency, Math.min(f0 * w.m, 15000), 0.04); set(w.g.gain, (0.010 + 0.034 * N) * w.k * (0.3 + 0.7 * N)); }
-    set(this.roar.fl.frequency, (190 + 560 * N) * dop); set(this.roar.gn.gain, 0.05 + 0.60 * N * N);
+    const nene=this.aircraft==='pulqui', rear=clamp((aft+1)*.5,0,1);
+    const shaft=36+163*N;
+    set(this.shaft.frequency,shaft*dop,.105);
+    set(this.shaftGain.gain,nene ? (.015+.032*N)*(.82+.18*rear) : 0,.14);
+    set(this.plume.fl.frequency,(107+205*N)*dop);
+    set(this.plume.gn.gain,nene ? (.125+.53*N*N)*(.34+.66*rear) : 0,.13);
+    const force=nene ? moving*(where==='cockpit'?.081:.048)*gain : 0;
+    set(this.hydraulic.gn.gain,force,.06);
+    set(this.hydraulic.fl.frequency,570+N*218+12*Math.sin(t*24),.036);
+    const f0 = (nene?shaft*10.4:700+3300*N)*dop;
+    for (const w of this.whine) { set(w.o.frequency, Math.min(f0 * w.m, 15000), 0.04); set(w.g.gain, (0.010 + 0.034 * N) * w.k * (0.3 + 0.7 * N) * (nene ? .94-.5*rear : 1)); }
+    set(this.roar.fl.frequency, (190 + 560 * N) * dop); set(this.roar.gn.gain, (0.05 + 0.60 * N * N)*(nene?.81+.44*rear:1));
     set(this.rumble.gn.gain, 0.10 + 0.55 * N * N + 0.5 * buffet); set(this.hiss.gn.gain, 0.02 + 0.13 * Math.pow(N, 1.5));
     const v = clamp(speed / 140, 0, 1.2);
     set(this.wind.fl.frequency, 260 + 1500 * v); set(this.wind.gn.gain, (0.5 * v * v + 0.25 * buffet) * windK * gain);
@@ -124,6 +140,8 @@ export class Sound {
     const tone = (f0, f1, dur, g) => { const o = c.createOscillator(), gn = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); gn.gain.setValueAtTime(g, t); gn.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(gn).connect(this.out); o.start(t); o.stop(t + dur + 0.05); };
     if (kind === 'clunk') { tone(95, 48, 0.22, 0.5); burst(0.05, 'highpass', 2200, 0.7, 0.25); burst(0.5, 'bandpass', 420, 2, 0.07); }
     else if (kind === 'click') { burst(0.03, 'highpass', 3000, 0.7, 0.2); tone(180, 120, 0.05, 0.12); }
+    else if(kind==='lock'){tone(131,63,.155,.24);burst(.18,'lowpass',580,.81,.19,0);burst(.057,'highpass',1700,.64,.11,0);}
+    else if(kind==='starter'){tone(58,282,1.66,.094);burst(1.33,'bandpass',540,1.9,.12);burst(.51,'highpass',1250,.81,.052);}
     else if (kind === 'touch') { burst(0.35, 'bandpass', 1500, 1.2, 0.5, 0); tone(70, 40, 0.3, 0.6); }
     else if (kind === 'crash') { tone(120, 28, 0.9, 0.9); burst(1.2, 'lowpass', 900, 0.5, 0.9, 0); burst(0.25, 'highpass', 1800, 0.5, 0.5, 0); }
   }
@@ -166,7 +184,13 @@ export class Sound {
   }
 
   // the hangar door running: a motor hum and rattle for `dur` seconds
+  stopDoor(){
+    const pair=this.doorSources;if(!pair||!this.ctx)return;
+    this.doorSources=null;
+    for(const s of pair)try{s.stop(this.ctx.currentTime+.025);}catch{ /* already stopped */ }
+  }
   door(dur) {
+    this.stopDoor();
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), s = c.createBufferSource(), fl = c.createBiquadFilter(), g2 = c.createGain();
     o.type = 'sawtooth'; o.frequency.setValueAtTime(42, t); o.frequency.linearRampToValueAtTime(58, t + 0.8);
@@ -176,6 +200,7 @@ export class Sound {
     s.buffer = this.noiseBuf; s.loop = true; fl.type = 'bandpass'; fl.frequency.value = 700; fl.Q.value = 3;
     g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.06, t + 0.6); g2.gain.setValueAtTime(0.06, t + dur - 0.4); g2.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     s.connect(fl).connect(g2); g2.connect(this.out); g2.connect(this.hall);
+    this.doorSources=[o,s];
     o.start(t); o.stop(t + dur + 0.1); s.start(t); s.stop(t + dur + 0.1);
   }
 }

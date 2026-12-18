@@ -20,11 +20,13 @@ export class Arrival {
     this.base = new THREE.Vector3(); this.F = new THREE.Vector3(); this.R = new THREE.Vector3();
     this._p = new THREE.Vector3(); this._c = new THREE.Vector3(); this._u = new THREE.Vector3(0, 1, 0);
     this.state = { exposure: 0, bars: 1, hud: 0, near: 0.3, done: false };
+    this.heroCam = new THREE.PerspectiveCamera();
     this.prevD = 0; this._round = false;
   }
 
   // { kind: 'air', lat, lon, heading, alt (m above the ground), speed, throttle } or { kind: 'runway', runway, far }
   begin(s) {
+    this.heroReveal = !!this.view().trackingShot;
     this.s = s; this.kind = s.kind; this.t = 0; this.playing = true; this._round = false;
     this.end = s.kind === 'runway' ? RW.crane + RW.round : AIR.reveal + AIR.round;
     if (s.kind === 'runway') {
@@ -33,7 +35,7 @@ export class Arrival {
       this.rp = (ahead, right, out) => (s.far ? R.point(R.length - 30 - ahead, -right, out) : R.point(30 + ahead, right, out));
     } else {
       const h = s.heading * D2R;
-      this.heading = s.heading; this.speed = s.speed ?? 96; this.throttle = s.throttle ?? 0.68;
+      this.heading = s.heading; this.speed = s.speed ?? this.flight.spec.airStart ?? 96; this.throttle = s.throttle ?? 0.68;
       this.F.set(Math.sin(h), 0, -Math.cos(h)); this.R.set(Math.cos(h), 0, Math.sin(h));
       geoToWorld(s.lat, s.lon, 0, this.base);
       // level flight, clear of everything for the first four kilometres ahead
@@ -45,7 +47,7 @@ export class Arrival {
   }
   rail(tau, out = this._p) { return out.copy(this.base).addScaledVector(this.F, this.speed * tau).setY(this.y0); }
   // where the first view will be from, so its ground can be loaded before the picture comes up
-  firstView(cam) { if (this.kind === 'runway') this.crane(0, cam); else { this.reveal(0, this.rail(0), cam); cam.fov = 38; cam.updateMatrixWorld(); } }
+  firstView(cam) { if (this.kind === 'runway') this.crane(0, cam); else if(this.heroReveal) this.trackingShot(0,this.rail(0),cam); else { this.reveal(0, this.rail(0), cam); cam.fov = 38; cam.updateMatrixWorld(); } }
 
   update(dt) {
     if (!this.playing) return this.state;
@@ -55,6 +57,22 @@ export class Arrival {
     return s;
   }
   skip() { this.t = this.end; }
+
+  // Stay abeam long enough to read the markings. The final portion blends
+  // both pose and field of view into the already moving chase camera.
+  trackingShot(t,P,c) {
+    const u=seg(t,0,this.end), k=.39*u+.61*ease(u);
+    const azimuth=mix(2.62,.045,k), high=Math.sin(u*Math.PI);
+    const radius=17.74 - 2.17*high + 1.49*u;
+    c.position.copy(P).addScaledVector(this.F,-Math.cos(azimuth)*radius)
+      .addScaledVector(this.R,Math.sin(azimuth)*radius);
+    c.position.y+=3.74+2.32*high;
+    c.up.set(0,1,0);
+    c.lookAt(this._c.copy(P).addScaledVector(this.F,.79*high).setY(P.y+.39));
+    const half=THREE.MathUtils.degToRad(16.8+5.36*ease(u));
+    c.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(half)*Math.max(1,1.58/Math.max(c.aspect,.32))));
+    c.updateMatrixWorld();
+  }
 
   reveal(k, P, cam) {
     const e = 1 - Math.pow(1 - k, 1.8), U = this._u.set(0, 1, 0), z = this.view().dist / 11.5;
@@ -80,7 +98,7 @@ export class Arrival {
       F.agl = F.spec.gearH;
       J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
       J.uHeat.value = 0.012; J.uLamp.value = 0.9;
-      J.pose(dt, { throttle: 0.06, parked: 0, pitch: 0.25 * Math.sin(t * 2.2) * (t < 1.6 ? 1 : 0), sweep: 0 });
+      J.pose(dt, { flight: F, gear: F.gear, throttle: 0.06, parked: 0, pitch: 0.25 * Math.sin(t * 2.2) * (t < 1.6 ? 1 : 0), sweep: 0 });
       if (t < RW.crane) { this._round = false; this.crane(seg(t, 0, RW.crane), cam); }
       else {
         const k = ease(seg(t, RW.crane, RW.crane + RW.round - 0.25));
@@ -89,17 +107,26 @@ export class Arrival {
         Rg.update(dt); where = 'chase';
       }
       const dist = cam.position.distanceTo(F.pos);
-      this.sound.update({ spool: 0.3, speed: 0, where, dist, closing: 0, ground: true });
+      this.sound.update({ spool: 0.3, speed: 0, where, dist, closing: 0, ground: true, aft: -1 });
       st.near = t < RW.crane ? clamp(dist * 0.25, 0.3, 12) : Rg.near;
     } else {
       P = this.rail(t, this._p);
-      F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, pitch: 0.5 * Math.sin(t * 0.7), roll: 2.4 * Math.sin(t * 0.9 + 0.6), speed: this.speed, throttle: this.throttle });
+      F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, pitch: 0.5 * Math.sin(t * 0.7), roll: this.heroReveal ? -8.6 * Math.sin(Math.PI*t/this.end) : 2.4 * Math.sin(t * 0.9 + 0.6), speed: this.speed, throttle: this.throttle });
       F.agl = P.y - this.world.ground(P.x, P.z).y;
       J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
       J.uHeat.value = 0.045; J.uLamp.value = 0.9;
-      J.pose(dt, { roll: 0.12 * Math.sin(t * 0.9 + 2.2), pitch: 0.06 * Math.sin(t * 0.7), throttle: this.throttle, parked: 0, sweep: F.sweep });
+      J.pose(dt, { flight: F, gear: F.gear, roll: 0.12 * Math.sin(t * 0.9 + 2.2), pitch: 0.06 * Math.sin(t * 0.7), throttle: this.throttle, parked: 0, sweep: F.sweep });
       let fov = 40;
-      if (t < AIR.reveal) { this._round = false; fov = this.reveal(seg(t, 0, AIR.reveal), P, cam); cam.fov = fov * Math.max(1, 1.35 / Math.max(cam.aspect, 0.4)); cam.updateMatrixWorld(); }
+      if (this.heroReveal) {
+        if(!this._round || !dt) { Rg.snap(); Rg.vPrev=F.V; this._round=true; }
+        Rg.dist=dist0; Rg.update(dt);
+        const k=ease(seg(t,5.02,this.end-.35)), c=this.heroCam;
+        c.aspect=cam.aspect; this.trackingShot(t,P,c);
+        cam.position.lerp(c.position,1-k); cam.quaternion.slerp(c.quaternion,1-k);
+        cam.fov=mix(c.fov,cam.fov,k); cam.updateMatrixWorld();
+        if(k>.72) where='chase';
+      }
+      else if (t < AIR.reveal) { this._round = false; fov = this.reveal(seg(t, 0, AIR.reveal), P, cam); cam.fov = fov * Math.max(1, 1.35 / Math.max(cam.aspect, 0.4)); cam.updateMatrixWorld(); }
       else {
         const k = ease(seg(t, AIR.reveal, this.end - 0.25));
         if (!this._round || dt === 0) { Rg.snap(); this._round = true; }
@@ -107,7 +134,7 @@ export class Arrival {
         Rg.update(dt); where = 'chase';
       }
       const dist = cam.position.distanceTo(P), closing = dt > 0 ? (this.prevD - dist) / dt : 0; this.prevD = dist;
-      this.sound.update({ spool: this.throttle, speed: this.speed, where, dist, closing: clamp(closing, -160, 160) });
+      this.sound.update({ spool: this.throttle, speed: this.speed, where, dist, closing: clamp(closing, -160, 160), aft:this.F.dot(this._c.copy(P).sub(cam.position).normalize()) });
       st.near = t < AIR.reveal ? clamp(dist * 0.25, 0.3, 6) : Rg.near;
     }
     st.exposure = ease(seg(t, 0.05, 1.2));                          // up from black

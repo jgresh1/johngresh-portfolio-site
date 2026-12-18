@@ -11,7 +11,7 @@
 //   the card     the place's name and the ways to start: in the air over it, or lined up on a runway nearby
 import * as THREE from 'three';
 import { dirOf, geoOf } from './globe.js';
-import { CITIES, IDEAS } from './places.js';
+import { CITIES, IDEAS } from './places.js?v=pu34';
 import { tileLon, tileLat, lonTile, latTile } from './geo.js';
 
 const $ = (id) => document.getElementById(id);

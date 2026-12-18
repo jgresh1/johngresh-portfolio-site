@@ -5,11 +5,13 @@
 // Local frame: metres, y up, the aircraft's centre of gravity above the origin, nose towards -z (the doors).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { patch, makeSky, ATMO } from '../atmo.js';
-import { Kit, propMaterials, powerCart, towBar, chocks, cabinet, extinguisher, bottleTrolley, wheelRack, pallet, jack, racking } from './props.js';
+import { patch, ATMO } from '../atmo.js';
+import { fieldSky, airfield } from './airfield.js?v=pu33';
+import { FloorReflection, fitOut, glazing } from './hall.js?v=pu33';
+import { Kit, propMaterials, powerCart, towBar, chocks, cabinet, extinguisher, bottleTrolley, wheelRack, pallet, jack, racking } from './props.js?v=pu33';
 
-const W = 42, ZF = -24, ZB = 22, H = 12.4, DOOR_W = 27, DOOR_H = 9.2;        // inside width, front and back walls, eaves, door opening
-const ROWS = [14, 5, -4, -13];                                                 // lamp banks, back to front
+const W = 60, ZF = -30, ZB = 28, H = 15.2, DOOR_W = 38, DOOR_H = 10.4;        // inside width, front and back walls, eaves, door opening
+const ROWS = [17, 5, -5, -17];                                                 // lamp banks, back to front
 
 class Bag {                                       // boxes and cylinders gathered per material, merged at the end
   constructor() { this.by = new Map(); }
@@ -45,37 +47,6 @@ const RIBS = {
     diffuseColor.rgb *= 0.86 + 0.14 * apNoise( vWp.xz * 0.9 + vWp.y * 1.3 ) - 0.10 * smoothstep( 0.6, 1.0, sin( ( abs( vWn.x ) > 0.6 ? vWp.z : vWp.x ) * 31.4 + 1.57 ) );
     diffuseColor.rgb *= 0.80 + 0.20 * smoothstep( 0.0, 2.5, vWp.y );`,
 };
-// power-floated concrete: bays cast one at a time, a worn sealer that is glossier in some places than others,
-// a yellow lead-out line and the dark of years of tyres along it
-const FLOOR = {
-  color: /* glsl */`
-    vec2 fq = vWp.xz;
-    vec2 fb = abs( fract( fq / 6.0 ) - 0.5 ) * 6.0;
-    float fJoint = 1.0 - smoothstep( 0.012, 0.03, 3.0 - max( fb.x, fb.y ) );
-    float fBay = apHash( floor( fq / 6.0 ) );
-    float fStain = apFbm( fq * 0.33 + 9.0 );
-    vec3 fCol = vec3( 0.30, 0.295, 0.285 ) * ( 0.88 + 0.12 * fBay ) * ( 0.86 + 0.24 * fStain ) * ( 0.94 + 0.12 * apNoise( fq * 14.0 ) );
-    float fTyre = exp( - pow( ( abs( fq.x ) - 1.0 ) / 0.45, 2.0 ) ) * ( 0.25 + 0.75 * apFbm( fq * vec2( 3.0, 0.4 ) ) );
-    fCol *= 1.0 - 0.34 * fTyre;
-    float fLine = ( 1.0 - smoothstep( 0.065, 0.08, abs( fq.x ) ) ) * ( 0.55 + 0.45 * step( 0.38, apFbm( fq * 2.2 ) ) );
-    fCol = mix( fCol, vec3( 0.62, 0.47, 0.06 ), fLine * 0.85 );
-    // paint, worn where it is walked and driven on: the parking box round the aircraft, a hatched keep-clear strip
-    // inside the doors, a green walkway down the port wall with white edges
-    float fWear = 0.45 + 0.55 * step( 0.36, apFbm( fq * 1.7 + 4.0 ) );
-    vec2 fP = abs( fq - vec2( 0.0, -0.4 ) ) - vec2( 4.9, 5.4 );
-    float fBox = 1.0 - smoothstep( 0.05, 0.065, abs( max( fP.x, fP.y ) ) );
-    fCol = mix( fCol, vec3( 0.62, 0.47, 0.06 ), fBox * 0.8 * fWear );
-    float fKeep = step( -23.3, fq.y ) * step( fq.y, -21.9 ) * step( abs( fq.x ), 13.4 );
-    float fHatch = step( 0.5, fract( ( fq.x + fq.y ) * 0.55 ) );
-    fCol = mix( fCol, mix( vec3( 0.62, 0.47, 0.06 ), vec3( 0.05 ), fHatch ), fKeep * 0.75 * fWear );
-    float fWalk = step( -19.6, fq.x ) * step( fq.x, -18.0 ) * step( -20.5, fq.y ) * step( fq.y, 20.0 );
-    fCol = mix( fCol, vec3( 0.10, 0.22, 0.13 ), fWalk * 0.8 * ( 0.6 + 0.4 * fWear ) );
-    fCol = mix( fCol, vec3( 0.62, 0.62, 0.58 ), fWalk * ( 1.0 - step( 0.06, min( abs( fq.x + 19.6 ), abs( fq.x + 18.0 ) ) ) ) * fWear );
-    fCol *= 1.0 - 0.55 * fJoint;
-    diffuseColor.rgb = fCol;`,
-  rough: /* glsl */`
-    roughnessFactor = clamp( 0.34 + 0.30 * smoothstep( 0.35, 0.7, fStain ) + 0.25 * fTyre + 0.4 * fJoint + 0.08 * apNoise( fq * 5.0 ) + 0.2 * max( fWalk, fKeep ), 0.2, 0.95 );`,
-};
 // cast concrete along the foot of the walls: a joint every three metres, mottled, dirty at the floor, streaked from the top
 const CONC = {
   color: /* glsl */`
@@ -95,30 +66,64 @@ const APRON = {
     float aLine = 1.0 - smoothstep( 0.07, 0.09, abs( aq.x ) );
     aLine = max( aLine, ( 1.0 - smoothstep( 0.07, 0.09, abs( aq.y + 62.0 ) ) ) * step( abs( aq.x ), 140.0 ) );                 // the taxi lane it joins
     aLine = max( aLine, ( 1.0 - smoothstep( 0.10, 0.12, abs( abs( aq.x ) - 22.0 ) ) ) * step( -44.0, aq.y ) * step( 0.5, fract( aq.y / 3.0 ) ) );   // stand limits, broken
-    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.50, 0.07 ), aLine * 0.8 );`,
+    float aa=max(.012,min(fwidth(aq.x)+fwidth(aq.y),.53));
+    float runup=abs(abs(aq.x)-14.);
+    float wash=1.-smoothstep(.051-aa*.27,.085+aa*.37,runup);
+    float white=(1.-step(-40.,aq.y))*step(-49.,aq.y)*wash;
+    float light=1.-smoothstep(.07,.127+aa*.09,abs(aq.y+39.75));
+    white=max(white,light*(1.-step(17.,abs(aq.x)))*step(3.,abs(aq.x)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.91,.89,.84),white*.77);
+    aLine=max(aLine,(1.-smoothstep(.066,.1+aa*.35,abs(abs(aq.x)-.24)))*step(-59.,aq.y)*step(aq.y,-53.));
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.41, 0.04 ), aLine * .84 );
+    float rwy=abs(aq.y+104.);
+    vec3 grass=mix(vec3(.084,.114,.047),vec3(.48,.36,.13),apFbm(aq*.084+3.1));
+    grass*=.67+.36*apNoise(aq*vec2(.1,.57))+.36*apNoise(aq*7.31);
+    diffuseColor.rgb=mix(diffuseColor.rgb,grass,1.-smoothstep(-75.-aa,-75.+aa,aq.y));
+    float stripe=step(.5,fract(aq.x*.043))*step(rwy,.43)+step(abs(rwy-8.3),.18);
+    vec3 tarmac=vec3(.142,.141,.14)*(.74+.4*apNoise(aq*.5));
+    diffuseColor.rgb=mix(diffuseColor.rgb,tarmac+stripe*.58,1.-smoothstep(9.4-aa,9.4+aa,rwy));
+    diffuseColor.rgb*=1.-.34*smoothstep(.56,.85,apFbm(aq*.26+6.2));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.37,.35),smoothstep(100.,460.,-aq.y)*.55);`,
 };
 
 export class Hangar {
   constructor(renderer, tier) {
     this.renderer = renderer;
     const scene = this.scene = new THREE.Scene();
-    this.exposure = 2.2;                  // set for the lamp-lit inside; the film stops the lens down when the doors open
+    this.exposure = 1.60;                  // set for the lamp-lit inside; the film stops the lens down when the doors open
     const M = {
       wall: std('ribs', 0x596169, 0.62, 0.35, RIBS), roof: std('ribs', 0x3d4349, 0.7, 0.3, RIBS),
-      steel: std('steel', 0x2b3035, 0.55, 0.6), concrete: std('conc', 0x6d6b66, 0.9, 0, CONC), floor: std('floor', 0x4d4c49, 0.4, 0, FLOOR), apron: std('apron', 0x77756f, 0.92, 0, APRON),
+      steel: std('steel', 0x2b3035, 0.55, 0.6), concrete: std('conc', 0x6d6b66, 0.9, 0, CONC), floor: std('floor', 0x4d4c49, .37), apron: std('apron', 0x77756f, 0.92, 0, APRON),
       door: std('ribs', 0x4a535b, 0.55, 0.45, RIBS), red: std('red', 0x7c1410, 0.45, 0.1), yellow: std('yel', 0xa47a0c, 0.5), dark: std('dark', 0x101214, 0.6, 0.2),
-      wood: std('wood', 0x5a4128, 0.75), alu: std('alu', 0x9a9d9f, 0.4, 0.9), rubber: std('rub', 0x0c0c0d, 0.85), far: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.52, 0.60, 0.70) }),
-      far2: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.69, 0.78) }), trees: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.30, 0.40, 0.42) }),
+      wood: std('wood', 0x5a4128, 0.75), alu: std('alu', 0x9a9d9f, 0.4, 0.9), rubber: std('rub', 0x0c0c0d, 0.85),
       grey: std('grey', 0x7d8387, 0.5, 0.3), card: std('card', 0x8a6f4c, 0.85), orange: std('orange', 0xb8480c, 0.55), green: std('green', 0x24402c, 0.5, 0.2), cream: std('cream', 0xb9b39d, 0.6),
       // daylight seen through the roof lights, the wall windows and the panes in the doors: before sunrise outside, so dim and blue
-      pane: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.055, 0.085, 0.14) }),
+      pane: glazing(),
     };
     for (const k of ['wall', 'roof', 'door']) M[k].side = THREE.DoubleSide;
-    const set = new THREE.Group(); scene.add(set);
+    const set = this.building = new THREE.Group(); scene.add(set);
+    this.exhibit = false;
+    // A studio sweep, rendered behind the bare Nene only. Its lighting still
+    // uses the hangar probe so the brushed alloy has things to reflect.
+    const backdrop = this.sweep = new THREE.Mesh(new THREE.PlaneGeometry(2,2),
+      new THREE.ShaderMaterial({
+        vertexShader: 'varying vec2 f; void main(){ f=uv; gl_Position=vec4(position.xy,.99999,1.); }',
+        fragmentShader: `varying vec2 f;
+        void main() {
+          vec2 q=f-vec2(.53,.62);
+          float falloff=exp(-4.0*dot(q,q));
+          float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+          vec3 col=mix(vec3(.0013,.0032,.0053),vec3(.056,.083,.111),falloff);
+          col+=vec3(.008,.012,.016)*exp(-25.*pow(f.y-.38,2.));
+          gl_FragColor=vec4(col+grain*.00066,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`, depthWrite:false,depthTest:false }));
+    backdrop.renderOrder=-5000; backdrop.frustumCulled=false; backdrop.visible=false; scene.add(backdrop);
     const B = new Bag();
     // floor inside, apron outside
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, ZB - ZF).rotateX(-Math.PI / 2).translate(0, 0, (ZB + ZF) / 2), M.floor); fl.receiveShadow = true; set.add(fl);
-    const ap = new THREE.Mesh(new THREE.PlaneGeometry(900, 700).rotateX(-Math.PI / 2).translate(0, -0.02, ZF - 350), M.apron); ap.receiveShadow = true; set.add(ap);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, ZB - ZF).rotateX(-Math.PI / 2).translate(0, 0, (ZB + ZF) / 2), M.floor); fl.receiveShadow = true; set.add(fl); this.reflection = new FloorReflection(renderer,fl,tier);
+    const ap = new THREE.Mesh(new THREE.PlaneGeometry(900, 700).rotateX(-Math.PI / 2).translate(0, -0.02, ZF - 350), M.apron); ap.receiveShadow = true; set.add(ap); this.apron=ap;
     // shell: side walls, back wall, the front wall round the door opening, roof. Thick enough to stop the sun.
     B.box(M.wall, 0.3, H, ZB - ZF, -W / 2 - 0.15, H / 2, (ZB + ZF) / 2).box(M.wall, 0.3, H, ZB - ZF, W / 2 + 0.15, H / 2, (ZB + ZF) / 2);
     B.box(M.wall, W + 0.6, H, 0.3, 0, H / 2, ZB + 0.15);
@@ -145,17 +150,17 @@ export class Hangar {
     B.box(M.wood, 5.2, 0.08, 0.9, -W / 2 + 1.2, 0.92, 6, Math.PI / 2).box(M.steel, 0.08, 0.9, 0.08, -W / 2 + 0.9, 0.45, 3.6).box(M.steel, 0.08, 0.9, 0.08, -W / 2 + 0.9, 0.45, 8.4)
       .box(M.steel, 0.08, 0.9, 0.08, -W / 2 + 1.55, 0.45, 3.6).box(M.steel, 0.08, 0.9, 0.08, -W / 2 + 1.55, 0.45, 8.4).box(M.steel, 0.22, 0.2, 0.3, -W / 2 + 1.2, 1.06, 4.4);
     for (const [x, z] of [[W / 2 - 1.4, 12], [W / 2 - 1.5, 13.1], [W / 2 - 2.4, 12.4]]) B.cyl(x > W / 2 - 2 ? M.dark : M.yellow, 0.29, 0.88, x, 0.44, z);
-    B.box(M.alu, 0.05, 2.3, 0.07, 12, 1.1, 7.6).box(M.alu, 0.05, 2.3, 0.07, 12.6, 1.1, 7.6).box(M.alu, 0.05, 2.3, 0.07, 12, 1.1, 8.7).box(M.alu, 0.05, 2.3, 0.07, 12.6, 1.1, 8.7).box(M.alu, 0.7, 0.04, 0.5, 12.3, 2.26, 8.15);
-    for (let i = 1; i <= 6; i++) B.box(M.alu, 0.56, 0.03, 0.14, 12.3, i * 0.32, 7.62 + (6 - i) * 0.0);
+    B.box(M.alu, 0.05, 2.3, 0.07, 19.2, 1.1, 7.6).box(M.alu, 0.05, 2.3, 0.07, 19.8, 1.1, 7.6).box(M.alu, 0.05, 2.3, 0.07, 19.2, 1.1, 8.7).box(M.alu, 0.05, 2.3, 0.07, 19.8, 1.1, 8.7).box(M.alu, 0.7, 0.04, 0.5, 19.5, 2.26, 8.15);
+    for (let i = 1; i <= 6; i++) B.box(M.alu, 0.56, 0.03, 0.14, 19.5, i * 0.32, 7.62 + (6 - i) * 0.0);
     // roof lights between the trusses and a band of windows high in each side wall, in steel frames
     for (let z = ZF + 5; z <= ZB - 4; z += 6) for (const x of [-13.5, -4.5, 4.5, 13.5]) {
       B.add(M.pane, new THREE.PlaneGeometry(1.5, 4.2), x, H - 0.02, z, 0, Math.PI / 2);
       B.box(M.steel, 1.62, 0.05, 0.06, x, H - 0.03, z - 2.1).box(M.steel, 1.62, 0.05, 0.06, x, H - 0.03, z + 2.1).box(M.steel, 0.06, 0.05, 4.2, x - 0.78, H - 0.03, z).box(M.steel, 0.06, 0.05, 4.2, x + 0.78, H - 0.03, z);
     }
     for (const sx of [-1, 1]) for (let z = ZF + 5; z <= ZB - 4; z += 6) {
-      B.add(M.pane, new THREE.PlaneGeometry(4.6, 1.5), sx * (W / 2 - 0.02), H - 3.4, z, -sx * Math.PI / 2);
-      for (const dz of [-2.3, -0.77, 0.77, 2.3]) B.box(M.steel, 0.06, 1.56, 0.06, sx * (W / 2 - 0.04), H - 3.4, z + dz);
-      B.box(M.steel, 0.06, 0.06, 4.66, sx * (W / 2 - 0.04), H - 2.65, z).box(M.steel, 0.06, 0.06, 4.66, sx * (W / 2 - 0.04), H - 4.15, z);
+      B.add(M.pane, new THREE.PlaneGeometry(4.6, 2.7), sx * (W / 2 - 0.02), H - 3.4, z, -sx * Math.PI / 2);
+      for (const dz of [-2.3, -0.77, 0.77, 2.3]) B.box(M.steel, 0.06, 2.78, 0.06, sx * (W / 2 - 0.04), H - 3.4, z + dz);
+      B.box(M.steel, 0.06, 0.06, 4.66, sx * (W / 2 - 0.04), H - 2.02, z).box(M.steel,.06, .06,4.66,sx*(W/2-.04),H-4.77,z).box(M.steel,.068,.06,4.66,sx*(W/2-.04),H-3.51,z);
     }
     // services on the walls: two runs of conduit, drops to distribution boards, hose reels by the doors, cable tray under the trusses
     for (const sx of [-1, 1]) {
@@ -169,25 +174,17 @@ export class Hangar {
       B.box(M.grey, 0.5, 0.06, ZB - ZF - 3, sx * (W / 2 - 1.6), H - 2.25, (ZB + ZF) / 2);
     }
     // an oil drum on a dolly, a row of cones
-    B.cyl(M.dark, 0.29, 0.88, -13.2, 0.56, 9.4).box(M.steel, 0.7, 0.05, 0.7, -13.2, 0.1, 9.4);
-    for (let i = 0; i < 5; i++) { B.add(M.orange, new THREE.ConeGeometry(0.13, 0.5, 14), -15.5, 0.27, -19 + i * 1.2); B.box(M.orange, 0.3, 0.03, 0.3, -15.5, 0.015, -19 + i * 1.2); }
-    // outside: floodlight masts along the apron, a line of trees beyond the taxi lane
-    for (const x of [-95, -35, 35, 95]) { B.cyl(M.steel, 0.22, 22, x, 11, -120, 0, 0, 10).box(M.steel, 3.2, 0.5, 0.5, x, 22.2, -120); }
-    for (let i = 0, x = -700; x < 700; i++) { const w = 26 + 50 * (Math.abs(Math.sin(i * 7.31) * 9173.1) % 1), h = 7 + 6 * (Math.abs(Math.sin(i * 3.17) * 5113.7) % 1); B.box(M.trees, w, h, 12, x + w / 2, h / 2 - 1, -1050); x += w * 0.8; }
-    for (let i = 0, x = -900; x < 900; i++) { const w = 60 + 120 * (Math.abs(Math.sin(i * 5.77) * 7919.3) % 1), h = 14 + 30 * (Math.abs(Math.sin(i * 9.13) * 3331.7) % 1); B.box(M.far2, w, h, 40, x + w / 2, h / 2, -1700); x += w + 30 + 160 * (Math.abs(Math.sin(i * 2.9) * 4421.3) % 1); }
-    // far across the airfield: a low line of hangars and sheds, pale with distance
-    for (let i = 0, x = -620; x < 620; i++) {
-      const w = 40 + 70 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1), h = 9 + 13 * Math.abs(Math.sin(i * 78.233) * 12543.123 % 1);
-      B.box(M.far, w, h, 40, x + w / 2, h / 2, -760 - 60 * Math.abs(Math.sin(i * 3.7)));
-      x += w + 6 + 60 * Math.abs(Math.sin(i * 5.1) * 9871.3 % 1);
-    }
+    B.cyl(M.dark, 0.29, 0.88, -18.44, 0.56, 9.4).box(M.steel, 0.7, 0.05, 0.7, -18.44, 0.1, 9.4);
+    for (let i = 0; i < 5; i++) { B.add(M.orange, new THREE.ConeGeometry(0.13, 0.5, 14), -23.2, 0.27, -19 + i * 1.2); B.box(M.orange, 0.3, 0.03, 0.3, -23.2, 0.015, -19 + i * 1.2); }
+    this.airfield=airfield(set,new Bag(),M);
+    fitOut(B,M,W,H,ZF,ZB,std);
     B.into(set);
     // Ground equipment (props.js): the power unit and the tow bar stand where the title's camera finds them, so they
     // are built to be looked at closely; the rest lines the back wall.
     const P = this.props = propMaterials(std), K = new Kit(), PI = Math.PI;
-    powerCart(K.at(8.4, 4.6, -0.5), P);
-    towBar(K.at(9.2, -6.5, 0.5 + PI), P);
-    chocks(K.at(10.9, -9.3, 0.5), P); chocks(K.at(W / 2 - 1.5, 16.5, 1.2), P, 0.2);
+    powerCart(K.at(15.76, 3.5, -0.55), P);
+    towBar(K.at(17.8, -4.8, 1.3 + PI), P);
+    chocks(K.at(18.7, -6.8, .85), P); chocks(K.at(W / 2 - 1.5, 16.5, 1.2), P, 0.2);
     cabinet(K.at(-15.0, 13.2, PI / 2 + 0.3), P, P.red);
     cabinet(K.at(-16.4, 15.6, PI / 2 - 0.2), P, P.green, { w: 0.74, rows: [0.06, 0.06, 0.075, 0.10, 0.10, 0.15, 0.20] });
     for (const sx of [-1, 1]) extinguisher(K.at(sx * (W / 2 - 0.71), -10, -sx * PI / 2), P);
@@ -232,6 +229,14 @@ export class Hangar {
       lb.box(M.door, lw + 0.12, DOOR_H + 0.1, 0.16, 0, DOOR_H / 2, 0);
       lb.box(M.steel, lw + 0.16, 0.22, 0.24, 0, 0.11, 0).box(M.steel, lw + 0.16, 0.22, 0.24, 0, DOOR_H - 0.05, 0).box(M.steel, 0.2, DOOR_H, 0.24, -lw / 2, DOOR_H / 2, 0).box(M.steel, 0.2, DOOR_H, 0.24, lw / 2, DOOR_H / 2, 0).box(M.steel, lw, 0.14, 0.22, 0, DOOR_H * 0.5, 0);
       for (let i = -2; i <= 2; i++) lb.box(M.pane, 0.86, 0.6, 0.2, i * 1.22, DOOR_H * 0.66, 0).box(M.steel, 0.96, 0.05, 0.22, i * 1.22, DOOR_H * 0.66 - 0.33, 0).box(M.steel, 0.96, 0.05, 0.22, i * 1.22, DOOR_H * 0.66 + 0.33, 0);
+      for(let edge of [-1,1]){
+        const post=edge*(lw*.5-.16);
+        lb.box(M.steel,.32,DOOR_H,.09,post,DOOR_H*.5,.103);
+        for(let j=0;j<16;j++)lb.add(j%2?M.yellow:M.dark,new THREE.BoxGeometry(.27,.149,.032),post,.26+.153*j,.168,0,0,.365*edge);
+        for(let j=0;j<7;j++)lb.box(M.alu,.1,.038,.042,post,2.92+j, .169);
+      }
+      lb.box(M.yellow,lw-.54,.078,.04,0,.86,.129);
+      lb.box(M.alu,lw-.68,.04,.05,0,2.65,.14);
       lb.into(g);
       const x0 = sx * (lw * 0.5 + k * lw), x1 = sx * (DOOR_W / 2 + lw * 0.5 + 0.2 + (1 - k) * 0.25);
       g.position.set(x0, 0, ZF + 0.22 + track * 0.3); set.add(g);
@@ -243,19 +248,25 @@ export class Hangar {
       const faces = [];
       for (let x = -15; x <= 15; x += 7.5) faces.push(new THREE.CircleGeometry(0.33, 24).rotateX(Math.PI / 2).translate(x, H - 2.61, z));
       const mesh = new THREE.Mesh(mergeGeometries(faces, false), mat); set.add(mesh);
-      const spot = new THREE.SpotLight(0xfff5e8, 0, 60, 1.15, 0.9, 1.6);
+      const spot = new THREE.SpotLight(0xfff3df, 0, 60, 1.15, 0.9, 1.6);
       spot.position.set(0, H - 2.7, z); spot.target.position.set(0, 0, z * 0.55); scene.add(spot, spot.target);
       return { mat, spot, on: 0 };
     });
     // sky through the doors, the sun, and a little light bounced around inside
-    this.sky = makeSky(); scene.add(this.sky);
+    this.sky = fieldSky(); scene.add(this.sky);
     const sun = this.sun = new THREE.DirectionalLight(0xfff0dd, 10);
     const L = this.sunDir = new THREE.Vector3(0.012, -0.235, 0.972).normalize();        // the way the light travels: in through the doors, 13.5 degrees above the floor
     sun.target.position.set(0, 2, -2); sun.position.copy(sun.target.position).addScaledVector(L, -120);
     sun.castShadow = true; const sz = tier.jetShadow >= 2048 ? 4096 : 2048; sun.shadow.mapSize.set(sz, sz);
-    Object.assign(sun.shadow.camera, { left: -23, right: 23, top: 15, bottom: -12, near: 40, far: 190 }); sun.shadow.camera.updateProjectionMatrix();
+    Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 24, bottom: -17, near: 40, far: 193 }); sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.2;
     scene.add(sun, sun.target);
+    // Raking light from the side stands picks up the AD-1's long spine
+    // and the Katy's canopy without adding another sun-shadow pass.
+    this.fillLights=[[-14.7,8.9,3.6,0xd2e6ff],[14.9,9.1,.8,0xffe4bf]].map(([x,y,z,col])=>{
+      const lamp=new THREE.PointLight(col,0,17,1.7);
+      lamp.position.set(x,y,z);scene.add(lamp);return lamp;
+    });
     this.hemi = new THREE.HemisphereLight(0xdfe6ee, 0x55504a, 0.02); scene.add(this.hemi);
     // what the lamps spill on the walls: the banks are aimed at the floor, and without this the back wall was a black hole
     this.wash = [[0, H - 3.2, 15.5], [0, H - 3.2, -6]].map((p) => { const l = new THREE.PointLight(0xfff0dc, 0, 0, 1.6); l.position.set(p[0], p[1], p[2]); scene.add(l); return l; });
@@ -272,21 +283,38 @@ export class Hangar {
     this.open = 0; this.lamps = 0; this.setDoor(0);
   }
 
+  showEngine(flag) {
+    if (flag === this.exhibit) return;
+    this.exhibit = flag; this.sweep.visible = flag;
+    this.building.visible = this.sky.visible = !flag;
+    this.sun.intensity = flag ? 1.84 : 10;
+    this.sun.color.setHex(flag ? 0xe3efff : 0xfff0dd);
+    this.hemi.color.setHex(flag ? 0xdbeaff : 0xdfe6ee);
+    this.setLamps(this.lamps);
+  }
+
   // n: how many banks are on (may be fractional while one warms up)
   setLamps(n) {
     this.banks.forEach((b, i) => {
       const k = THREE.MathUtils.clamp(n - i, 0, 1), w = k * k * (3 - 2 * k);
-      b.on = w; b.mat.color.setRGB(4.6 * w, 4.4 * w, 4.0 * w); b.spot.intensity = 24 * w;
+      b.on = w; b.mat.color.setRGB(4.6 * w, 4.4 * w, 4.0 * w); b.spot.intensity = 30 * w;
     });
     const tot = this.banks.reduce((s, b) => s + b.on, 0);
-    this.hemi.intensity = 0.012 + 0.022 * tot + 0.10 * this.open;
+    this.fillLights.forEach((l,i)=>{l.intensity=this.exhibit?0:(i===0?27:32)*this.banks[1].on;});
+    this.hemi.intensity = .029 + .032 * tot + .10 * this.open;
     this.wash[0].intensity = 46 * Math.min(this.banks[0].on + this.banks[1].on, 2) / 2; this.wash[1].intensity = 30 * Math.min(this.banks[2].on + this.banks[3].on, 2) / 2;
+    if (this.exhibit) {
+      this.hemi.intensity = .55;
+      this.banks[2].spot.intensity = 58;
+    }
     this.lamps = n;
   }
 
   // 0 shut .. 1 fully open
   setDoor(k) {
     this.open = k;
+    this.airfield.field.visible = k > .001;
+    this.airfield.beacon.material.color.setRGB(4.3+17.*Math.pow(Math.max(0,Math.cos(performance.now()*.0046)),18),.24,.04);
     const e = k * k * (3 - 2 * k);
     for (const l of this.leaves) l.g.position.x = l.x0 + (l.x1 - l.x0) * e;
     this.blob.material.opacity = 0.8 * (1 - 0.85 * e);                 // with the doors open the sun draws the real shadow
@@ -296,6 +324,7 @@ export class Hangar {
   // reflections: the room as it is lit right now, without the aircraft in it
   refreshEnv(jetRoot, force = false) {
     const key = Math.round((this.lamps || 0) * 4) + '|' + Math.round(this.open * 24) + '|' + Math.round(ATMO.hour * 4);
+    if (this.exhibit && this.env) return this.env.texture;
     if (!force && key === this.envKey) return this.env?.texture;
     this.envKey = key;
     const vis = jetRoot?.visible; if (jetRoot) jetRoot.visible = false; this.blob.visible = false;
@@ -305,5 +334,5 @@ export class Hangar {
     return rt.texture;
   }
 
-  dispose() { this.env?.dispose(); this.pmrem.dispose(); this.scene.traverse((o) => { o.geometry?.dispose?.(); }); }
+  dispose() { this.reflection.tex.dispose(); this.env?.dispose(); this.pmrem.dispose(); this.scene.traverse((o) => { o.geometry?.dispose?.(); }); }
 }

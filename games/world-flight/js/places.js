@@ -20,6 +20,7 @@ export const CITIES = [
 ];
 
 export const IDEAS = [
+  { name: 'Córdoba', note: 'take off in Argentina · COR', lat: -31.31235, lon: -64.20833, apt: 'SACO', look: 0.006 },
   { name: 'Lukla', note: 'the runway on the side of Everest’s valley', lat: 27.6869, lon: 86.7298, apt: 'VNLK', look: 0.012 },
   { name: 'Manhattan', note: 'down the Hudson past the towers', lat: 40.742, lon: -74.022, alt: 420, hdg: 20, look: 0.006 },
   { name: 'Innsbruck', note: 'an airport walled in by the Alps', lat: 47.2602, lon: 11.3440, apt: 'LOWI', look: 0.012 },

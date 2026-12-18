@@ -21,3 +21,9 @@ on the title, the globe and in the menu (`CREDITS` in `site/js/net.js`).
 
 The two aircraft are John Gresh's own models (`Desktop/katy_studio`, `Desktop/ad1_studio`). NASA's insignia are left
 off the AD-1. The name "NASA AD-1" and the registration N805NA describe the real aircraft.
+
+## Pulqui II edition
+
+The 3D airframe, Nene cutaway, flight integration, hangar and apron are built in code. The model in `site/assets/pulqui/Pulqui-II.html` and the two flight packs come from the same Pulqui reconstruction. The [FAdeA aircraft catalogue](https://www.fadeasa.com.ar/documentos/30/Libro_versi%C3%B3n_web_COMPRIMIDO.pdf#page=46) and [Pulqui II walkaround photographs](https://warbirdswalkaround.wixsite.com/warbirds/fma-i-a-33-pulqui-ii) informed the reconstruction. Reference photographs are not redistributed.
+
+The separate inspection viewer embeds its own Three.js MIT notice. Its studio light probe is a repack of the CC0 studio environment distributed with Blender, credited to Greg Zaal of [Poly Haven](https://polyhaven.com). The site's poster stills are renders of the hangar. The flight pilot uses the existing game's hand assets and licences.

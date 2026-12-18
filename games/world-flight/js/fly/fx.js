@@ -42,7 +42,7 @@ const OUT = /* glsl */`
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`;
 // where each aircraft's collar stands (model axes: x aft, z up): centre line height, where it starts, its length, its radii
-const COLLAR = { jet: { z: 1.20, x0: 2.25, len: 2.0, r0: 0.75, r1: 2.7 }, ad1: { z: 0.56, x0: 4.7, len: 2.2, r0: 0.6, r1: 2.6 } };
+const COLLAR = { pulqui: { z: .04, x0: -.68, len: 4.1, r0: .79, r1: 4.48 }, jet: { z: 1.20, x0: 2.25, len: 2.0, r0: 0.75, r1: 2.7 }, ad1: { z: 0.56, x0: 4.7, len: 2.2, r0: 0.6, r1: 2.6 } };
 // the plume, in pipe radii: how far aft it is followed, and the cone it is kept in (its radius at the mouth, and how fast that widens)
 const PLUME = { len: 24, a: 1.22, b: 0.10 };
 
@@ -180,15 +180,16 @@ export class Effects {
   // plumes, bank and cone made for it (they are its children, drawn with it).
   fitTo(m) {
     if (m.fx) return m.fx;
-    const ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], ad1 };
+    const pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], ad1 };
     const wing = []; let pipe = [];
-    m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy) return; if (ad1 ? o.name === 'AD1Wing:wing' : o.name === 'KatyPaintWing') wing.unshift(o); else if (ad1 && /^AD1White:(wing|ail_|flap_)/.test(o.name)) wing.push(o); if (o.name === 'AD1Bronze') pipe.push(o); });
+    m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy) return; if (pulqui ? o.name === 'Pulqui:wing' : ad1 ? o.name === 'AD1Wing:wing' : o.name === 'KatyPaintWing') wing.unshift(o); else if (ad1 && /^AD1White:(wing|ail_|flap_)/.test(o.name)) wing.push(o); if (o.name === 'AD1Bronze') pipe.push(o); });
     if (ad1) {
       for (const o of pipe) { const p = o.geometry.attributes.position; for (const sgn of [-1, 1]) { let x = -1e9, y = 0, z0 = 1e9, z1 = -1e9, n = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) * sgn > 0) { x = Math.max(x, p.getX(i)); y += p.getY(i); z0 = Math.min(z0, p.getZ(i)); z1 = Math.max(z1, p.getZ(i)); n++; } if (n) F.nozzles.push({ p: new THREE.Vector3(x, y / n, (z0 + z1) / 2), r: (z1 - z0) / 2 }); } }
-    } else F.nozzles.push({ p: new THREE.Vector3(4.60, 0, 1.198), r: 0.073 });
+    } else if (pulqui) F.nozzles.push({ p: new THREE.Vector3(4.29, 0, .071), r: .31 });
+    else F.nozzles.push({ p: new THREE.Vector3(4.60, 0, 1.198), r: 0.073 });
     for (const k of ['wheel_L', 'wheel_R', 'wheel_N']) if (m.parts[k]) F.wheels.push({ part: m.parts[k], r: m.parts[k].radius || 0.15, nose: k === 'wheel_N' });
     if (wing.length) { const S = buildSheet(wing, this.U, this.fine); if (S) { F.sheet = S.mesh; F.sheetU = S.uniforms; F.tips = S.tips; } }
-    const C = COLLAR[ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar);
+    const C = COLLAR[pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar);
     for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
     for (const o of [F.sheet, F.collar, ...F.plumes]) if (o) { o.layers.set(1); o.visible = false; }
     this.fits.push(F);

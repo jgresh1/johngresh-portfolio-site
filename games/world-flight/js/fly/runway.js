@@ -14,6 +14,8 @@
 import * as THREE from 'three';
 import { geoToWorld, frameAt } from '../geo.js';
 import { patch } from '../atmo.js';
+import { landing, beamPars, beamLight } from './lighting.js?v=pu36';
+import { surface } from './grading.js?v=pu33';
 
 const PAD = 60, BANK = 6.5;                        // paved overrun at each end; the earth bank along each side, metres
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -22,6 +24,9 @@ const D2R = Math.PI / 180;
 const RUNWAY = {
   vertPars: 'attribute vec2 aRw; varying vec2 vRw;', vert: 'vRw = aRw;',
   fragPars: /* glsl */`
+    ${beamPars}
+    uniform int uJoinCount;
+    uniform vec4 uJoinMatrix[8],uJoinBounds[8];
     varying vec2 vRw; uniform float uRwLen, uRwK, uRwAim, uRwTdz, uRwLit; uniform sampler2D tRwA, tRwB;
     float rBox( float x, float a, float b, float w ) { return smoothstep( a - w, a + w, x ) - smoothstep( b - w, b + w, x ); }
     // the paint at one end. se: metres from that end; d: metres across, + to the right of a pilot lined up there
@@ -47,6 +52,14 @@ const RUNWAY = {
     // across the runway everything is measured as on a 60 m one and squeezed to this one's width
     float rs = vRw.x, rd = vRw.y / uRwK, ra = abs( rd ), rsB = uRwLen - rs;
     vec2 rw = vec2( fwidth( rs ), fwidth( rd ) ) * 0.75 + 1e-4;
+    // Only one layer of markings and lights at a crossing. Test in
+    // metres along and right so each edge follows the survey exactly.
+    for(int j=0;j<8;j++){
+      if(j>=uJoinCount)break;
+      vec4 rMat=uJoinMatrix[j],rBounds=uJoinBounds[j];
+      vec2 rp=vec2(dot(rMat.xy,vRw),dot(rMat.zw,vRw))+rBounds.xy;
+      if(all(lessThan(abs(rp),rBounds.zw)))discard;
+    }
     float rse = min( rs, rsB );
     // asphalt: laid in lanes, a shade lighter where wheels have polished it, darker shoulders
     float rN = apFbm( vec2( rd * 0.9, rs * 0.07 ) ), rF = apNoise( vec2( rd, rs ) * 9.0 );
@@ -74,6 +87,7 @@ const RUNWAY = {
   rough: 'roughnessFactor = mix( 0.92, 0.72, max( rP * 0.6, rRub ) );',
   // after dark: white edge lights every 60 m, centre-line lights every 15 m, a bar across each end
   emissive: /* glsl */`
+    ${beamLight}
     if ( uNight > 0.01 ) {
       float rr = max( 0.32, max( rw.x, rw.y ) * 1.3 );
       float rE = ( 1.0 - smoothstep( rr * 0.6, rr, length( vec2( mod( rs + 30.0, 60.0 ) - 30.0, ra - 30.7 ) ) ) ) * step( -1.0, rse );
@@ -100,7 +114,7 @@ function designation(number, letter) {
 const _F = new THREE.Matrix4(), _I = new THREE.Matrix4();
 export class Runway {
   // a, b: [lat, lon] of the two ends (take-offs here start at `a`); names: ['34R', '16L'] as painted at a and b
-  constructor({ a, b, width = 45, names = ['', ''], elev = [0, 0], hard = true, lit = true, airport = '' }) {
+  constructor({ a, b, width = 45, names = ['', ''], elev = [0, 0], hard = true, lit = true, airport = '', defer = false }) {
     this.A = a; this.B = b; this.width = width; this.half = width / 2; this.hard = hard; this.lit = lit; this.names = names;
     this.shoulder = hard ? Math.min(7.5, width * 0.125) : 0; this.edge = this.half + this.shoulder;
     this.mLat = 110574 + 1120 * Math.sin(a[0] * D2R) ** 2; this.mLon = 111320 * Math.cos(a[0] * D2R);
@@ -114,18 +128,18 @@ export class Runway {
     this.pad = hard ? PAD : 20;
     const mid = this.geo(this.length / 2, 0); this.latC = mid[0]; this.lonC = mid[1];
     this.reach = (this.length / 2 + 200) / 110000;                              // degrees of latitude round the middle it can touch
-    this.mesh = null;
-    if (hard) this.build();
+    this.mesh = null; this.joins=[];
+    if (hard && !defer) this.build();
   }
 
   build() {
     // surface mesh: a strip every 20 m along, nine lines across (banks, shoulders, quarter lines, centre)
-    const H = this.half, E = this.edge, s0 = -this.pad, rows = Math.ceil((this.length + 2 * this.pad) / 20), across = [-E - BANK, -E, -H, -H / 2, 0, H / 2, H, E, E + BANK];
+    const H = this.half, E = this.edge, s0 = -this.pad, pitch = this.joins.length ? 5 : 20, rows = Math.ceil((this.length + 2 * this.pad) / pitch), across = [-E - BANK, -E, -H, -H / 2, 0, H / 2, H, E, E + BANK];
     const n = (rows + 1) * across.length;
     const pos = new Float32Array(n * 3), rw = new Float32Array(n * 2), idx = [], v = new THREE.Vector3();
     const inv = _I.copy(frameAt(this.latC, this.lonC, 0, _F)).invert();
     for (let i = 0; i <= rows; i++) for (let j = 0; j < across.length; j++) {
-      const s = Math.min(s0 + i * 20, this.length + this.pad), d = across[j], k = i * across.length + j;
+      const s = Math.min(s0 + i * pitch, this.length + this.pad), d = across[j], k = i * across.length + j;
       this.point(s, d, v);
       if (Math.abs(d) > E) v.y -= 0.55;                                 // the bank ends under the ground beside it
       v.applyMatrix4(inv);
@@ -139,7 +153,12 @@ export class Runway {
     const L = this.length, split = (nm) => { const m = /^(\d{1,2})([LRC]?)/.exec(nm || ''); return m ? [m[1].padStart(2, '0'), m[2]] : ['', '']; };
     const na = split(this.names[0]), nb = split(this.names[1]);
     this.texA = designation(na[0], na[1]); this.texB = designation(nb[0], nb[1]);
+    const jm=new Float32Array(32), jb=new Float32Array(32);
+    this.joins.slice(0,8).forEach(({p,u,v,a,b,c,d},i)=>{
+      jm.set([a,b,c,d],4*i);jb.set([u-p.length*.5,v,p.length*.5+p.pad-.03,p.edge-.03],4*i);
+    });
     const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), 'runway', RUNWAY, {
+      ...landing, uJoinCount: { value: Math.min(8,this.joins.length) }, uJoinMatrix: { value: jm }, uJoinBounds: { value: jb },
       uRwLen: { value: L }, uRwK: { value: this.half / 30 }, uRwAim: { value: L >= 2400 ? 400 : L >= 1200 ? 300 : L >= 800 ? 250 : 150 }, uRwTdz: { value: L >= 1500 ? 1 : 0 }, uRwLit: { value: this.lit ? 1 : 0 },
       tRwA: { value: this.texA }, tRwB: { value: this.texB } });
     this.mesh = new THREE.Mesh(g, mat);
@@ -158,7 +177,8 @@ export class Runway {
   }
   geo(s, d) { const e = s * this.ue + d * this.un, n = s * this.un - d * this.ue; return [this.A[0] + n / this.mLat, this.A[1] + e / this.mLon]; }
   // height of the surface above sea level
-  elev(s, d) {
+  elev(s,d) { return this.joins.length ? surface(this,s,d) : this.baseGrade(s,d); }
+  baseGrade(s, d) {
     const k = clamp(s / this.length, 0, 1);
     return this.e0 + (this.e1 - this.e0) * k - 0.0105 * Math.min(Math.abs(d), this.edge);
   }
@@ -169,17 +189,6 @@ export class Runway {
     if (Math.abs(lat - this.latC) > this.reach) return null;
     const [s, d] = this.local(lat, lon);
     return s >= -this.pad && s <= this.length + this.pad && Math.abs(d) <= this.edge ? this.elev(s, d) : null;
-  }
-  // for the ground model: the height h, pressed down to 30 cm under the runway and eased back over 60 m around it
-  flatten(lat, lon, h) {
-    if (Math.abs(lat - this.latC) > this.reach) return h;
-    const [s, d] = this.local(lat, lon);
-    const out = Math.max(-s - this.pad, s - this.length - this.pad, Math.abs(d) - this.edge) - 8;           // metres outside the surface, with 8 m to spare
-    if (out > 60) return h;
-    const under = this.elev(clamp(s, -this.pad, this.length + this.pad), d) - (this.hard ? 0.3 : 0);
-    if (out <= 0) return under;
-    const k = out / 60, w = k * k * (3 - 2 * k);
-    return under * (1 - w) + h * w;
   }
   // lined up for take-off at end a (`s` metres in), or at the other end looking back along it
   start(s = 30, far = false) {

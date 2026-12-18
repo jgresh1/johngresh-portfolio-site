@@ -15,6 +15,8 @@
 // Body frame: -Z forward, +Y up, +X starboard. World: x east, y up, z south (geo.js).
 import { Vector3, Quaternion } from '../../vendor/three.module.js';
 
+import { PulquiSystems } from './systems.js?v=pu35';
+
 const G = 9.81, D2R = Math.PI / 180;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -56,6 +58,21 @@ export const AD1 = {
   flap: { steps: 2, deg: 30, CL: 0.44, CD: 0.042, vMax: 64, time: 2.6 },
   hit: [[0, -0.3, -6.2], [0, 1.5, 4.5], [4.7, 0.4, 0.55], [-4.7, 0.4, 0.55]],
 };
+// The showpiece is the I.Ae. 33. Span, area, loaded mass and thrust follow
+// FAdeA, Productos Aeronáuticos, pp. 44–45. The coefficients, control rates,
+// flap schedule and gear timing are game tuning, not flight-test data.
+export const PULQUI = {
+  mass: 5550, S: 25.1, span: 10.6, gearH: 1.68, airStart: 152,
+  CLa: 4.32, aStall: 17.8 * D2R, CLflat: 1.01,
+  CD0: 0.01445, k: 0.082, CDbrake: 0.059,
+  thrust: 22230, lapse: 0.00049,
+  pMax: 2.22, qMax: .93, rMax: .38, nMax: 7.4, nMin: -3.0,
+  qRef: .5 * 1.225 * 106 * 106, bankEasy: 67 * D2R, easyKa: 8, easyLead: .12,
+  rotMax: 13, rotV: [41, 61], pullAt: 218,
+  flap: { steps: 2, deg: 40, CL: .50, CD: .049, vMax: 91, time: 3.0 },
+  retract: { time: 3.7, CD: .021, extendSpeed: 96 },
+  hit: [[0, .1, -5.56], [0, 1.76, 5.87], [0, .06, 4.24], [5.27, .19, 2.74], [-5.27, .19, 2.74]],
+};
 // nose, tail and both wing tips (body frame, metres from the centre of gravity): what is tried against the roofs
 const HIT = [[0, -0.1, -3.0], [0, 0.6, 2.2], [2.5, -0.15, 1.2], [-2.5, -0.15, 1.2]];
 
@@ -83,16 +100,38 @@ export class Flight {
     this.wind = new Vector3(); this.rough = 0; this._va = new Vector3();
     this.sweep = 0;                                  // a wing that turns: 0 straight .. 1 fully turned
     this.flap = 0; this.flapSet = 0;                 // flaps: how far down they are (0..1), and the notch asked for (0..steps)
+    this.gear = 1; this.gearMode = 'auto'; this.gearDown = true; this.fuelUsed = 0;
+    this.systems = spec.retract ? new PulquiSystems(this) : null;
     this.slope = 0;                                  // the ground under the wheels: metres up per metre along
   }
 
   // another aircraft takes over where this one is: same place, same speed
   setSpec(spec) {
     if (spec === this.spec) return;
-    this.spec = spec;
+    this.spec = spec; this.resetGear(this.onGround || this.agl < 10 && this.V < 90);
     if (this.onGround) this.pos.y = this.world.ground(this.pos.x, this.pos.z).y + spec.gearH;
     this.sweep = spec.sweepV ? smooth(spec.sweepV[0], spec.sweepV[1], this.V) : 0;
     this.flap = 0; this.flapSet = 0;
+  }
+
+  resetGear(ground) {
+    this.gearMode = 'auto';
+    this.gearDown = this.gearAuto = !this.spec.retract || !!ground;
+    this.gear = +this.gearDown;
+    this.fuelUsed = 0;
+    if (this.spec.retract) {
+      if(this.systems) this.systems.reset(this);
+      else this.systems=new PulquiSystems(this);
+    } else this.systems=null;
+  }
+
+  // Auto is the default for keyboard, controller and touch. The pilot can
+  // select the opposite position, then hand it back to automatic control.
+  cycleGear() {
+    if (!this.spec.retract) return 'fixed';
+    if (this.onGround) return 'locked';
+    this.gearMode = this.gearMode === 'auto' ? (this.gearDown ? 'up' : 'down') : 'auto';
+    return this.gearMode;
   }
 
   // Flaps one notch down (+1), one up (-1), or the next one round (0: down to full, then up). Says what happened:
@@ -113,11 +152,16 @@ export class Flight {
     this.axes();
     this.vel.copy(this._f).multiplyScalar(speed);
     this.p = this.q = this.r = 0; this.spool = throttle; this.input.throttle = throttle;
-    this.onGround = ground; this.crashed = false; this.events.length = 0; this.gammaT = ground ? 0 : pitch * D2R;
+    this.onGround = ground; this.resetGear(ground); this.crashed = false; this.events.length = 0; this.gammaT = ground ? 0 : pitch * D2R;
     if (ground) { this.pos.y = this.world.ground(x, z).y + this.spec.gearH; this.vel.y = 0; }
     this.sweep = this.spec.sweepV ? smooth(this.spec.sweepV[0], this.spec.sweepV[1], speed) : 0;
     this.flap = 0; this.flapSet = 0;
     this.read();
+    if (this.systems) {
+      this.systems.gyroHeading=this.heading;
+      this.systems.gyroBank=this.bank;
+      this.systems.gyroPitch=this.pitch;
+    }
   }
 
   axes() {
@@ -137,6 +181,31 @@ export class Flight {
     const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
     for (let i = 0; i < n && !this.crashed; i++) this.sub(h);
     this.read();
+  }
+
+  // The cockpit can run the same actuators and engine with the airframe
+  // held in place. Ordinary flight calls this once per physics substep.
+  equipment(h, agl=this.agl, V=this.V) {
+    const S=this.spec, F=S.flap, I=this.input;
+    let rate=1;
+    if (S.retract) {
+      // Keep the automatic schedule running in the background. Coming back
+      // from manual selection between the two thresholds restores its last
+      // command, even on a low pass or a slow initial climb.
+      if (this.onGround) { this.gearAuto = true; this.gearMode = 'auto'; }
+      else if (agl < 205 && V < S.retract.extendSpeed && (this.vel.y < -0.2 || this.flapSet > 0)) this.gearAuto = true;
+      else if (agl > 12 && (V > 107 || agl > 240 || (this.vel.y > .7 && this.flapSet === 0))) this.gearAuto = false;
+      this.gearDown = this.gearMode === 'auto' ? this.gearAuto : this.gearMode === 'down';
+      const moving=Math.abs(+this.gearDown-this.gear)>.001 || (F&&Math.abs(this.flapSet/F.steps-this.flap)>.001);
+      this.systems.step(h,this,moving);
+      rate=this.systems.authority;
+      this.gear=clamp(this.gear+(this.gearDown?h:-h)*rate/S.retract.time,0,1);
+    } else {
+      const up=I.throttle>this.spool;
+      this.spool+=(I.throttle-this.spool)*(1-Math.exp(-h/(up?1.9:1.2)));
+    }
+    if(F) this.flap+=clamp(this.flapSet/F.steps-this.flap,-h*rate/F.time,h*rate/F.time);
+    else this.flap=0;
   }
 
   sub(h) {
@@ -160,8 +229,9 @@ export class Flight {
     const sw = this.sweep, CLa = S.CLa * (1 - (S.sweepCL || 0) * sw), CD0 = S.CD0 + (S.sweepCD || 0) * sw, kI = S.k + (S.sweepK || 0) * sw;
     // flaps travel at their own pace towards the notch asked for; faster than vMax their lift is no more than at vMax
     const F = S.flap;
-    if (F) this.flap += clamp(this.flapSet / F.steps - this.flap, -h / F.time, h / F.time);
-    else { this.flap = 0; this.flapSet = 0; }
+    this.equipment(h,agl,V);
+    const brake = this.systems?.brake ?? I.brake;
+    const pitchInput = clamp(I.pitch+(this.systems?.switches.trim||0)*.108,-1,1);
     const CLf = F ? F.CL * this.flap * Math.min(1, (F.vMax * F.vMax) / Math.max(V * V, 1)) : 0;
 
     /* ---- lift, drag, side force */
@@ -169,11 +239,9 @@ export class Flight {
     let CL = (CLa * alpha + CLf) * (1 - st) + Math.sign(alpha) * S.CLflat * Math.sin(2 * Math.min(aa, 1.4)) * st;
     CL *= 1 + 0.12 * smooth(S.span * 0.6, 0.6, agl);                       // the cushion close to the ground
     const sb = Math.sin(beta);
-    const CD = CD0 + kI * CL * CL + 1.3 * st * Math.sin(aa) ** 2 + S.CDbrake * I.brake + 0.8 * sb * sb + (F ? F.CD * this.flap : 0);
+    const CD = CD0 + (S.retract ? S.retract.CD * this.gear : 0) + kI * CL * CL + 1.3 * st * Math.sin(aa) ** 2 + S.CDbrake * brake + 0.8 * sb * sb + (F ? F.CD * this.flap : 0);
     const L = qd * S.S * CL, D = qd * S.S * CD, Y = -qd * S.S * 0.9 * beta;
-    const up = I.throttle > this.spool;
-    this.spool += (I.throttle - this.spool) * (1 - Math.exp(-h / (up ? 1.9 : 1.2)));
-    const T = S.thrust * this.spool * Math.max(0.55, 1 - S.lapse * V) * Math.pow(rho / 1.225, 0.7);
+    const T = S.thrust * this.spool * (this.systems?.core ?? 1) * Math.max(0.55, 1 - S.lapse * V) * Math.pow(rho / 1.225, 0.7);
     const a = this._a.set(0, -G, 0);
     a.addScaledVector(f, T / S.mass);
     if (V > 0.5) {
@@ -197,7 +265,7 @@ export class Flight {
     const chop = wxr * Math.min(V / 60, 1.4) * (this.onGround ? 0 : 1), tt = this.t;
     const c1 = Math.sin(tt * 1.37 + 0.4) + Math.sin(tt * 2.31 + 1.9) * 0.7 + Math.sin(tt * 3.9 + 4.1) * 0.4, c2 = Math.sin(tt * 1.13 + 2.2) + Math.sin(tt * 2.77 + 0.3) * 0.7 + Math.sin(tt * 4.3 + 1.1) * 0.4;
     a.addScaledVector(u, c1 * chop * 0.55);
-    this.buffet = st * Math.min(qd / 900, 1) + 0.25 * I.brake * Math.min(qd / S.qRef, 1.5);
+    this.buffet = st * Math.min(qd / 900, 1) + 0.25 * brake * Math.min(qd / S.qRef, 1.5);
 
     /* ---- what the stick asks for */
     const bank = Math.atan2(-r.y, u.y), theta = Math.asin(clamp(f.y, -1, 1));
@@ -207,12 +275,12 @@ export class Flight {
     if (this.onGround) {
       const rot = smooth(S.rotV ? S.rotV[0] : 26, S.rotV ? S.rotV[1] : 38, V);     // the elevators can lift the nose from about 100 km/h
       pc = -bank * 6;
-      qc = I.pitch > 0.05 && theta < (S.rotMax || 13) * D2R ? I.pitch * 0.42 * rot : -theta * 3.5;
+      qc = pitchInput > 0.05 && theta < (S.rotMax || 13) * D2R ? pitchInput * 0.42 * rot : -theta * 3.5;
       const steer = clamp(I.yaw + (this.assist === 'easy' ? I.roll : 0), -1, 1);
       rc = steer * 0.62 * Math.min(V / 5, 1) / (1 + V / 10);                    // tight at taxi speed, a few degrees a second on the take-off roll
     } else if (this.assist === 'easy') {
       // left / right asks for a bank; pulling as well asks for a steeper one, so "turn + up" is a tight turn
-      const lim = (S.bankEasy + 15 * D2R * Math.max(I.pitch, 0)) * (0.55 + 0.45 * smooth(28, 45, V));
+      const lim = (S.bankEasy + 15 * D2R * Math.max(pitchInput, 0)) * (0.55 + 0.45 * smooth(28, 45, V));
       const want = I.roll * lim, err = want - bank;
       // rolls towards the bank asked for and eases into it: quick while far off, no overshoot arriving
       pc = clamp(err * 4.2 - this.p * 0.35, -S.pMax, S.pMax) * Math.max(auth, 0.25);
@@ -222,10 +290,10 @@ export class Flight {
       // answers within a quarter of a second, and stops answering as soon as the stick is let go.
       const gamma = V > 6 ? Math.asin(clamp(va.y / V, -1, 1)) : theta;
       const cb = Math.cos(bank), sbk = Math.sin(bank);
-      const ask = I.pitch * (I.pitch > 0 ? 0.34 : 0.30) * (0.25 + 0.75 * cb * cb);     // rad/s; steeply banked, a pull goes into the turn, not a climb
+      const ask = pitchInput * (pitchInput > 0 ? 0.34 : 0.30) * (0.25 + 0.75 * cb * cb);     // rad/s; steeply banked, a pull goes into the turn, not a climb
       const top = Math.min(42 * D2R, (-10 + 52 * smooth(30, 50, V)) * D2R);           // too slow to climb: the path is lowered for you
       const gRate = clamp((gamma - this._g0) / h, -0.6, 0.6); this._g0 = gamma;
-      if (Math.abs(I.pitch) > 0.03) this.gammaT = gamma + gRate * S.easyLead;              // while the stick is held the target is where the path will coast to if it is let go now
+      if (Math.abs(pitchInput) > 0.03) this.gammaT = gamma + gRate * S.easyLead;              // while the stick is held the target is where the path will coast to if it is let go now
       this.gammaT = clamp(this.gammaT, -40 * D2R, top);
       let gdot = clamp(ask + (this.gammaT - gamma) * 1.6, -0.5, 0.5);
       if ((gamma > top && gdot > 0) || (gamma < -40 * D2R && gdot < 0)) gdot = (clamp(gamma, -40 * D2R, top) - gamma) * 1.6;
@@ -237,7 +305,7 @@ export class Flight {
       rc = I.yaw * S.rMax * auth + (G / Vs) * sbk * Math.cos(theta);
     } else {
       pc = I.roll * S.pMax * auth;
-      qc = I.pitch >= 0 ? I.pitch * qUp : I.pitch * qDn;
+      qc = pitchInput >= 0 ? pitchInput * qUp : pitchInput * qDn;
       rc = I.yaw * S.rMax * auth;
     }
     if (!this.onGround) {
@@ -263,7 +331,7 @@ export class Flight {
       const hv = Math.hypot(vel.x, vel.z);
       if (hv > 0.5 && this.slope) { const down = -G * this.slope / Math.sqrt(1 + this.slope * this.slope) * weightOn; a.x += down * vel.x / hv; a.z += down * vel.z / hv; }      // the slope's own pull
       if (hv > 0.02) {
-        const mu = (0.022 + 0.42 * I.brake) * weightOn * G, k = Math.min(mu * h / hv, 1);
+        const mu = (0.022 + 0.42 * (this.systems ? Math.max(I.brake,this.systems.switches.brake) : I.brake)) * weightOn * G, k = Math.min(mu * h / hv, 1);
         vel.x -= vel.x * k; vel.z -= vel.z * k;
         // tyres do not slide sideways
         const side = vel.x * r.x + vel.z * r.z, kk = 1 - Math.exp(-h * 9 * weightOn);
@@ -297,7 +365,7 @@ export class Flight {
       }
     } else if (h2 <= S.gearH) {
       const sink = -(vel.y - vyG), th = Math.asin(clamp(f.y, -1, 1)) - thG;       // both measured against the slope it meets
-      if (!g2.water && sink < 4.2 && Math.abs(bank) < 14 * D2R && th > -3 * D2R && th < 17 * D2R) {
+      if (!g2.water && this.gear > .98 && sink < 4.2 && Math.abs(bank) < 14 * D2R && th > -3 * D2R && th < 17 * D2R) {
         this.onGround = true; pos.y = g2.y + S.gearH; vel.y = vyG; this.events.push('touchdown');
       } else this.crash(g2.water ? 'water' : 'ground');
     }

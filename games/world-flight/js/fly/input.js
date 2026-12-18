@@ -60,6 +60,7 @@ export class Input {
       if (e.code === 'KeyM') this.on.map?.();
       if (e.code === 'KeyX') this.on.flap?.(1);
       if (e.code === 'KeyZ') this.on.flap?.(-1);
+      if (e.code === 'KeyL') this.on.gear?.();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -97,6 +98,7 @@ export class Input {
     btn('t-brake', 'BRAKE', null, (v) => { this.tBrake = v; });
     btn('t-view', 'VIEW', () => this.on.view());
     this.flapBtn = btn('t-flap', 'FLAPS', () => this.on.flap?.(0));
+    this.gearBtn = btn('t-gear none','GEAR',()=>{this.use('touch');this.on.gear?.();});
   }
 
   down(e) {
@@ -223,6 +225,7 @@ export class Input {
         if (rx || ry) this.on.look(-rx * 900 * dt, -ry * 700 * dt);          // a held stick turns the view at a steady rate; it stays where it is left
         const z = (now[13] ? 1 : 0) - (now[12] ? 1 : 0); if (z) this.on.zoom(Math.exp(z * 1.3 * dt));
         if (hit(3)) this.on.view();
+        if (hit(1)) this.on.gear?.();
         if (hit(2) || hit(11)) this.on.recentre();
         if (hit(8)) this.on.map?.();                      // Back / View: the map shows more or less
         if (hit(15)) this.on.flap?.(1);

@@ -21,7 +21,7 @@ import { setOrigin, moveOrigin, worldToGeo, geoToWorld, destination } from './ge
 import { NET, SRC, creditsHtml, creditsText } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
-import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu46';
+import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu47';
 import { Flight, SPEC, AD1, PULQUI } from './fly/flight.js?v=pu46';
 import { loadAD1, AD1_VIEW } from './fly/ad1.js';
 import { FINE } from './fly/finish.js';
@@ -194,7 +194,8 @@ async function boot() {
       pending.set(name,job);
       return job;
     };
-    requestFine(plane);
+    // Keep fine mesh decoding off the critical path to the first frame.
+    started.then(() => requestFine(plane));
   }
   const stage = new THREE.Group(); hangar.scene.add(stage);
   for (const P of fleet) {
@@ -917,10 +918,21 @@ async function boot() {
   /* ---------------------------------------------------------------- title and film */
   const startBtn = $('start');
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
+  const inspectURL = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar&v=pu47'+
+    (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
+  let previewHint;
+  function prepareInspection(){
+    if (previewHint || inspection.open || navigator.connection?.saveData) return;
+    previewHint = document.createElement('link');
+    previewHint.rel = 'prefetch'; previewHint.as = 'document'; previewHint.href = inspectURL;
+    document.head.append(previewHint);
+  }
+  $('inspectPu').addEventListener('pointerenter',prepareInspection);
+  $('inspectPu').addEventListener('focus',prepareInspection);
   $('inspectPu').onclick = () => {
     if (mode !== 'title' || inspection.open) return;
     inspection.showModal();
-    booth.src = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar&v=pu46';
+    booth.src = inspectURL;
     $('closeInspection').focus();
   };
   $('closeInspection').onclick = () => inspection.close();
@@ -1158,9 +1170,17 @@ async function boot() {
   note(touch ? 'Turn sideways for a wider view.' : 'Enter to start  ·  C to change camera  ·  Esc for controls');
   last = fpsAt = performance.now();
   raf = requestAnimationFrame(frame);
-  startedDone();
-  renderer.compileAsync(globe.scene, globe.camera).catch(e => console.warn('precompile', e));
-  fx.warm(camera);
+  // Let the title draw before building any optional views. Separate tasks
+  // leave room to click Inspect, change aircraft or skip the film.
+  requestAnimationFrame(() => {
+    startedDone();
+    const idle = window.requestIdleCallback ? cb => requestIdleCallback(cb,{timeout:1600}) : cb => setTimeout(cb,50);
+    idle(() => {
+      if (inspection.open || mode!=='title') return;
+      renderer.compileAsync(globe.scene, globe.camera).catch(e => console.warn('precompile', e));
+      idle(() => { if (mode==='title' && !inspection.open) fx.warm(camera); });
+    });
+  });
 
   /* ---------------------------------------------------------------- console / test handle */
   window.__fly = {

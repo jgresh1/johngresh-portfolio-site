@@ -396,7 +396,9 @@ class PulquiModel {
       }
       if (mask === 1) {
         if (inside && ['well','exhaust','rotorBlur','duct','intake','gear'].includes(k)) show = false;
-        if (k === 'instruments' && !(inside || close)) show = false;
+        // Dashboard shell, bezels and faces stay with the cockpit in every
+        // exterior shot. Only the tiny separate handles and needles vary.
+        if (k === 'instruments' && r && !(inside || close)) show = false;
         if (gear <= .002 && (k === 'well' || r?.stow)) show = false;
       }
       if (k === 'emptyBelts' && this.jet.aboard) show = false;

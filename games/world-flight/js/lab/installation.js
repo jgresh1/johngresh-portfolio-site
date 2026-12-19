@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {Shop,vec,surface,rings,along,turned,group,object,plaque,path3,PI,TAU,sin,cos,mix} from './metal.js';
-import {framework,skewDrive,profile} from './frame.js';
+import {framework,skewDrive,profile,aileronRun} from './frame.js';
+import {spindle,pivotMount} from './pivot-mount.js';
 import {cellsFor,vessel} from './cells.js';
 import {ductAt} from './layout.js';
 import {rampAt} from '../fly/inlet.js';
@@ -227,7 +228,13 @@ function avionics(shop,parent,ad,route) {
   if(ad)for(const sign of [-1,1]){
     const a=sign*.267;
     route(parent,'electric','sheath',[point(.174,sign*.076,-.015),[4.151,sign*.097,.69],[4.134,a,.574],[4.48,a,.509],[5.492,a,.463],[5.91,a,.464],[6.071,a,.464],[6.075,sign*.464,.471],[6.183,sign*.548,.479]],.0078,true,true,'generator'+(sign>0?1:0));
-    route(parent,'electric','fire',[[5.908,a,.464],[5.92,sign*.19,.437],[6.16+sign*.25,sign*.12,.463],[6.16+sign*.25,0,.511]],.0048,true,true,'skew'+(sign>0?1:0));
+    const {x,z}=spindle,lead=(d,y,h)=>[x+sign*d,y,z+h];
+    const loom=sign<0?[lead(.348,-.238,-.213),lead(.362,-.14,-.19)]:
+      [[6.112,.232,.446],[6.443,.197,.445],lead(.354,.139,-.225),lead(.361,.032,-.174)];
+    // Approach from the free end of each connector. The braided output
+    // loop remains on the motor when the drive is removed from the shell.
+    route(parent,'electric','fire',[[5.908,a,.464],...loom,lead(.362,-.063,-.11),
+      lead(.354,-.067,-.075),lead(.322,-.067,-.075)],.0048,true,true,'skew'+(sign>0?1:0));
   }else route(parent,'electric','sheath',[[1.612,-.117,1.294],[1.68,-.262,1.272],[2.238,-.264,1.292],[2.475,-.256,1.351],[2.657,-.254,1.349],[2.931,-.182,1.377],[3.137,-.121,1.34]],.0067,true,true,'generator0');
   return racks;
 }
@@ -408,9 +415,19 @@ function linkages(shop,frame,wing,ad,model,route) {
     guides(shop,controls,ad,tailPath,s,hull,drums);
     horn(controls,'rudder',model.parts.rudder.pivot.position.toArray(),ad?[.004,s*.015,-.142]:[.036,s*.031,.113],tailPath.at(-1));
     if(ad) {
-      route(controls,'controls','alu',[[2.872,0,.216],[3.423,s*.089,.221],[3.767,s*.094,.258],[5.88,s*.108,.275],[6.16,s*.06,.416],[6.16,s*.032,.751],[6.16,s*.03,.934]],.006);
-      route(wing,'controls','alu',[[6.16,s*.03,.934],[6.234,s*.287,.948],[6.27,s*.818,.943],[6.178,s*2.348,.943],[6.185,s*3.042,.935],[6.174,s*3.391,.937]],.0053);
-      horn(wing,'ail_'+key,model.parts['ail_'+key].at.toArray(),[-.039,.35*s,-.016],[6.174,3.391*s,.937]);
+      const run=aileronRun(s),low=[spindle.x,s*.03,spindle.z+.122],high=run[0];
+      route(controls,'controls','alu',[[2.872,0,.216],[3.423,s*.089,.221],[3.767,s*.094,.258],[5.88,s*.108,.275],[6.16,s*.06,.416],[6.16,s*.03,.74],low],.006,false);
+      // Each upper link swivels between a stationary ball and its moving
+      // wing socket. Bring the links away with the removable wing.
+      const joint=group(controls,'Wing transfer link',...low);
+      const tip=group(wing,'Wing transfer socket',...high);
+      shop.rod(joint,'nickel',[0,0,0],[0,1,0],.0057,.0057,12);
+      route(joint,'controls','nickel',[[0,0,0],[0,1,0]],.0057,false,false);
+      shop.add(tip,'steel',new T.SphereGeometry(.0092,14,9));
+      links.push({rod:joint,part:model.parts.wing,fixed:vec(...low),origin:model.parts.wing.at,
+        pin:{position:vec(...high).sub(model.parts.wing.at)},wingLink:true});
+      route(wing,'controls','alu',run,.0053);
+      horn(wing,'ail_'+key,model.parts['ail_'+key].at.toArray(),[-.039,.35*s,-.016],run.at(-1));
       route(controls,'controls','nickel',[[2.877,0,.227],[3.437,s*.121,.222],[5.513,s*.134,.266],[7.053,s*.119,.368],[9.04,s*.068,.613],[10.4,s*.031,.941],[10.603,s*.077,.981]],.0047);
       horn(controls,'elev_'+key,[10.81,0,.985],[.011,.138*s,-.018],[10.603,s*.077,.981]);
     }else for(let i=0;i<2;i++) {
@@ -436,13 +453,14 @@ function linkages(shop,frame,wing,ad,model,route) {
       }
       ports.instanceMatrix.needsUpdate=true;
     }
-    for(const {rod,part,origin,pin,fixed} of links){
+    for(const {rod,part,origin,pin,fixed,wingLink} of links){
+      if(wingLink)rod.visible=wing.visible;
       dir.copy(pin.position).applyQuaternion(part.pivot.quaternion).add(origin).sub(fixed);
       rod.scale.y=dir.length();rod.quaternion.setFromUnitVectors(Y,dir.normalize());
     }
   }};
 }
-export function install(stage,model,plant,mats){
+export function install(stage,model,plant,mats,seatLevels){
   const {scene,cam,lite,software}=stage;
   const ad=plant.twin,shop=new Shop(mats,lite);
   const frame=group(scene,'Structure'),engines=plant.engines.map((e,i)=>makeEngine(scene,ad,i,mats,lite));
@@ -454,6 +472,7 @@ export function install(stage,model,plant,mats){
   const trace=routing(shop,frame,!!stage.source),{route}=trace;
   const structure=framework(shop,frame,ad,model);
   const drive=ad?skewDrive(shop,scene):null;
+  if(ad)drive.mount=pivotMount(shop,model,frame,seatLevels,profile(true));
   const tanks=reservoirs(shop,frame,ad,route);
   equipmentSupports(shop,frame,ad);
   const racks=avionics(shop,frame,ad,route);
@@ -472,6 +491,7 @@ export function install(stage,model,plant,mats){
     const installed=cut||v.mode==='exterior'||bay==='induction';
     ducts.visible=installed;
     if(ad){
+      drive.mount.update(v);
       drive.unit.visible=cut||bay==='pivot';
       if(drive.unit.visible)drive.update(plant.skew,bay?v.spread:0);
     }else{

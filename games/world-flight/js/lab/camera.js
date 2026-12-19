@@ -150,7 +150,7 @@ export function rig(st,ad,air,view){
       }
       if(view.bay==='pivot'){
         const open=view.explode;
-        cameraPose([6.16,0,open?.817:.711],[-.285,-1,open?.46:.721],open?1.15:.936,open?1.012:.784,26);return;
+        cameraPose([6.16,0,open?.784:.678],[-.285,-1,open?.46:.721],open?1.15:.936,open?1.012:.784,26);return;
       }
       if(view.bay==='induction'){
         cameraPose([3.054,0,1.172],[-.825,-1,.53],view.explode?3.894:3.372,view.explode?1.88:1.654,23);return;
@@ -233,5 +233,5 @@ export function rig(st,ad,air,view){
   }
   function resize(){if(!detached)home(true,special,preset);else place()}
   return {home,rotate,zoom,resize,step,focus,centre:now,get distance(){return dist},get moving(){return active},
-    get close(){return scale<.76||special==='component'||special==='tail'},get special(){return special}};
+    get close(){return scale<.76||special==='component'||special==='tail'||special==='pivot'},get special(){return special}};
 }

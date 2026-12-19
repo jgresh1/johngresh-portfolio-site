@@ -98,6 +98,13 @@ function components(air,p,v){
   }
   return data;
 }
+// Frame the installed mechanism from the cut side with the wing on, and
+// look into the rim from starboard when the wing has been lifted away.
+export function pivotPose(hideWing){
+  return hideWing?
+    {at:[6.16,0,.796],dir:[-.285,1,.241],width:.934,height:.456,angle:15}:
+    {at:[6.16,0,.687],dir:[-.318,-1,.118],width:1.34,height:.769,angle:21};
+}
 export function annotations(air,st,p,v,rig,action){
   const box=el('labels'),detail=el('detail'),guides=el('guides');
   let pins=[],selected=null,points=[];
@@ -108,12 +115,13 @@ export function annotations(air,st,p,v,rig,action){
   }
   function select(o){
     selected=o;box.hidden=true;detail.hidden=false;
-    if(v.mode==='cutaway'&&p.twin&&o.action==='drive')v.hideWing=false;
+    const pivot=v.mode==='cutaway'&&p.twin&&o.action==='drive';
     const names={drive:'Operate wing',engine:'Inspect engine',core:'Reveal core',section:'Section view',outlet:'Exhaust view',
       flow:'Show flow',power:'Engine controls',cutaway:'Cutaway',cockpit:'Cockpit',electric:'Trace wiring',controls:'Trace controls',air:'Trace airflow',fuel:'Trace fuel',ports:'Trace lines'};
     detail.innerHTML='<button aria-label="Dismiss" data-cmd="dismiss">'+glyph('close')+'</button><h3>'+o.name+'</h3><p>'+o.note+'</p><output></output><button data-cmd="part">'+names[o.action]+glyph('arrow')+'</button>';
     v.spin=false;
-    rig.home(false,'component',{at:o.pt,dir:o.dir,width:o.width,height:o.width*.657,angle:25});
+    if(pivot)rig.home(false,'pivot',pivotPose(v.hideWing));
+    else rig.home(false,'component',{at:o.pt,dir:o.dir,width:o.width,height:o.width*.657,angle:25});
     action('focused');
   }
   function rebuild(){

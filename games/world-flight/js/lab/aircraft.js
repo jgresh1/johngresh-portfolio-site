@@ -8,6 +8,7 @@ import {livePanel} from './panel.js';
 import {canopy} from './canopy.js';
 import {landing} from './undercarriage.js';
 import {engraving} from './engraving.js';
+import {openSocket} from './pivot-mount.js';
 
 // Strip only the old sealed display models at their station planes. Keep
 // the original lips, backs of the intakes and bronze tailpipe rims.
@@ -47,7 +48,7 @@ function kind(n,ad){
     if(/AD1(Pod|Duct)/.test(n))return 3;
     if(n==='AD1White')return 4;
     if(n==='AD1Cockpit')return 5;
-    if(/AD1(Dark|Screw|Steel)$/.test(n))return 6;
+    if(/^AD1(Dark|Screw|Steel)(:wing)?$/.test(n))return 6;
   }else{
     if(n==='KatyPaint')return 1;
     if(n==='KatyPaintWing'||/^Katy_\w+_rnd$/.test(n))return 2;
@@ -92,6 +93,8 @@ function skinShader(mat,cut,key,ad,depth){
       }
       ${ad?`
       if(kind>5.5&&kind<6.5&&p.x<3.72)return false;
+      // Lift the upper fasteners with the removable wing-root skin.
+      if(kind>5.5&&kind<6.5&&p.z>.97&&length(p.xy-vec2(6.16,0.))<.368)return true;
       if(kind>3.5&&kind<4.5&&p.x>8.77){
         // Preserve the hinged controls. The near side of the fin and the
         // upper stabilizer skin separate along the fixed spars.
@@ -199,6 +202,7 @@ export async function loadAircraft(stage,plant,mats,progress){
   body.traverse(o=>{if(o.isShadowProxy)remove.push(o)});
   for(const o of remove){o.geometry.dispose();o.removeFromParent()}
   clearPassages(body,ad);
+  const seatLevels=ad?openSocket(model):null;
   const trim=ad?{AD1Seat:mats.clothBack,AD1Leather:mats.hidePiping,AD1Cockpit:mats.paintedTub}:
     {Katy_leather:mats.saddle,Katy_webbing:mats.webbing,Katy_interior:mats.greyGreen,Katy_panelblack:mats.dash};
   body.traverse(o=>{
@@ -232,7 +236,7 @@ export async function loadAircraft(stage,plant,mats,progress){
   const panel=livePanel(model,ad,false,mats,lite);
   panel.targets.push(...hood.targets);
   if(new URLSearchParams(location.search).has('test'))performance.mark('panel');
-  const parts=install(stage,model,plant,mats);
+  const parts=install(stage,model,plant,mats,seatLevels);
   const gear=landing(stage,model,plant,mats);
   const edge=cutEdges(scene);
   const plane=new T.Plane(vec(0,1,0),50);

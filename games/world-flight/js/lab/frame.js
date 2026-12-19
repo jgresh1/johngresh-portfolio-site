@@ -5,6 +5,7 @@ import {vec,mix,TAU,sin,cos,PI,group,surface,rings,plaque} from './metal.js';
 import {ad1HW,ad1_BOT,ad1_TOP,katyHW,katy_BOT,katy_TOP} from './stations.js';
 import {ductAt} from './layout.js';
 import {stage,finalGear} from './reduction.js';
+import {spindle} from './pivot-mount.js';
 
 export function curve(keys) {
   const slope=(a,b)=>(keys[b][1]-keys[a][1])/(keys[b][0]-keys[a][0]);
@@ -57,6 +58,13 @@ function section(ad,y) {
     return [x,y,.985+.3*tc*c-.035*(s/2.58)**2+.012*c*a*(1-.5*a)+full*(.2+.5*k)+blend*(.5+.5*k)];
   };
 }
+const obliqueRibs=[.23,.43,.75,.942,1.21,1.49,1.79,2.08,2.36,2.65,2.929,3.063,3.34,3.63,3.91,4.18,4.44,4.71];
+// Keep the control run in the aft row of rib lightening holes. Both the
+// rod and its guides use the camber and washout at that exact station.
+export function aileronRun(sign){
+  const bearings=obliqueRibs.filter(y=>y<=3.34).map(y=>section(true,y*sign)(.565,0));
+  return [[spindle.x,sign*.03,.934],[6.346,sign*.139,.951],...bearings,[6.174,sign*3.391,.937]];
+}
 function extrude(poly,holes,thickness){
   const sh=new T.Shape(poly.map(([u,v])=>new T.Vector2(u,v)));
   for(const [u,v,r] of holes){
@@ -72,8 +80,10 @@ export function framework(shop,parent,ad,model) {
   const f=profile(ad),frame=ad?'primer':'ply',edge=ad?'cream':'spruce';
   const bays=ad?[[.55,1.98,5],[3.69,5.93,7],[6.39,10.34,13]]:[[.17,.704,3],[2.275,2.928,3],[3.122,4.33,5]];
   for(const [a,b,n] of bays) {
+    // Leave an uninterrupted opening between the two load-bearing hoops.
+    const station=t=>ad&&b===5.93?Math.min(t,spindle.frames[0]):ad&&a===6.39?Math.max(t,spindle.frames[1]):t;
     for(let j=0;j<=n;j++){
-      const x=mix(a,b,j/n),r=f(x,0)[1],d=Math.min(r*.18,ad?.021:.017),dr=.009;
+      const x=station(mix(a,b,j/n)),r=f(x,0)[1],d=Math.min(r*.18,ad?.021:.017),dr=.009;
       const width=ad?.014:.019;
       const prof=[[-.5,0],[.5,0],[.5,1],[-.5,1],[-.5,0]];
       const tankBay=!ad&&a>2&&a<3;
@@ -94,7 +104,10 @@ export function framework(shop,parent,ad,model) {
       const t=TAU*(i+.5)/(ad?8:10);
       if(!ad&&a>3&&sin(t)<-.52)continue;
       if(!ad&&a>2&&a<3&&(sin(t)>.899||Math.abs(sin(t))<.36))continue;
-      const path=Array.from({length:n*3+1},(_,j)=>f(mix(a,b,j/(3*n)),t,.012));
+      const path=Array.from({length:n*3+1},(_,j)=>f(mix(a,b,j/(3*n)),t,.012))
+        .filter(p=>station(p[0])===p[0]);
+      if(station(a)!==a)path.unshift(f(station(a),t,.012));
+      if(station(b)!==b)path.push(f(station(b),t,.012));
       shop.wire(hull,ad?'alu':'spruce',path,ad?.006:.0056,ad?8:4);
     }
   }
@@ -147,7 +160,7 @@ export function framework(shop,parent,ad,model) {
   if(ad)wing.position.copy(model.parts.wing.at).negate();
   const ribs=group(wing,'Ribs and spars');
   for(const s of [-1,1]){
-    const stations=ad?[.23,.43,.75,.942,1.21,1.49,1.79,2.08,2.36,2.65,2.929,3.063,3.34,3.63,3.91,4.18,4.44,4.71]:
+    const stations=ad?obliqueRibs:
       [.562,.722,.907,1.061,1.254,1.431,1.571,1.748,1.92,2.10,2.266,2.426];
     const spar=ad?[.186,.43,.698]:[.084,.319,.558,.713];
     for(const y of stations){
@@ -164,6 +177,11 @@ export function framework(shop,parent,ad,model) {
         const [x,,z]=sec(t,0);
         const r=Math.min((sec(t,1)[2]-z)*.58,(sec(1,0)[0]-sec(0,0)[0])*.041);
         holes.push([x,z,r]);
+        if(ad&&t===.565&&y<=3.34&&stations.indexOf(y)%3===0){
+          shop.box(ribs,'primer',[x,s*y,z-(r+.009)*.5],[.013,.009,r-.006]);
+          shop.add(ribs,'forged',rings([[-.009,.007],[-.009,.011],[.009,.011],[.009,.007],[-.009,.007]],24)
+            .rotateZ(PI/2).translate(x,s*y,z));
+        }
         if(ad||y<2.36)for(const sign of [-1,1]){
           shop.add(ribs,ad?'alu':'birch',new T.TorusGeometry(r+.001,.00165,5,20).rotateX(PI/2).translate(x,s*y+sign*.006,z));
         }
@@ -253,26 +271,40 @@ export function framework(shop,parent,ad,model) {
 }
 
 export function skewDrive(shop,parent){
-  const unit=group(parent,'Wing pivot',6.16,0,.719);
+  const unit=group(parent,'Wing pivot',spindle.x,0,spindle.z);
   const base=group(unit,'Gearbox support'),table=group(unit,'Drive ring');
   const cage=group(unit,'Roller retainer'),cap=group(unit,'Wing attachment flange');
   function race(g,k,r0,r1,z0,z1){
     const profile=[[z0,r0],[z0,r1],[z1,r1],[z1,r0],[z0,r0]];
     shop.add(g,k,rings(profile,112).rotateY(-PI*.5));
   }
-  race(base,'primer',.099,.258,-.054,-.026);
-  race(base,'forged',.15,.197,-.028,.055);
+  // The motor pads and the stationary annulus form one casting. Bore the
+  // two motor wells through the pads so slices show the actual housings.
+  const seat=new T.Shape(),r=.258,lip=.089,end=stage.centres+.072;
+  const t=Math.asin(lip/r),u=r*cos(t);
+  seat.moveTo(end-.012,lip);seat.lineTo(u,lip);
+  seat.absarc(0,0,r,t,PI-t,false);
+  seat.lineTo(-end+.012,lip);seat.lineTo(-end,lip-.012);seat.lineTo(-end,.012-lip);
+  seat.lineTo(-end+.012,-lip);seat.lineTo(-u,-lip);
+  seat.absarc(0,0,r,PI+t,TAU-t,false);
+  seat.lineTo(end-.012,-lip);seat.lineTo(end,.012-lip);seat.lineTo(end,lip-.012);seat.closePath();
+  for(const x of [-stage.centres,0,stage.centres]){
+    const h=new T.Path();h.absarc(x,0,x?.073:.099,0,TAU,true);seat.holes.push(h);
+  }
+  shop.add(base,'primer',new T.ExtrudeGeometry(seat,{bevelEnabled:false,depth:.028,curveSegments:36}).translate(0,0,-.054));
+  race(base,'forged',.15,.175,-.026,.029);
+  race(base,'forged',.15,.197,.029,.055);
   race(base,'alu',.089,.145,-.031,.146);
   race(base,'black',.102,.153,.043,.096);
   // NASA's 14 inch roller bearing. The visible pinions and mounts are
   // a reconstruction of the paired motor and reduction-gear arrangement.
   race(base,'steel',.144,.165,.054,.111);
   race(table,'nickel',.19,.211,.058,.14);
-  race(cap,'alu',.134,.25,.128,.151);
+  race(cap,'alu',.147,.25,.128,.151);
   race(cap,'steel',.154,.19,.117,.141);
   race(cap,'primer',.182,.25,.151,.16);
   race(cap,'dark',.235,.245,.16,.162);
-  race(cap,'nickel',.131,.136,.132,.163);
+  race(cap,'nickel',.147,.152,.15,.163);
   race(cage,'brass',.171,.184,.066,.069);
   race(cage,'brass',.171,.184,.107,.11);
   race(table,'dark',.198,.2114,.079,.111);
@@ -288,7 +320,7 @@ export function skewDrive(shop,parent){
       shop.rod(cap,'forged',[.201*cos(a),.201*sin(a),.16],[.201*cos(a),.201*sin(a),.1604],.006,.006,10);
     }
     if(!(i%3)){
-      shop.bolt(base,[.232*cos(a),.232*sin(a),-.028],[0,0,1],.0062);
+      if(Math.abs(sin(a))>.39)shop.bolt(base,[.232*cos(a),.232*sin(a),-.026],[0,0,1],.0062);
       shop.bolt(base,[.123*cos(a),.123*sin(a),.145],[0,0,1],.0042,'brass');
     }
   }
@@ -300,8 +332,8 @@ export function skewDrive(shop,parent){
   for(let j=0;j<12;j++){
     const a=TAU*j/12;
     shop.bolt(cap,[.118*cos(a),.118*sin(a),.179],[0,0,1],.0053,'steel');
-    shop.rod(cap,'steel',[.144*cos(a),.144*sin(a),.149],[.144*cos(a),.144*sin(a),.174],.005,.005);
-    shop.box(base,'primer',[.219*cos(a),.219*sin(a),-.007],[.062,.012,.039],[0,0,a]);
+    shop.rod(cap,'steel',[.15*cos(a),.15*sin(a),.149],[.15*cos(a),.15*sin(a),.174],.005,.005);
+    if(j%6)shop.box(base,'primer',[.218*cos(a),.218*sin(a),.0016],[.064,.012,.055],[0,0,a]);
   }
   // Limit-switch cams, sprung followers and end stops. The wing position
   // index goes from the port switch to the starboard switch in one sixth turn.
@@ -331,7 +363,7 @@ export function skewDrive(shop,parent){
     }
   }
   shop.box(table,'orange',point(-2*PI/3,.228,.109),[.019,.023,.014],[0,0,-2*PI/3]);
-  shop.box(cap,'fire',point(-2*PI/3,.245,.162),[.012,.014,.003],[0,0,-2*PI/3]);
+  shop.box(cap,'fire',point(-2*PI/3,.24,.162),[.009,.014,.003],[0,0,-2*PI/3]);
   const drives=[];
   for(const s of [-1,1]){
     const motor=group(base,'Skew motor '+(s<0?'A':'B'),s*stage.centres,0,0);
@@ -350,8 +382,9 @@ export function skewDrive(shop,parent){
     }
     for(const z of [-.17,-.149,-.125,-.083,-.062,-.022,.02])race(motor,'nickel',.051,z<-.04?.057:.071,z,z+.0035);
     shop.bolt(gear,[0,0,.115],[0,0,1],.011);
-    shop.box(motor,'primer',[0,0,-.049],[.144,.176,.014]);
-    for(const dy of [-.069,.069])for(const dx of [-.054,.054])if(!(dy<0&&dx*s>0))shop.bolt(motor,[dx,dy,-.041],[0,0,1],.006);
+    race(motor,'forged',.067,.078,-.026,-.016);
+    race(motor,'nickel',.068,.073,-.054,-.026);
+    for(const dy of [-.069,.069])for(const dx of [-.054,.054])shop.bolt(motor,[dx,dy,-.026],[0,0,1],.006);
     shop.cover(motor,'black',[0,-.058,-.121],[.077,.027,.069],.006);
     shop.plate(motor,plaque('SKEW   '+(s<0?'1':'2'),'24 V     DC','AD–1'),[0,-.072,-.118],.066,.031,[0,-1,0]);
     for(let j=0;j<10;j++){
@@ -364,9 +397,11 @@ export function skewDrive(shop,parent){
       shop.rod(motor,'brass',[t*.021,-.061,-.144],[t*.021,-.061,-.159],.0042);
       shop.line(motor,t===1?'fire':'rubber',[[t*.021,-.061,-.157],[t*.021,-.065,-.184],[t*.025,-.054,-.202],[t*.017,-.024,-.233],[.006,0,-.214]],.0033);
     }
-    shop.cover(motor,'forged',[s*.048,-.067,-.057],[.038,.044,.042],.005);
-    shop.bolt(motor,[s*.049,-.067,-.036],[0,0,1],.005);
-    shop.line(motor,'sheath',[[0,0,-.212],[0,0,-.242],[s*.021,-.064,-.28],[s*.048,-.154,-.255],[s*.051,-.171,-.127],[s*.048,-.12,-.059],[s*.048,-.09,-.059]],.0074);
+    shop.cover(motor,'forged',[s*.048,-.067,-.075],[.038,.044,.042],.005);
+    shop.bolt(motor,[s*.049,-.067,-.096],[0,0,-1],.005);
+    shop.rod(motor,'nickel',[s*.066,-.067,-.075],[s*.072,-.067,-.075],.012,.012,8);
+    shop.rod(motor,'rubber',[s*.072,-.067,-.075],[s*.073,-.067,-.075],.007,.007);
+    shop.line(motor,'sheath',[[0,0,-.212],[0,0,-.242],[s*.021,-.064,-.28],[s*.048,-.154,-.255],[s*.051,-.171,-.139],[s*.048,-.12,-.075],[s*.048,-.089,-.075]],.0074);
   }
   return {unit,base,table,cap,cage,drives,update(skew,spread){
     const a=skew*(PI/3);

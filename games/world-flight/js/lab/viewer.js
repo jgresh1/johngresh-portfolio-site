@@ -527,7 +527,7 @@ function events(){
   },{once:true});
 }
 
-let last=0,rendered=0,read=0,lastLight=0,busy=0,factor=1,lastSweep=-1,frameTime=0,refineAt=0;
+let last=0,rendered=0,read=0,lastLight=0,busy=0,factor=1,lastSweep=-1,drawnSweep=-1,frameTime=0,refineAt=0;
 function animate(now){
   if(dead)return;
   requestAnimationFrame(animate);
@@ -538,6 +538,9 @@ function animate(now){
   }
   const oldCanopy=p.canopy,oldBrake=p.brake,oldPressure=p.wheelBrake;
   p.step(dt);v.lamp=p.panelLit;
+  // The motor can reach its stop between two rate-limited frames. Keep
+  // the last pose and its shadow exact before the idle loop goes quiet.
+  if(ad&&!p.skewMoving&&p.skew!==drawnSweep)redraw(true);
   let moving=cam.step(dt);
   if((v.bay||v.mode==='engine')&&v.spread!==+v.explode){
     v.spread+=(+v.explode-v.spread)*(1-Math.exp(-dt*6.1));
@@ -580,7 +583,7 @@ function animate(now){
   if(shadowDirty&&(!v.drag||now-lastLight>130)){
     st.renderer.shadowMap.needsUpdate=true;lastLight=now;lastSweep=p.skew;shadowDirty=false;
   }
-  st.heat(v,p,air.parts);st.draw(fast);revision++;
+  st.heat(v,p,air.parts);st.draw(fast);drawnSweep=p.skew;revision++;
   if(changed||v.mode==='cockpit')marks.place();
   dirty=false;
   if(fast)dirty=true;

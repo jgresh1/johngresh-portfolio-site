@@ -226,14 +226,27 @@ export class Effects {
     const cam = S.camera ? S.camera.position : here;
     for (let i = 0; i < 2; i++) { const T = F.tips[i]; if (T) { T.mesh.updateWorldMatrix(true, false, true); this.threads[i].update(dt, this._b.copy(T.p).applyMatrix4(T.mesh.matrixWorld), this.amt.tip, wind, cam); } }
     // ---- the gas that can be seen: only with the engine well up, bright in the dark and faint by day
-    const pow = sstep(0.5, 1.0, spool), gain = Math.pow(pow, 1.3) * (0.07 + 0.93 * Math.pow(S.night ?? 0, 0.7));
-    for (const P of F.plumes) { P.visible = pow > 0.02 && gain > 0.004; P.material.uniforms.uPow.value = pow; P.material.uniforms.uGain.value = gain; }
+    const engines=X.spool===undefined?S.plant?.engines:null;
+    const daylight=.07+.93*Math.pow(S.night??0,.7);
+    if(m.uPodHeat){
+      const hot=e=>e.lit?heatOf(e.power):0;
+      if(engines?.length===2)m.uPodHeat.value.set(hot(engines[0]),hot(engines[1]));
+      else m.uPodHeat.value.set(-1,-1);
+    }
+    for (let i=0;i<F.plumes.length;i++) {
+      const P=F.plumes[i],e=engines?.[+(F.nozzles[i].p.y>0)];
+      const pow=sstep(.50,1,e?e.power:spool),gain=Math.pow(pow,1.3)*daylight;
+      P.visible=pow>.02&&gain>.004;P.material.uniforms.uPow.value=pow;P.material.uniforms.uGain.value=gain;
+    }
     // ---- the heat: parcels leave each pipe all along the path it moved this frame
-    const hotLife = 0.26 + 0.55 * (1 - sstep(10, 70, speed)), heat = 0.30 + 0.70 * spool, ve = 70 + 190 * spool;
+    const hotLife = 0.26 + 0.55 * (1 - sstep(10, 70, speed));
     this.flow.copy(aft).multiplyScalar(60).sub(this.vel).normalize();
     if (!F.pulqui && this.hazeOn && J.root.visible) {
       const rate = 64; this.acc += dt * rate; const nNew = Math.floor(this.acc); this.acc -= nNew;
       for (const Z of F.nozzles) {
+        const engine=engines?.[+(Z.p.y>0)];
+        if(engine&&!engine.lit)continue;
+        const rpm=engine?.power??spool, heat=.3+.7*rpm, ve=70+190*rpm;
         const p0 = this._b.copy(Z.p).applyMatrix4(M);
         for (let k = 0; k < nNew; k++) { const u = (k + Math.random()) / nNew, age = u * dt;
           this.hot.push({ p: p0.clone().addScaledVector(this.vel, -age).addScaledVector(aft, ve * age * 0.6), v: this.vel.clone().addScaledVector(aft, ve), age, life: hotLife * (0.8 + 0.4 * Math.random()), r: Z.r * 1.5, a: heat, seed: Math.random() }); }

@@ -156,6 +156,40 @@ function paintParts(kind, C, fine = false) {
 }
 
 // one level of detail of the AD-1: its meshes, its moving parts, its pilot
+// The source cloth simulation gathered the top of each sleeve into a
+// pinched ridge above the shoulder seam. Dress the shoulder on import,
+// retaining the drape and the position of the forearm, cuff and fingers.
+function fitCrew(geo,name){
+  const sleeve=name.startsWith('AD1suit_sleeve');
+  const cord=name==='AD1Instr';
+  if(!sleeve&&!cord&&name!=='AD1Steel'&&name!=='AD1StrapWhite')return;
+  const P=geo.attributes.position,clamp=x=>Math.max(0,Math.min(1,x));
+  for(let i=0;i<P.count;i++){
+    const x=P.getX(i),y=P.getY(i),z=P.getZ(i);
+    if(sleeve){
+      const k=clamp((z-.515)/.096)*clamp((x-3.128)/.115);
+      const fit=k*k*(3-2*k);
+      if(!fit)continue;
+      const s=Math.sign(y),u=x-3.341,v=Math.abs(y)-.191,h=z-.577;
+      const smooth=.65*clamp((z-.565)/.055);
+      const r=Math.hypot(u/.09,v/.076,h/.083);
+      const shape=1+fit*smooth*(1/Math.max(.82,r)-1);
+      P.setXYZ(i,3.341+u*shape-.003*fit,s*(.191+v*shape-.024*fit),.577+h*shape-.008*fit);
+    }else if(cord&&x>3.48&&z>.621&&y<-.066){
+      // Continue the communications lead into the socket at the nape.
+      const f=clamp((z-.621)/.046);
+      P.setXYZ(i,x-f*.011,y+f*.01,z+f*.041);
+    }else if(!cord&&x>2.98&&x<3.186&&z>.414&&z<.645&&Math.abs(y)<.017){
+      const t=clamp((z-.414)/.034)*clamp((.645-z)/.041);
+      P.setXYZ(i,x-.0036*t,y,z+.0023*t);
+    }
+  }
+  if(sleeve){
+    geo.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(P.count*3),3));
+    geo.computeVertexNormals();
+  }
+  geo.computeBoundingSphere();geo.computeBoundingBox();
+}
 class AD1Model {
   constructor(man, buf, lod, jet) {
     this.lod = lod; this.frame = man.frame;
@@ -167,6 +201,7 @@ class AD1Model {
     this.eye = new THREE.Vector3().fromArray(man.frame.eye).applyMatrix4(this.toBody);
     this.materials = []; this.glass = [];
     this.uHeat = jet.uHeat; this.uLamp = jet.uLamp;
+    this.uPodHeat = {value:new THREE.Vector2(-1,-1)};
     // a part hangs from the model, or from another part (the ailerons from the wing)
     this.parts = {};
     for (const [name, p] of Object.entries(man.parts)) {
@@ -191,6 +226,7 @@ class AD1Model {
       geo.computeBoundingSphere(); geo.computeBoundingBox();
       const info = man.materials[g.m], mesh = new THREE.Mesh(geo, mats[g.m]);
       mesh.name = info.name + (g.part ? ':' + g.part : '');
+      if(g.pilot)fitCrew(geo,info.name);
       const clear = ['glass', 'thin', 'visor'].includes(info.kind);
       mesh.castShadow = !clear && !info.decal; mesh.receiveShadow = !clear;
       if (clear) { mesh.renderOrder = info.kind === 'glass' ? 20 : 19; this.glass.push(mesh); }       // what is under the canopy is drawn before the canopy
@@ -218,7 +254,12 @@ class AD1Model {
       const fine = FINE.on && this.lod === 'hi', fin = fine ? FINISH.find((e) => e[0].test(m.name)) : null;
       if (['body', 'wing', 'pod', 'white'].includes(m.kind)) patch(mat, key + (fine ? '-f' : ''), paintParts(m.kind, C, fine));
       else if (fin) { const F = finish(fin[1], fin[2]); patch(mat, 'jet-f-' + F.key, F.parts); }
-      else if (m.kind === 'cloth') patch(mat, key, { ...BASE, color: 'diffuseColor.rgb *= 0.84 + 0.30 * kfbm( vKp * 26.0 );' });       // woven cloth is never one even tone
+      else if (m.kind === 'cloth') patch(mat, key, { ...BASE, color: `
+        vec2 clothUV=vec2(vKp.x+.547*vKp.y,vKp.z+.204*vKp.y);
+        float yarn=sin(3700.*clothUV.x)*sin(4100.*clothUV.y);
+        float stitch=sin(2960.*dot(clothUV,vec2(.684,.74)));
+        float fineCloth=1.-smoothstep(.00036,.00131,max(fwidth(clothUV.x),fwidth(clothUV.y)));
+        diffuseColor.rgb*=(.81+.31*kfbm(vKp*26.))*(1.+fineCloth*(.142*yarn+.047*stitch));` });
       else if (m.kind === 'tyre') {
         // rubber with dust settled on it unevenly
         patch(mat, key, { ...BASE, color: 'float tD = pow( kfbm( vKp * 34.0 ), 2.8 ) * 0.8; diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.070, 0.062, 0.052 ), tD );',
@@ -233,8 +274,9 @@ class AD1Model {
       } else if (m.kind === 'soot') {
         // inside each pipe: it glows a little with the engines running, more the further in
         const P = C.POD;
-        patch(mat, key, { ...BASE, fragPars: BASE.fragPars + 'uniform float uHeat;',
-          emissive: `totalEmissiveRadiance += vec3( 1.0, 0.34, 0.08 ) * uHeat * 0.9 * ( 1.0 - smoothstep( ${f(P.x1 - 0.30)}, ${f(P.x1 + 0.02)}, vKp.x ) );` }, { uHeat: this.uHeat });
+        patch(mat, key, { ...BASE, fragPars: BASE.fragPars + 'uniform float uHeat; uniform vec2 uPodHeat;',
+          emissive: `float podK = vKp.y<0. ? uPodHeat.x : uPodHeat.y;
+            totalEmissiveRadiance += vec3( 1.0, 0.34, 0.08 ) * (podK<0. ? uHeat : podK) * 0.9 * ( 1.0 - smoothstep( ${f(P.x1 - 0.30)}, ${f(P.x1 + 0.02)}, vKp.x ) );` }, { uHeat: this.uHeat, uPodHeat:this.uPodHeat });
       } else patch(mat, key, {});
     }
     mat.name = m.name; mat.envMapIntensity = 1.0;

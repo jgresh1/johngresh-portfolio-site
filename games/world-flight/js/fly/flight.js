@@ -16,6 +16,7 @@
 import { Vector3, Quaternion } from '../../vendor/three.module.js';
 
 import { PulquiSystems } from './systems.js?v=pu46';
+import { JetPlant } from '../lab/plant.js?v=49';
 
 const G = 9.81, D2R = Math.PI / 180;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -102,6 +103,7 @@ export class Flight {
     this.flap = 0; this.flapSet = 0;                 // flaps: how far down they are (0..1), and the notch asked for (0..steps)
     this.gear = 1; this.gearMode = 'auto'; this.gearDown = true; this.fuelUsed = 0;
     this.systems = spec.retract ? new PulquiSystems(this) : null;
+    this.plant = spec.retract ? null : new JetPlant(spec.sweepV?'ad1':'katy',true,this.spool);
     this.slope = 0;                                  // the ground under the wheels: metres up per metre along
   }
 
@@ -111,6 +113,7 @@ export class Flight {
     this.spec = spec; this.resetGear(this.onGround || this.agl < 10 && this.V < 90);
     if (this.onGround) this.pos.y = this.world.ground(this.pos.x, this.pos.z).y + spec.gearH;
     this.sweep = spec.sweepV ? smooth(spec.sweepV[0], spec.sweepV[1], this.V) : 0;
+    if(this.plant)this.plant.skew=this.plant.skewTarget=this.sweep;
     this.flap = 0; this.flapSet = 0;
   }
 
@@ -119,6 +122,7 @@ export class Flight {
     this.gearDown = this.gearAuto = !this.spec.retract || !!ground;
     this.gear = +this.gearDown;
     this.fuelUsed = 0;
+    this.plant=this.spec.retract?null:new JetPlant(this.spec.sweepV?'ad1':'katy',true,this.input.throttle);
     if (this.spec.retract) {
       if(this.systems) this.systems.reset(this);
       else this.systems=new PulquiSystems(this);
@@ -155,6 +159,7 @@ export class Flight {
     this.onGround = ground; this.resetGear(ground); this.crashed = false; this.events.length = 0; this.gammaT = ground ? 0 : pitch * D2R;
     if (ground) { this.pos.y = this.world.ground(x, z).y + this.spec.gearH; this.vel.y = 0; }
     this.sweep = this.spec.sweepV ? smooth(this.spec.sweepV[0], this.spec.sweepV[1], speed) : 0;
+    if(this.plant)this.plant.skew=this.plant.skewTarget=this.sweep;
     this.flap = 0; this.flapSet = 0;
     this.read();
     if (this.systems) {
@@ -201,11 +206,18 @@ export class Flight {
       rate=this.systems.authority;
       this.gear=clamp(this.gear+(this.gearDown?h:-h)*rate/S.retract.time,0,1);
     } else {
-      const up=I.throttle>this.spool;
-      this.spool+=(I.throttle-this.spool)*(1-Math.exp(-h/(up?1.9:1.2)));
+      const m=this.plant, a=m.air;
+      a.alt=this.pos.y; a.speed=V; a.g=this.n; a.heading=this.heading; a.vs=this.vs;
+      a.ground=this.onGround;
+      a.alpha=this.alpha; a.beta=this.beta; a.roll=I.roll; a.pitch=I.pitch; a.yaw=I.yaw;a.brake=I.brake;
+      if(Math.abs(I.throttle-m.lever)>1e-6)m.throttle(I.throttle);
+      if(S.sweepV&&m.autoSkew)m.skewTarget=smooth(S.sweepV[0],S.sweepV[1],V);
+      m.step(h); this.sweep=m.skew; this.spool=m.power; this.fuelUsed=.8*m.used;
+      if(!m.powered)rate=0;
     }
     if(F) this.flap+=clamp(this.flapSet/F.steps-this.flap,-h*rate/F.time,h*rate/F.time);
     else this.flap=0;
+    if(this.plant)this.plant.flaps=this.flap;
   }
 
   sub(h) {
@@ -224,14 +236,12 @@ export class Flight {
     const rho = 1.225 * Math.exp(-Math.max(pos.y, 0) / 9000), qd = 0.5 * rho * V * V;
     const auth = clamp(Math.pow(qd / S.qRef, 0.6), 0, 1.12);
     const g = this.world.ground(pos.x, pos.z), agl = pos.y - g.y;
-    // a wing that turns is asked round by the speed and takes a few seconds to get there
-    if (S.sweepV) this.sweep += (smooth(S.sweepV[0], S.sweepV[1], V) - this.sweep) * (1 - Math.exp(-h / 2.2)); else this.sweep = 0;
+    this.equipment(h,agl,V);
     const sw = this.sweep, CLa = S.CLa * (1 - (S.sweepCL || 0) * sw), CD0 = S.CD0 + (S.sweepCD || 0) * sw, kI = S.k + (S.sweepK || 0) * sw;
     // flaps travel at their own pace towards the notch asked for; faster than vMax their lift is no more than at vMax
     const F = S.flap;
-    this.equipment(h,agl,V);
-    const brake = this.systems?.brake ?? I.brake;
-    const pitchInput = clamp(I.pitch+(this.systems?.switches.trim||0)*.108,-1,1);
+    const brake = this.systems?.brake ?? this.plant.brake;
+    const pitchInput = clamp(I.pitch+(this.systems?.switches.trim||this.plant?.trim||0)*.108,-1,1);
     const CLf = F ? F.CL * this.flap * Math.min(1, (F.vMax * F.vMax) / Math.max(V * V, 1)) : 0;
 
     /* ---- lift, drag, side force */
@@ -241,18 +251,22 @@ export class Flight {
     const sb = Math.sin(beta);
     const CD = CD0 + (S.retract ? S.retract.CD * this.gear : 0) + kI * CL * CL + 1.3 * st * Math.sin(aa) ** 2 + S.CDbrake * brake + 0.8 * sb * sb + (F ? F.CD * this.flap : 0);
     const L = qd * S.S * CL, D = qd * S.S * CD, Y = -qd * S.S * 0.9 * beta;
-    const T = S.thrust * this.spool * (this.systems?.core ?? 1) * Math.max(0.55, 1 - S.lapse * V) * Math.pow(rho / 1.225, 0.7);
+    // Easy retains the game's original launch performance. In Real, use
+    // each burning engine's thrust and remaining fuel in the loaded mass.
+    const actual = this.assist!=='easy' && this.plant;
+    const mass = actual ? (actual.twin?748:532)+.8*actual.fuel : S.mass;
+    const T = (actual ? actual.thrust : S.thrust * this.spool * (this.systems?.core ?? 1) * Math.pow(rho / 1.225, 0.7)) * Math.max(0.55, 1 - S.lapse * V);
     const a = this._a.set(0, -G, 0);
-    a.addScaledVector(f, T / S.mass);
+    a.addScaledVector(f, T / mass);
     if (V > 0.5) {
       const vh = this._w.copy(va).multiplyScalar(1 / V);
-      a.addScaledVector(vh, -D / S.mass);
+      a.addScaledVector(vh, -D / mass);
       const ld = this._l.crossVectors(r, vh);
       const ll = ld.length();
       if (ll > 1e-4) {
         ld.multiplyScalar(1 / ll);
-        a.addScaledVector(ld, L / S.mass);
-        a.addScaledVector(this._pt.crossVectors(vh, ld), Y / S.mass);
+        a.addScaledVector(ld, L / mass);
+        a.addScaledVector(this._pt.crossVectors(vh, ld), Y / mass);
       }
     }
     // rough air: a few slow waves, stronger low over the city, plus the shake of a wing near the stall
@@ -278,6 +292,7 @@ export class Flight {
       qc = pitchInput > 0.05 && theta < (S.rotMax || 13) * D2R ? pitchInput * 0.42 * rot : -theta * 3.5;
       const steer = clamp(I.yaw + (this.assist === 'easy' ? I.roll : 0), -1, 1);
       rc = steer * 0.62 * Math.min(V / 5, 1) / (1 + V / 10);                    // tight at taxi speed, a few degrees a second on the take-off roll
+      if(this.plant?.twin)rc+=this.plant.toeDifference*.29*Math.min(1,V/2)/(1+V/14);
     } else if (this.assist === 'easy') {
       // left / right asks for a bank; pulling as well asks for a steeper one, so "turn + up" is a tight turn
       const lim = (S.bankEasy + 15 * D2R * Math.max(pitchInput, 0)) * (0.55 + 0.45 * smooth(28, 45, V));
@@ -298,7 +313,7 @@ export class Flight {
       let gdot = clamp(ask + (this.gammaT - gamma) * 1.6, -0.5, 0.5);
       if ((gamma > top && gdot > 0) || (gamma < -40 * D2R && gdot < 0)) gdot = (clamp(gamma, -40 * D2R, top) - gamma) * 1.6;
       const nCmd = clamp((Math.cos(gamma) + (Vs * gdot) / G) / Math.max(cb, 0.22), -0.6, 4.6);
-      const aCmd = clamp(((nCmd * S.mass * G) / Math.max(qd * S.S, 50) - CLf) / CLa, -9 * D2R, S.aStall - 6 * D2R);      // never past the stall
+      const aCmd = clamp(((nCmd * mass * G) / Math.max(qd * S.S, 50) - CLf) / CLa, -9 * D2R, S.aStall - 6 * D2R);      // never past the stall
       qc = (aCmd - alpha) * S.easyKa + gdot * cb;
       if (Math.abs(bank) < 1.4) qc += (G / Vs) * sbk * (sbk / Math.max(cb, 0.22)) * Math.cos(theta);      // the nose rate a level turn needs
       qc = clamp(qc, -qDn, qUp);
@@ -320,18 +335,23 @@ export class Flight {
       qc -= Math.cos(theta) * 1.1 * dead;
     }
     if (!this.onGround) { pc += c2 * chop * 0.13; qc += c1 * chop * 0.035; }
+    if(this.plant?.twin&&!this.onGround)pc+=this.plant.rollTrim*.09*auth;
     this.p += (pc - this.p) * (1 - Math.exp(-h * (9 * auth + 1.5)));
     this.q += (qc - this.q) * (1 - Math.exp(-h * (7 * auth + 1.5)));
+    if(this.plant?.twin) {
+      rc+=this.plant.diff*(actual ? .126 : .048)*Math.min(1,V/12)+this.plant.yawTrim*.05*auth;
+    }
     this.r += (rc - this.r) * (1 - Math.exp(-h * (5 * auth + 1.5)));
 
     /* ---- on its wheels */
     if (this.onGround) {
-      const weightOn = clamp(1 - (L * Math.max(u.y, 0)) / (S.mass * G), 0, 1);
+      const weightOn = clamp(1 - (L * Math.max(u.y, 0)) / (mass * G), 0, 1);
       if (a.y <= 0 && agl <= S.gearH + 0.001) { a.y = 0; if (vel.y < 0) vel.y = 0; }
       const hv = Math.hypot(vel.x, vel.z);
       if (hv > 0.5 && this.slope) { const down = -G * this.slope / Math.sqrt(1 + this.slope * this.slope) * weightOn; a.x += down * vel.x / hv; a.z += down * vel.z / hv; }      // the slope's own pull
       if (hv > 0.02) {
-        const mu = (0.022 + 0.42 * (this.systems ? Math.max(I.brake,this.systems.switches.brake) : I.brake)) * weightOn * G, k = Math.min(mu * h / hv, 1);
+        const demand=this.systems?Math.max(I.brake,this.systems.switches.brake):this.plant.wheelBrake;
+        const mu = (0.022 + 0.42 * demand) * weightOn * G, k = Math.min(mu * h / hv, 1);
         vel.x -= vel.x * k; vel.z -= vel.z * k;
         // tyres do not slide sideways
         const side = vel.x * r.x + vel.z * r.z, kk = 1 - Math.exp(-h * 9 * weightOn);
@@ -351,7 +371,7 @@ export class Flight {
     const hv2 = Math.hypot(vel.x, vel.z), vyG = hv2 > 0.5 ? clamp((g2.y - g.y) / h, -0.3 * hv2, 0.3 * hv2) : 0, thG = hv2 > 0.5 ? Math.atan(vyG / hv2) : 0;
     this.slope = hv2 > 0.5 ? vyG / hv2 : 0;
     if (this.onGround) {
-      const flying = L * Math.max(u.y, 0) > S.mass * G;                             // the wing is carrying all of it
+      const flying = L * Math.max(u.y, 0) > mass * G;                             // the wing is carrying all of it
       // it leaves the ground when the wing lifts it off, or when the ground drops away from under it (the end of Lukla's runway)
       if (h2 > S.gearH + 0.05 && (flying || h2 > S.gearH + 0.7)) { this.onGround = false; this.gammaT = Math.asin(clamp(vel.y / Math.max(V, 1), -1, 1)); this.events.push('liftoff'); }
       else {
@@ -377,7 +397,7 @@ export class Flight {
         if (pt.y < top - 0.6) { this.crash('building'); break; }
       }
     }
-    this.alpha = alpha; this.beta = beta; this.n = (L * 1) / (S.mass * G); this.stall = st; this.agl = h2; this.auth = auth; this.thrust = T;
+    this.alpha = alpha; this.beta = beta; this.n = (L * 1) / (mass * G); this.stall = st; this.agl = h2; this.auth = auth; this.thrust = T;
   }
 
   crash(what) { this.crashed = true; this.events.push('crash:' + what); }

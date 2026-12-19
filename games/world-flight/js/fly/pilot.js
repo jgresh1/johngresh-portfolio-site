@@ -43,7 +43,7 @@ function materials() {
     chrome: new THREE.MeshStandardMaterial({ color: 0xb9bbbd, metalness: 1, roughness: 0.22 }),
     rubber: new THREE.MeshPhysicalMaterial({ color: 0x3a4036, roughness: 0.58, sheen: 0.3, sheenColor: new THREE.Color(0x7b8472) }),
     hose: new THREE.MeshPhysicalMaterial({ color: 0x23261f, roughness: 0.5, sheen: 0.25 }),
-    web: weave(new THREE.MeshPhysicalMaterial({ ...cloth, color: 0xb5ad8c, bumpScale: 1.6, sheenColor: new THREE.Color(0xe6dfc4) })),                    // harness webbing
+    web: weave(new THREE.MeshPhysicalMaterial({ ...cloth, color: 0x9c916c, bumpScale: 1.6, sheenColor: new THREE.Color(0xe6dfc4) })),                    // harness webbing
     strap: weave(new THREE.MeshPhysicalMaterial({ ...cloth, color: 0x4a4b40, bumpScale: 1.4, sheenColor: new THREE.Color(0x8c8d80) })),                  // goggle elastic
     suit: weave(new THREE.MeshPhysicalMaterial({ ...cloth, color: 0x6a6648, sheenColor: new THREE.Color(0xa9a482) })),
     scarf: weave(new THREE.MeshPhysicalMaterial({ ...cloth, color: 0xc9c4b4, roughness: 0.85, sheen: 0.6, sheenColor: new THREE.Color(0xf0ece0) })),
@@ -87,7 +87,38 @@ export function buildPilot(hands) {
     for (let k = 12; k >= 1; k--) { const y = lerp(BROW, RIM, k / 12); edge.push(shell(y, -open(y), 0.001)); }
     add(tube(edge, v3(0, 1, 0), () => ellipseLoop(0.0052, 0.0052, 10), { closedPath: true }), M.leather, head);
     // earphone housings moulded into the shell
-    for (const sz of [-1, 1]) add(along(new THREE.SphereGeometry(0.043, 28, 18).scale(1, 0.2, 1), shellN(-0.022, 96 * DEG * sz), shell(-0.022, 96 * DEG * sz, 0.002)), M.shell, head);
+    for (const sz of [-1, 1]) {
+      const a = 96 * DEG * sz, n = shellN(-.022, a), p = shell(-.022, a);
+      const u = v3(0,1,0).cross(n).normalize(), v = n.clone().cross(u);
+      const at = (x,y,h) => p.clone().addScaledVector(u,x).addScaledVector(v,y).addScaledVector(n,h);
+      const cap = (r,R,h,H,mat) => add(along(new THREE.CylinderGeometry(R,r,H-h,36), n, at(0,0,(h+H)/2)),mat,head,false);
+      cap(.044,.044,-.008,.004,M.leather);
+      cap(.0435,.0422,.004,.0072,M.alu);
+      cap(.042,.04,.0072,.009,M.shell);
+      add(along(new THREE.SphereGeometry(.0398,32,16).scale(1,.155,1),n,at(0,0,.0086)),M.shell,head,false);
+      cap(.019,.018,.013,.016,M.alu);
+      cap(.0164,.0164,.016,.01665,M.rubber);
+      cap(.012,.011,.01665,.0183,M.chrome);
+      for(const k of [-1,1]){
+        const t=k*.027;
+        add(along(new THREE.CylinderGeometry(.0032,.0036,.003,16),n,at(t,0,.0133)),M.chrome,head,false);
+        add(rod(at(t-.0018,.0007,.01485),at(t+.0018,-.0007,.01485),.00054,6),M.leather,head,false);
+      }
+      // The mask webbing and the headphone cord terminate at separate
+      // fittings. The cord follows the rear edge of the shell.
+      const cable=[at(.011*sz,-.031,.006),at(.017*sz,-.045,.004),shell(-.07,sz*119*DEG,.004),
+        shell(-.079,sz*143*DEG,.005),shell(-.083,sz*159*DEG,.003)];
+      add(tube(new THREE.CatmullRomCurve3(cable).getPoints(20),n,()=>ellipseLoop(.0019,.0019,7)),M.leather,head,false);
+      add(rod(at(.011*sz,-.031,.006),at(.014*sz,-.039,.005),.004,10),M.alu,head,false);
+      for(const phi of [64,70,137,141]){
+        const q=sz*phi*DEG;
+        const p0=shell(-.0045,q,.0066),p1=shell(.0265,q,.0066);
+        add(rod(p0,p1,.0017,8),M.alu,head,false);
+        if(phi===64||phi===137)for(const y of [-.0045,.0265]){
+          add(rod(shell(y,q,.0066),shell(y,sz*(phi+(phi===64?6:4))*DEG,.0066),.00165,8),M.chrome,head,false);
+        }
+      }
+    }
   }
   // the head inside: skull and face, nose, neck
   const face = (y, phi, off = 0) => { const k = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(y + 0.012) / 0.128, 2.4)), 1 / 2.4), c = Math.cos(phi), s = Math.sin(phi); const p = v3((c >= 0 ? 0.098 : 0.094) * k * c, y, 0.078 * k * s); return off ? p.add(v3(c, 0, s).multiplyScalar(off)) : p; };
@@ -101,6 +132,15 @@ export function buildPilot(hands) {
     add(patch(GY0 - 0.006, GY1 + 0.006, -GA - 0.05, GA + 0.05, 0.007, 10, 36), M.leather, head);                                  // padded frame
     // the leather cap under the shell: it comes down over the ears, the cheeks and the jaw, and round the back of the neck
     for (const sz of [-1, 1]) add(patch(-0.124, 0.05, sz * 43 * DEG, sz * 180 * DEG, 0.0042, 16, 30, v3(-0.2, 0, sz)), M.cap, head);
+    for(const sz of [-1,1]){
+      const seal=[];
+      for(let i=0;i<=18;i++){
+        const y=lerp(-.084,.048,i/18),a=sz*open(y);
+        const inner=face(y,sz*52*DEG,.0035),rim=shell(y,a,-.005);
+        seal.push([inner,inner.clone().lerp(rim,.46).add(v3(.005,0,0)),rim]);
+      }
+      add(loft(seal,{facing:v3(1,0,-sz*.23)}),M.cap,head,false);
+    }
     for (const sz of [-1, 1]) {
       add(patch(GY0, GY1, sz * 0.085, sz * GA, 0.0125), M.lens, head, false);
       const rim = []; for (let k = 0; k < 40; k++) { const t = 2 * Math.PI * k / 40, c = Math.cos(t), s = Math.sin(t), q = 2 / 3.2; rim.push(face(lerp(GY0, GY1, 0.5 + 0.5 * Math.sign(s) * Math.pow(Math.abs(s), q)), sz * lerp(0.085, GA, 0.5 + 0.5 * Math.sign(c) * Math.pow(Math.abs(c), q)), 0.0135)); }
@@ -114,14 +154,34 @@ export function buildPilot(hands) {
       const r = []; for (let j = 0; j <= 40; j++) { const t = 2 * Math.PI * j / 40, c = Math.cos(t), s = Math.sin(t), e = 2 / 2.6; r.push(v3(mc.x + u - 0.016 * Math.pow(Math.abs(c), 2), mc.y + dy + b * Math.sign(s) * Math.pow(Math.abs(s), e), a * Math.sign(c) * Math.pow(Math.abs(c), e))); } r[40] = r[0].clone(); rings.push(r);
     }
     add(loft(rings, { capEnd: true }), M.rubber, head);
-    add(new THREE.CylinderGeometry(0.0125, 0.0135, 0.012, 24).rotateZ(Math.PI / 2).translate(mc.x + 0.055, mc.y - 0.012, 0), M.alu, head);
+    const valve=(x,r,len,mat)=>add(new THREE.CylinderGeometry(r,r,len,28).rotateZ(Math.PI*.5).translate(mc.x+x,mc.y-.012,0),mat,head,false);
+    valve(.05,.0165,.007,M.rubber);valve(.0548,.0155,.003,M.alu);
+    valve(.0585,.0148,.0045,M.hose);valve(.0614,.0139,.0021,M.chrome);
+    valve(.0625,.0126,.0006,M.rubber);valve(.0634,.0044,.0022,M.alu);
+    for(let j=0;j<12;j++){
+      const a=j*Math.PI/6;
+      add(new THREE.CylinderGeometry(.00163,.00163,.0009,8).rotateZ(Math.PI*.5)
+        .translate(mc.x+.06276,mc.y-.012+.0089*Math.cos(a),.0089*Math.sin(a)),M.leather,head,false);
+    }
+    const seam=[];
+    for(let j=0;j<40;j++){
+      const a=j*Math.PI/20,k=v=>Math.sign(v)*Math.pow(Math.abs(v),2/2.6);
+      seam.push(v3(mc.x+.007-.016*Math.cos(a)**2,mc.y+.001+.0601*k(Math.sin(a)),.0502*k(Math.cos(a))));
+    }
+    add(tube(seam,v3(1,0,0),()=>ellipseLoop(.00165,.00165,7),{closedPath:true}),M.hose,head,false);
     for (const sz of [-1, 1]) {
       add(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 16).rotateX(Math.PI / 2).translate(mc.x + 0.018, mc.y + 0.004, sz * 0.047), M.alu, head, false);
       const sp = [v3(mc.x + 0.018, mc.y + 0.004, sz * 0.049)]; for (let j = 1; j <= 6; j++) sp.push(shell(lerp(-0.045, -0.03, j / 6), sz * lerp(62, 92, j / 6) * DEG, 0.005));
       add(tube(sp, v3(0, 1, 0), () => squircleLoop(0.0014, 0.009, 4, 10)), M.web, head, false);
+      for(const i of [1,2]){
+        const at=h=>sp[i].clone().add(v3(.0012,h,sz*.0024));
+        add(rod(at(.0105),at(-.0105),.00145,8),M.alu,head,false);
+        if(i===1)for(const h of [-.0105,.0105])add(rod(at(h),sp[2].clone().add(v3(.0012,h,sz*.0024)),.00145,8),M.chrome,head,false);
+      }
     }
-    const hp = new THREE.CatmullRomCurve3([v3(mc.x + 0.02, mc.y - 0.05, 0.0), v3(mc.x + 0.012, mc.y - 0.10, -0.012), v3(mc.x - 0.012, mc.y - 0.17, -0.04), v3(mc.x - 0.03, mc.y - 0.25, -0.075), v3(mc.x - 0.02, mc.y - 0.33, -0.10)], false, 'centripetal').getPoints(90);
-    add(tube(hp, v3(0, 0, 1), (i) => { const r = 0.0155 + 0.0026 * Math.sin(i * 1.9); return ellipseLoop(r, r, 14); }), M.hose, head);
+    for(const [y,r,len,m] of [[-.105,.019,.017,M.rubber],[-.115,.0183,.004,M.alu],[-.119,.017,.006,M.hose]]){
+      add(new THREE.CylinderGeometry(r,r,len,24).translate(.114,y,0),m,head,false);
+    }
     add(tube([shell(RIM + 0.004, 78 * DEG, 0.002), v3(0.06, -0.128, 0.05), v3(0.068, -0.134, 0), v3(0.06, -0.128, -0.05), shell(RIM + 0.004, -78 * DEG, 0.002)], v3(1, 0, 0), () => squircleLoop(0.0016, 0.008, 4, 10)), M.leather, head, false);      // chin strap
   }
 
@@ -139,15 +199,57 @@ export function buildPilot(hands) {
     add(along(new THREE.TorusGeometry(0.066, 0.013, 12, 36).rotateX(Math.PI / 2), fr.d, top), M.suit);                             // collar
     const sc = []; for (let j = 0; j < 40; j++) { const a = 2 * Math.PI * j / 40; sc.push(top.clone().addScaledVector(fr.d, 0.028 + 0.006 * Math.sin(a * 3)).add(v3(0.058 * Math.cos(a), 0, 0.064 * Math.sin(a)))); }
     add(tube(sc, v3(0, 1, 0), (i) => ellipseLoop(0.013 + 0.003 * Math.sin(i * 1.3), 0.017, 12), { closedPath: true }), M.scarf);  // scarf, bunched at the throat
-    add(tube([chest(0.92, 0, 0.004), chest(0.82, 0.012, 0.012), chest(0.7, 0.02, 0.012)], frame(0.8).f, () => squircleLoop(0.03, 0.006, 3, 14)), M.scarf);
+    // Pleats at the throat tuck under the collar.
+    for(let k=0;k<3;k++){
+      const band=[];
+      for(let j=0;j<40;j++){
+        const a=j*Math.PI/20;
+        band.push(top.clone().addScaledVector(fr.d,.010+.013*k+.006*Math.sin(2*a+k*.58))
+          .add(v3(.069*Math.cos(a),-.007*Math.cos(a),.07*Math.sin(a))));
+      }
+      add(tube(band,v3(0,1,0),()=>ellipseLoop(.0084,.01,9),{closedPath:true}),M.scarf,g,false);
+    }
     // harness: two straps over the shoulders to the quick-release box, two from the box down to the lap, the box itself
-    const strapOn = (pts, hints, w) => add(tube(pts, (i) => hints[i], () => squircleLoop(w, 0.0024, 4, 12)), M.web, g, false);
-    for (const sz of [-1, 1]) {
-      const pts = [v3(spX(1) - 0.075, spY(1) + 0.012, sz * 0.105), v3(spX(1) - 0.02, spY(1) + 0.058, sz * 0.105)], hints = [v3(-0.4, 1, 0), v3(0.3, 1, 0)];
-      for (const t of range(1.0, 0.44, -0.04)) { const tt = clamp(t, 0, 1), z = sz * lerp(0.03, 0.105, smooth(0.46, 0.86, tt)); pts.push(chest(tt, z, lerp(0.006, 0.013, smooth(0.7, 0.8, tt)))); hints.push(frame(tt).f); }
-      strapOn(pts, hints, 0.023);
-      const low = [], lh = []; for (const t of range(0.42, 0.04, -0.04)) { low.push(chest(t, sz * lerp(0.03, 0.115, smooth(0.42, 0.06, t)), 0.006)); lh.push(frame(t).f); }
-      strapOn(low, lh, 0.023);
+    // The upper run follows the shoulder all the way down to the
+    // release box. Sew the edges on the same path as the woven strap.
+    const strapOn = (pts,w) => {
+      const tangent=pts.map((p,i)=>pts[Math.min(pts.length-1,i+1)].clone().sub(pts[Math.max(0,i-1)]).normalize());
+      const normal=tangent.map(t=>v3(-t.y,t.x,0).normalize());
+      add(tube(pts,i=>normal[i],()=>squircleLoop(w,.0026,4,12)),M.web,g,false);
+      for(const s of [-1,1]){
+        const seam=pts.map((p,i)=>p.clone().addScaledVector(normal[i],.00257)
+          .addScaledVector(tangent[i].clone().cross(normal[i]),s*(w-.0029)));
+        add(tube(seam,i=>normal[i],()=>ellipseLoop(.0006,.00052,6)),M.strap,g,false);
+      }
+    };
+    for(const sz of [-1,1]){
+      const side=sz*.105;
+      const pts=[[-2.173,1.498],[-2.154,1.543],[-2.136,1.565],[-2.108,1.577],[-2.073,1.575],
+        [-2.038,1.564],[-2.011,1.552]].map(([x,y])=>v3(x,y,side));
+      for(const t of range(1,.44,-.028)){
+        const z=sz*lerp(.03,.105,smooth(.46,.86,t));
+        pts.push(chest(t,z,lerp(.010,.018,smooth(.7,.835,t))));
+      }
+      strapOn(pts,.022);
+      strapOn(range(.42,.04,-.038).map(t=>chest(t,sz*lerp(.03,.115,smooth(.42,.06,t)),.01)),.022);
+      // A rectangular slide with its keeper folded over the crossbar.
+      const fc=frame(.879),origin=chest(.879,side,.0214);
+      const pt=(x,y,h=.001)=>origin.clone().add(v3(0,0,x)).addScaledVector(fc.d,y).addScaledVector(fc.f,h);
+      for(const s of [-1,1]){
+        add(rod(pt(.025*s,-.017),pt(.025*s,.017),.0024,10),M.alu,g,false);
+        add(rod(pt(-.025,.016*s),pt(.025,.016*s),.00243,10),M.chrome,g,false);
+      }
+      add(rod(pt(-.026,0),pt(.026,0),.0036,12),M.alu,g,false);
+      const tab=[pt(0,.007,.001),pt(0,.002,.0051),pt(0,-.003,.0054),pt(0,-.011,.0021)];
+      add(tube(tab,fc.f,()=>squircleLoop(.020,.00145,4,10)),M.strap,g,false);
+    }
+    // Front closure, piping and the tape below the collar.
+    const zipper=range(.468,.89,.02).map(t=>chest(t,0,.0038));
+    add(tube(zipper,v3(1,0,0),()=>squircleLoop(.009,.0025,4,8)),M.strap,g,false);
+    add(tube(zipper.map(q=>q.clone().add(v3(.002,0,0))),v3(1,0,0),()=>ellipseLoop(.0023,.00168,7)),M.alu,g,false);
+    for(let j=1;j<zipper.length;j++){
+      const p=zipper[j].clone().add(v3(.0033,0,0));
+      add(rod(p.clone().add(v3(0,0,-.003)),p.clone().add(v3(0,0,.003)),.00087,6),M.chrome,g,false);
     }
     const fb = frame(0.43), bp = chest(0.43, 0, 0.012);
     add(along(new THREE.CylinderGeometry(0.034, 0.034, 0.016, 32), fb.f, bp), M.alu, g, false);
@@ -161,14 +263,14 @@ export function buildPilot(hands) {
   };
   const GRIP = {
     // right hand on the stick: the grip leans a little forward; knuckles forward and outboard, thumb over the top
-    1: { G: P(1.792, 0, 1.372), axis: v3(0.28, 0.96, 0), out: v3(0.72, 0, 0.69), E: P(1.985, 0.255, 1.275), thumb: v3(-0.016, 0.060, -0.012), barR: 0.0185 },
+    1: { G: P(1.792, 0, 1.372), axis: v3(0.28, 0.96, 0), out: v3(0.72, 0, 0.69), E: P(1.985, 0.181, 1.342), thumb: v3(-0.016, 0.060, -0.012), barR: 0.0185 },
     // left hand on the throttle: palm down on the handle, knuckles up and forward, thumb underneath
-    [-1]: { G: P(1.712, -0.240, 1.392), axis: v3(0, 0, 1), out: v3(0.55, 0.83, 0), E: P(1.955, -0.275, 1.30), thumb: v3(-0.034, -0.012, 0.03), barR: 0.019 },
+    [-1]: { G: P(1.712, -0.240, 1.392), axis: v3(0, 0, 1), out: v3(0.55, 0.83, 0), E: P(1.972, -0.183, 1.345), thumb: v3(-0.034, -0.012, 0.03), barR: 0.019 },
   };
   for (const sz of [1, -1]) {
-    const K = GRIP[sz], S = P(2.085, sz * 0.196, 1.498), E = K.E;
-    add(new THREE.SphereGeometry(0.058, 24, 16).scale(1, 0.94, 1).translate(S.x, S.y, S.z), M.suit);
-    limb(S, E, 0.052, 0.044, M.suit, v3(0, -0.01, sz * 0.008));
+    const K = GRIP[sz], S = P(2.085, sz * 0.146, 1.493), E = K.E;
+    add(new THREE.SphereGeometry(0.057, 24, 16).scale(1, 0.94, .9).translate(S.x, S.y, S.z), M.suit);
+    limb(S, E, 0.051, 0.044, M.suit, v3(0, -0.01, sz * .002));
     add(new THREE.SphereGeometry(0.045, 20, 14).translate(E.x, E.y, E.z), M.suit);
     let W = null, fd = null;
     if (hands) {
@@ -194,9 +296,45 @@ export function buildPilot(hands) {
     limb(ank.clone().add(v3(-0.03, 0.05, 0)), ank.clone().add(v3(0.0, -0.035, 0)), 0.045, 0.043, M.boot);
     add(tube([ank.clone().add(v3(-0.045, -0.052, 0)), ank.clone().add(v3(0.03, -0.05, 0)), toe.clone().add(v3(0.02, -0.03, 0))], v3(0, 1, 0), (i, f) => squircleLoop(0.043 - 0.006 * f, 0.03 - 0.004 * f, 3, 16)), M.boot);
   }
+  // Oxygen connector clipped onto the left shoulder webbing. The flexible
+  // hose has its own mesh so only the mask end follows the pilot's head.
+  const port=chest(.728,-.083,.013),axis=frame(.728).f;
+  const outlet=d=>port.clone().addScaledVector(axis,d);
+  for(const [d,r,h,m] of [[.003,.024,.016,M.strap],[.014,.021,.012,M.alu],[.024,.018,.012,M.hose],
+    [.032,.0205,.007,M.chrome],[.039,.017,.008,M.alu]]){
+    add(along(new THREE.CylinderGeometry(r,r,h,28),axis,outlet(d)),m,g,false);
+  }
   root.userData.head = head;
   root.userData.materials = Object.values(M);
   // sixty parts, drawn as about twenty: one shadow caster for the head and one for the body, then one mesh per material in each
   shadowProxies(root, [head]); mergeByMaterial(root, [head]);
+  const base=v3(.114,-.116,0).applyQuaternion(head.quaternion).add(HC);
+  const hp=new THREE.CatmullRomCurve3([base,base.clone().add(v3(.003,-.029,0)),
+    v3(-1.896,1.54,-.022),v3(-1.871,1.484,-.051),outlet(.07).add(v3(0,.009,0)),outlet(.039)]).getSpacedPoints(104);
+  const hose=add(tube(hp,v3(0,0,1),i=>{
+    const r=.0149+.00176*Math.cos(i*Math.PI*.5);
+    return ellipseLoop(r,r,14);
+  }),M.hose,g,false);
+  hose.name='Flexible oxygen line';
+  const geo=hose.geometry,{position,normal}=geo.attributes;
+  geo.userData.rest={pos:position.array.slice(),nor:normal.array.slice(),angle:0,x:HC.x};
+  position.setUsage(THREE.DynamicDrawUsage);normal.setUsage(THREE.DynamicDrawUsage);
+  geo.computeBoundingSphere();geo.boundingSphere.radius+=.068;
   return root;
+}
+
+export function turnHose(mesh,angle){
+  if(!mesh)return;
+  const geo=mesh.geometry,{position,normal}=geo.attributes,{rest}=geo.userData;
+  if(Math.abs(angle-rest.angle)<.0006)return;
+  rest.angle=angle;
+  for(let i=0;i<position.count;i++){
+    const j=i*3,weight=smooth(1.45,1.588,rest.pos[j+1]);
+    if(weight===0)continue;
+    const s=Math.sin(angle*weight),c=Math.cos(angle*weight);
+    const x=rest.pos[j]-rest.x,z=rest.pos[j+2];
+    position.setXYZ(i,rest.x+x*c+z*s,rest.pos[j+1],z*c-x*s);
+    normal.setXYZ(i,rest.nor[j]*c+rest.nor[j+2]*s,rest.nor[j+1],rest.nor[j+2]*c-rest.nor[j]*s);
+  }
+  position.needsUpdate=normal.needsUpdate=true;
 }

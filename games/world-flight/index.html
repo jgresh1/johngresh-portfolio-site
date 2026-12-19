@@ -391,6 +391,7 @@
 <link rel="preload" as="image" href="./assets/title/tall.jpg?v=pu46" media="(max-aspect-ratio: 6/5)">
 <script type="importmap">
 { "imports": {
+  "./js/fly/jet.js": "./js/fly/jet.js?v=fleet49",
   "three": "./vendor/three.module.js",
   "three/addons/": "./vendor/addons/"
 } }
@@ -398,7 +399,7 @@
 <!-- the two big files of the 3D library are asked for at once, not when the program gets round to them -->
 <link rel="modulepreload" href="./vendor/three.module.js">
 <link rel="modulepreload" href="./vendor/three.core.js">
-<link rel="modulepreload" href="./js/app.js?v=pu48">
+<link rel="modulepreload" href="./js/app.js?v=fleet49">
 <link rel="modulepreload" href="./js/fly/pulqui.js?v=pu47">
 <link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.json?v=4">
 <link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.json?v=5">
@@ -407,7 +408,7 @@
 <link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.bin.gz?v=5">
 <link rel="stylesheet" href="./js/fly/deck.css?v=pu35">
 <meta property="og:title" content="World Flight">
-<meta property="og:description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. See inside the Pulqui and its Nene turbojet before taking off.">
+<meta property="og:description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. Cut through each airframe, run its engines and operate the cockpit controls.">
 <meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp?v=pu46">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a2c30'/%3E%3Cg fill='%23e9ebee'%3E%3Crect x='7' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='7' y='17.5' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='17.5' width='7.5' height='7.5' rx='2' fill='%23ffb44f'/%3E%3C/g%3E%3C/svg%3E">
 </head>
@@ -587,7 +588,8 @@
     }
     el('airOrigin').textContent = data.country; el('airYear').textContent = data.year;
     el('aircraftName').textContent = data.name; el('aircraftInfo').textContent = description;
-    el('inspectPu').hidden = !pulqui;
+    el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : 'Katy') + ' ';
+    el('inspectPu').hidden = false;
     if (!el('start').disabled) el('startT').textContent = pulqui ? 'Start flight' : 'Play intro';
   };
   B.preview(Q.get('plane') || stored);
@@ -625,7 +627,7 @@
   }, true);
 })();
 </script>
-<script type="module" src="./js/app.js?v=pu48"></script>
+<script type="module" src="./js/app.js?v=fleet49"></script>
 <script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>
 </body>
 </html>

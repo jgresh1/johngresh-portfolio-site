@@ -3,14 +3,15 @@
 // the page uses: -Z forward, +Y up, +X starboard, origin at the centre of gravity.
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
-import { buildPilot, loadHands } from './pilot.js';
+import { buildPilot, loadHands, turnHose } from './pilot.js?v=fleet49';
 import { NOISE, FINE, GLOSS, finish } from './finish.js';
 import { buildExhaust, ZC as PIPE_Z, BORE } from './engine.js';
 import { shadowProxies } from './merge.js';
+import { splitRudder } from './split-rudder.js';
 
 export const CG = new THREE.Vector3(2.74, 0, 1.16);      // Blender coordinates; the main wheels are at x = 2.97
 export const GEAR_H = 1.16;                              // centre of gravity above the ground when standing on its wheels
-export const EYE = new THREE.Vector3(1.99, 0, 1.815);    // pilot's eye point, high enough to see over the compass
+export const EYE = new THREE.Vector3(2.096, 0, 1.786);    // just forward of the seat, above the compass
 const D2R = Math.PI / 180;
 const LIMIT = { ail: 17, elev: 19, rud: 22 };           // degrees
 
@@ -242,13 +243,27 @@ class JetModel {
       geo.computeBoundingSphere(); geo.computeBoundingBox();
       const info = man.materials[g.m], mesh = new THREE.Mesh(geo, mats[g.m]);
       mesh.name = info.name + (g.part ? ':' + g.part : '');
+      // A pair of flat closure plates in the old wheel fairings protruded
+      // past their lower lips. The tyres now show through the openings.
+      if(mesh.name==='Katy_dark'){
+        const ix=geo.index.array,out=[];
+        for(let j=0;j<ix.length;j+=3){
+          const a=ix[j]*3,b=ix[j+1]*3,c=ix[j+2]*3;
+          const z=(pos[a+2]+pos[b+2]+pos[c+2])/3;
+          if(Math.abs(z-.09)<.001&&Math.abs(pos[a+1])>.76&&pos[a]>2.5)continue;
+          out.push(ix[j],ix[j+1],ix[j+2]);
+        }
+        geo.setIndex(out);
+      }
       const clear = info.kind === 'glass' || info.kind === 'thin';
       mesh.castShadow = !clear && !info.decal; mesh.receiveShadow = !clear;
       if (clear) { mesh.renderOrder = 20; this.glass.push(mesh); }
       if (g.part) { const p = this.parts[g.part]; mesh.position.copy(p.pivot.position).negate(); p.pivot.add(mesh); }
       else this.model.add(mesh);
     }
+    this.splitTail = splitRudder(this);
     this.pilot = jet.newPilot(); this.head = this.pilot.userData.head; this.model.add(this.pilot);
+    this.oxygenLine=this.pilot.getObjectByName('Flexible oxygen line');
     this.materials.push(...this.pilot.userData.materials);
     const ex = buildExhaust(jet.uHeat); this.model.add(ex); this.materials.push(...ex.userData.materials);
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
@@ -361,6 +376,7 @@ class JetModel {
     const e = -c.elev * LIMIT.elev - (1 - c.parked) * 7;                          // 7 degrees of droop built into the parked model
     this.turn('elev_R', e); this.turn('elev_L', e);
     this.turn('rudder', c.rud * LIMIT.rud);
+    this.splitTail?.pose(c.rud * LIMIT.rud, c.brake || 0);
     this.linkUp();
     this.turn('throttle', c.thr * 38);
     const st = this.parts.stick;
@@ -374,6 +390,7 @@ class JetModel {
       p.pivot.quaternion.setFromAxisAngle(p.axis, ((c.rolled / p.radius) * p.sign) % (Math.PI * 2));
     }
     this.head.rotation.y = -c.look * 0.55;                                        // the pilot looks into the turn
+    if(this.pilot.visible)turnHose(this.oxygenLine,this.head.rotation.y);
   }
 }
 
@@ -431,11 +448,11 @@ export class Jet {
 
   // roll, pitch, yaw commands -1..1 (right, nose up, nose right), throttle 0..1, parked 0..1 (elevators hang as built),
   // wheel = metres rolled since the last call; sweep 0..1 = how far a wing that can turn has been turned; flap 0..1 = how far down the flaps are
-  pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0, flap = 0 } = {}) {
+  pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0, flap = 0, flight, brake = flight?.plant?.brake || 0 } = {}) {
     const c = this.ctl, k = dt > 0 ? 1 - Math.exp(-dt * 14) : 1;
     c.ail += (roll - c.ail) * k; c.elev += (pitch - c.elev) * k; c.rud += (yaw - c.rud) * k;
     c.thr += (throttle - c.thr) * k; c.parked += (parked - c.parked) * k; c.look += (look - c.look) * (dt > 0 ? 1 - Math.exp(-dt * 3) : 1);
-    c.rolled += wheel; c.sweep = sweep; c.flap = flap;
+    c.rolled += wheel; c.sweep = sweep; c.flap = flap;c.brake=brake;
     this.active?.apply(c);
   }
 

@@ -22,11 +22,12 @@ import { NET, SRC, creditsHtml, creditsText } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
 import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu47';
-import { Flight, SPEC, AD1, PULQUI } from './fly/flight.js?v=pu46';
-import { loadAD1, AD1_VIEW } from './fly/ad1.js';
+import { Flight, SPEC, AD1, PULQUI } from './fly/flight.js?v=fleet49';
+import { JetPlant } from './lab/plant.js?v=49';
+import { loadAD1, AD1_VIEW } from './fly/ad1.js?v=fleet49';
 import { FINE } from './fly/finish.js';
-import { Effects, heatOf, topSpeed } from './fly/fx.js?v=pu46';
-import { Rig } from './fly/chase.js';
+import { Effects, heatOf, topSpeed } from './fly/fx.js?v=fleet49';
+import { Rig } from './fly/chase.js?v=fleet49';
 import { directBeam } from './fly/lighting.js?v=pu36';
 import { FlightDeck } from './fly/deck.js?v=pu46';
 import { Input, padNav } from './fly/input.js?v=pu33';
@@ -139,7 +140,7 @@ async function boot() {
   const PLANES = {
     pulqui: { name: 'FMA Pulqui II', line: 'Pulqui II · Swept wing, Nene II turbojet. Gear is automatic.', spec: PULQUI, view: PULQUI_VIEW, jet: puHolder, key: l => 'pulqui-' + l, at: new THREE.Vector3(0, 0, -4.6), gearH: PULQUI.gearH, nose: -5.585, wide: 10.6, blob: null },
     ad1: { name: 'NASA AD-1', line: 'NASA AD-1. Its wing turns as it gains speed.', spec: AD1, view: AD1_VIEW, jet: adHolder, key: (l) => 'ad1-' + l, at: new THREE.Vector3(-9.92, 0, 8.48), gearH: AD1.gearH, nose: -6.3, wide: 9.8, blob: null },
-    katy: { name: 'Payen Katy', line: 'Payen Katy.', spec: SPEC, view: { dist: 11.5, height: 2.5, min: 6.5, size: 1 }, jet: katyHolder, key: (l) => l, at: new THREE.Vector3(10.91, 0, 5.05), gearH: GEAR_H, nose: -3.3, wide: 5.4, blob: null },
+    katy: { name: 'Payen Katy', line: 'Payen Katy.', spec: SPEC, view: { dist: 11.5, height: 2.5, min: 6.5, size: 1, down: .239, field: 75 }, jet: katyHolder, key: (l) => l, at: new THREE.Vector3(10.91, 0, 5.05), gearH: GEAR_H, nose: -3.3, wide: 5.4, blob: null },
   };
   const fleet = Object.values(PLANES);
   for (const P of fleet) P.top = topSpeed(P.spec);
@@ -299,6 +300,23 @@ async function boot() {
 
   /* ---------------------------------------------------------------- flying */
   const flight = new Flight(world, PLANES[plane].spec);
+  // The inspection studio stays in its own document. Only the shared
+  // instrument movements are required in flight. Defer them until the
+  // player flies a legacy aircraft, leaving the title and Pulqui load alone.
+  const fitting=new WeakSet();
+  function instruments(){
+    const m=jet.active,plant=flight.plant;
+    if(!m||!plant)return;
+    jet.uLamp.value=plant.powered&&plant.sw.nav&&plant.enabled('nav')?.5+1.2*ATMO.night:0;
+    if(m.livePanel){m.livePanel.update(plant);return}
+    if(fitting.has(m))return;
+    fitting.add(m);
+    const twin=plant.twin;
+    import('./lab/panel.js').then(({livePanel})=>{
+      if(!m.model)return;
+      livePanel(m,twin,true).update(plant);
+    }).catch(err=>console.warn('Cockpit movements unavailable',err));
+  }
   flight.assist = store.get('assist', 'easy') === 'real' ? 'real' : 'easy';
   const rig = new Rig(camera, flight, jet, world); rig.fit(PLANES[plane].view);
   const precip = new Precip(scene, tier.drops);
@@ -555,7 +573,9 @@ async function boot() {
       input.gearBtn.classList.toggle('manual',flight.gearMode!=='auto');
     }
     el.where.textContent = whereText;
-    $('bDeck').hidden = plane !== 'pulqui' || rig.mode !== 'cockpit';
+    $('bDeck').hidden = rig.mode !== 'cockpit';
+    if(flight.plant?.status && mode==='fly')
+      el.where.textContent=flight.plant.status+(touch?' · Menu › Cockpit controls':' · K for cockpit controls');
     if(flight.systems && mode==='fly'){
       const s=flight.systems;
       if (!s.burning || s.pressure<34 || s.main<95)
@@ -657,7 +677,9 @@ async function boot() {
       b.classList.toggle('on', b.dataset.p === plane);
       b.setAttribute('aria-pressed', String(b.dataset.p === plane));
     }
-    $('mDeck').hidden = $('filmChoice').hidden = plane !== 'pulqui';
+    $('mDeck').hidden = false;
+    $('bDeck').title = 'Operate the '+PLANES[plane].name+' cockpit (K)';
+    $('filmChoice').hidden = plane !== 'pulqui';
   };
   const planeUI = () => { $('planes').querySelectorAll('.opt').forEach((b) => b.classList.toggle('on', b.dataset.p === plane)); chips(); input.flapBtn?.classList.toggle('none', !PLANES[plane].spec.flap); input.gearBtn?.classList.toggle('none', !PLANES[plane].spec.retract); };
   function setPlane(name) {
@@ -796,8 +818,9 @@ async function boot() {
   // and aim intact so the pilot returns to precisely the same part of the sky.
   const deck = new FlightDeck({ flight, jet:puHolder, camera, input, sound, navigation:padNav, leave:closeDeck });
   function openDeck() {
-    if(mode!=='fly' || plane!=='pulqui' || flight.crashed)return;
+    if(mode!=='fly'||flight.crashed||$('inspection').open)return;
     if(paused)setPaused(false);
+    if(plane!=='pulqui'){openInspection(true);return}
     mode='deck'; input.enabled=false; input.keys.clear(); flight.input.brake=0;
     setHud(0); document.body.classList.add('in-deck');
     document.body.classList.remove('flying');
@@ -816,6 +839,7 @@ async function boot() {
   $('bDeck').onclick=$('mDeck').onclick=openDeck;
   addEventListener('keydown',e=>{
     if(e.code!=='KeyK'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target instanceof HTMLInputElement)return;
+    if($('inspection').open){$('inspection').close();return}
     if(mode==='deck')closeDeck();else openDeck();
   });
   $('bMenu').onclick = () => setPaused(true); $('mResume').onclick = () => setPaused(false);
@@ -887,7 +911,7 @@ async function boot() {
     hint(`Running slowly here. <b>Menu</b>, then <b>${TIERS[lighter].label}</b> under Detail, will be smoother.`, 12);
   };
   const keysText = () => (touch ? 'Left thumb: fly (it works wherever the thumb lands). Right lever: power. FLAPS (Pulqui and AD-1): a notch down each tap, then up. GEAR toggles the Pulqui override and automatic operation. Turn and pull together for a tight turn. Drag anywhere else to look, pinch to move the camera in or out, double tap to look ahead again. Tap the map to show more or less of the trip.'
-    : '<kbd>A</kbd> <kbd>D</kbd> bank · <kbd>S</kbd> nose up · <kbd>W</kbd> nose down · <kbd>Q</kbd> <kbd>E</kbd> rudder · <kbd>R</kbd> more power, <kbd>F</kbd> less (also <kbd>+</kbd> <kbd>−</kbd> or Page Up and Page Down) · <kbd>Space</kbd> brakes · <kbd>X</kbd> flaps down a notch, <kbd>Z</kbd> up (Pulqui and AD-1) · <kbd>L</kbd> gear override / auto (Pulqui) · <kbd>C</kbd> view · <kbd>K</kbd> cockpit controls (Pulqui) · <kbd>V</kbd> look ahead · <kbd>M</kbd> map · <kbd>G</kbd> the globe · drag to look, wheel to move the camera. A tap on a key is a small correction; holding it is the full stick. Turn and pull together for a tight turn. A controller works too, once a button on it is pressed.');
+    : '<kbd>A</kbd> <kbd>D</kbd> bank · <kbd>S</kbd> nose up · <kbd>W</kbd> nose down · <kbd>Q</kbd> <kbd>E</kbd> rudder · <kbd>R</kbd> more power, <kbd>F</kbd> less (also <kbd>+</kbd> <kbd>−</kbd> or Page Up and Page Down) · <kbd>Space</kbd> brakes · <kbd>X</kbd> flaps down a notch, <kbd>Z</kbd> up (Pulqui and AD-1) · <kbd>L</kbd> gear override / auto (Pulqui) · <kbd>C</kbd> view · <kbd>K</kbd> cockpit controls · <kbd>V</kbd> look ahead · <kbd>M</kbd> map · <kbd>G</kbd> the globe · drag to look, wheel to move the camera. A tap on a key is a small correction; holding it is the full stick. Turn and pull together for a tight turn. A controller works too, once a button on it is pressed.');
   $('planes').querySelectorAll('.opt').forEach((b) => { b.onclick = () => setPlane(b.dataset.p); });
   $('mFilm').onclick = () => startFilm(lastDeparture, true);
   assistUI(); invertUI(); unitsUI(); soundUI(); respUI(); mouseUI(); showHour(); padUI(); fpsUI(); planeUI();
@@ -918,25 +942,52 @@ async function boot() {
   /* ---------------------------------------------------------------- title and film */
   const startBtn = $('start');
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
-  const inspectURL = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar&v=pu48'+
+  const bench = {ad1:new JetPlant('ad1'),katy:new JetPlant('katy')};
+  const inspectURL = (airborne,view='cutaway') => (plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=pu48':
+    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=fleet49'+(Q.has('test')?'&test=1':''))+
     (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
-  let previewHint;
+  const previewed=new Set();
   function prepareInspection(){
-    if (previewHint || inspection.open || navigator.connection?.saveData) return;
-    previewHint = document.createElement('link');
-    previewHint.rel = 'prefetch'; previewHint.as = 'document'; previewHint.href = inspectURL;
+    if (previewed.has(plane) || inspection.open || navigator.connection?.saveData) return;
+    previewed.add(plane);
+    const previewHint = document.createElement('link');
+    previewHint.rel = 'prefetch'; previewHint.as = 'document'; previewHint.href = inspectURL(false);
     document.head.append(previewHint);
   }
   $('inspectPu').addEventListener('pointerenter',prepareInspection);
   $('inspectPu').addEventListener('focus',prepareInspection);
-  $('inspectPu').onclick = () => {
-    if (mode !== 'title' || inspection.open) return;
+  $('inspectPu').onclick = () => {if(mode==='title') openInspection(false)};
+  function openInspection(airborne, view='cutaway'){
+    if(inspection.open)return;
+    const name=PLANES[plane].name;
+    if(airborne){
+      input.enabled=false;input.keys.clear();flight.input.brake=0;sound.suspend(true);
+    }
+    inspection.setAttribute('aria-label',name+' interactive inspection');
+    inspection.querySelector('span').textContent='WORLD FLIGHT   /   '+name.toUpperCase()+(airborne?'   ·   FLIGHT HELD':'');
+    $('closeInspection').textContent=airborne?'←  Resume flight':'←  Back to hangar';
+    booth.title='Explore the '+name+' and operate its cockpit';
+    const session={
+      plane,flight:airborne?flight:null,plant:airborne?flight.plant:bench[plane],launch:false,
+      close(){if(booth.simSession===session)inspection.close()},
+      fly(){session.launch=!airborne;session.close()}
+    };
+    booth.simSession=session;
     inspection.showModal();
-    booth.src = inspectURL;
+    booth.src = inspectURL(airborne,view);
     $('closeInspection').focus();
-  };
+  }
   $('closeInspection').onclick = () => inspection.close();
-  inspection.addEventListener('close', () => { booth.removeAttribute('src'); $('inspectPu').focus(); });
+  inspection.addEventListener('close', () => {
+    const session=booth.simSession;
+    booth.simSession=null;booth.removeAttribute('src');
+    if(session?.flight){
+      input.throttle=flight.input.throttle=flight.plant.lever;
+      input.enabled=true;input.keys.clear();sound.suspend(false);
+      cv.focus({preventScroll:true});last=performance.now();
+    }else if(session?.launch)toGlobe(true);
+    else $('inspectPu').focus({preventScroll:true});
+  });
   const cordoba = { name: 'Córdoba, Argentina', lat: -31.4119, lon: -64.1856, hdg: 272, alt: 680 };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let premiere = null, warmedFor = null, nextWarm = 0;
@@ -1126,13 +1177,14 @@ async function boot() {
         jet.pose(dt, { flight, roll: input.roll, pitch: input.pitch, yaw: input.yaw, throttle: input.throttle, parked: 0, look: clamp(flight.bank * 0.9, -0.8, 0.8), sweep: flight.sweep, flap: flight.flap,
           wheel: flight.onGround || wasOn ? Math.hypot(flight.pos.x - x0, flight.pos.z - z0) : 0 });
         jet.uHeat.value = heatOf(flight.spool);
+        if(flight.plant)instruments();
         events(now);
-        fxStep(dt, { spool: flight.spool, g: flight.n, speed: flight.V, onGround: flight.onGround, brake: flight.systems?.brake ?? input.brake, pitch: flight.pitch });
+        fxStep(dt, { plant:flight.plant, spool: flight.spool, g: flight.n, speed: flight.V, onGround: flight.onGround, brake: flight.systems?.brake ?? Math.max(input.brake,+(flight.plant?.sw.brake||false)), pitch: flight.pitch });
         if (flight.buffet > 0.12) input.buzz(Math.min(0.2 + flight.buffet * 0.6, 0.8), 70);
         rig.update(dt);
         roofs.update(flight.pos, flight.vel, now);
         const d = camera.position.distanceTo(flight.pos);
-        sound.update({ spool: (0.3 + 0.7 * flight.spool)*(flight.systems?.core ?? 1), speed: flight.V, where: rig.mode, dist: d, closing: rig.mode === 'flyby' ? (rig._d0 - d) / Math.max(dt, 1e-3) : 0, buffet: flight.buffet, ground: flight.onGround,
+        sound.update({ spool: (0.3 + 0.7 * flight.spool)*(flight.systems?.core ?? (flight.plant?.active ? 1 : 0)), speed: flight.V, where: rig.mode, dist: d, closing: rig.mode === 'flyby' ? (rig._d0 - d) / Math.max(dt, 1e-3) : 0, buffet: flight.buffet, ground: flight.onGround,
           aft:rig.mode==='cockpit' ? -.79 : v1.copy(camera.position).sub(flight.pos).normalize().dot(v2.set(0,0,1).applyQuaternion(jet.root.quaternion)),
           moving:flight.gear>.001 && flight.gear<.999 ? 1 : 0 });
         rig._d0 = d;
@@ -1174,6 +1226,8 @@ async function boot() {
   // leave room to click Inspect, change aircraft or skip the film.
   requestAnimationFrame(() => {
     startedDone();
+    const target=Q.get('inspect');
+    if(mode==='title'&&['cutaway','cockpit','engine','exterior'].includes(target))openInspection(false,target);
     const idle = window.requestIdleCallback ? cb => requestIdleCallback(cb,{timeout:1600}) : cb => setTimeout(cb,50);
     idle(() => {
       if (inspection.open || mode!=='title') return;

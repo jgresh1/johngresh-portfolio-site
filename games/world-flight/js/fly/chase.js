@@ -39,7 +39,10 @@ export class Rig {
   }
   zoom(k) { this.dist = clamp(this.dist * k, this.minDist, 60); }
   // a different aircraft on the same arm: where its pilot's eyes are is the aircraft's own business (jet.active.eye)
-  fit({ dist = 11.5, height = 2.5, min = 6.5, size = 1 } = {}) { this.dist = dist; this.height = height; this.minDist = min; this.size = size; this.spotAge = 1e9; }
+  fit({ dist = 11.5, height = 2.5, min = 6.5, size = 1, down = .10, field = 68 } = {}) {
+    this.dist = dist; this.height = height; this.minDist = min; this.size = size; this.spotAge = 1e9;
+    this.down = down; this.field = field;
+  }
 
   // the direction the arm wants: along the flight path (the nose when slow), leaning part of the bank
   target(out) {
@@ -69,8 +72,8 @@ export class Rig {
       p.z += clamp(acc * 0.0025, -0.03, 0.03);
       p.add(this.shake);
       cam.position.copy(p).applyQuaternion(J.quaternion).add(J.position);
-      cam.quaternion.copy(J.quaternion).multiply(this._q.setFromEuler(this._e.set(this.look.pitch - 0.10, this.look.yaw, 0, 'YXZ')));
-      this.fov += (68 - this.fov) * (1 - Math.exp(-dt * 6)); this.near = 0.03;
+      cam.quaternion.copy(J.quaternion).multiply(this._q.setFromEuler(this._e.set(this.look.pitch - (this.down ?? .10), this.look.yaw, 0, 'YXZ')));
+      this.fov += ((this.field ?? 68) - this.fov) * (1 - Math.exp(-dt * 6)); this.near = 0.03;
     } else if (this.mode === 'flyby') {
       this.spotAge += dt;
       const away = this._p.copy(J.position).sub(this.spot).dot(F.vel) > 0;

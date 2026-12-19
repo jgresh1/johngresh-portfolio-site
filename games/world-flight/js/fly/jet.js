@@ -3,10 +3,11 @@
 // the page uses: -Z forward, +Y up, +X starboard, origin at the centre of gravity.
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
-import { buildPilot, loadHands, turnHose } from './pilot.js?v=fleet49';
-import { NOISE, FINE, GLOSS, finish } from './finish.js';
+import { buildPilot, loadHands, turnHose } from './pilot.js?v=fleet50';
+import { NOISE, FINE, GLOSS, POLISH, finish } from './finish.js';
 import { buildExhaust, ZC as PIPE_Z, BORE } from './engine.js';
 import { shadowProxies } from './merge.js';
+import {finishIntakes} from './inlet.js';
 import { splitRudder } from './split-rudder.js';
 
 export const CG = new THREE.Vector3(2.74, 0, 1.16);      // Blender coordinates; the main wheels are at x = 2.97
@@ -91,8 +92,13 @@ const SKIN = {
       float kH = 0.00042 * kDm - 0.00045 * kSm - 0.00045 * sM * (0.5 - 0.5 * cos(6.2832 * vKp.z / 0.24)) * (0.5 - 0.5 * cos(6.2832 * vKp.x / 0.38));`,
 };
 const SKIN_TONE = `
-      diffuseColor.rgb *= 1.0 - 0.22 * kRv * (1.0 - smoothstep(0.0, 0.10, kDm)) - 0.30 * kSm;`;      // the thin shadow round each head, and the joints
-const SKIN_ROUGH = ' roughnessFactor = clamp(roughnessFactor + 0.10 * kRv + 0.15 * kSm, 0.05, 1.0);';
+      float headEdge = (1.0 - smoothstep(0.0,.234,kDm))*kRv;
+      float recess = headEdge * qsee(vKp,.0047);
+      float lid = smoothstep(.59,.97,kDm);
+      float fringe = kSm*(1.-kSm)*qsee(vKp,.006);
+      kH+=.000041*lid-.000149*recess+.000302*fringe;
+      diffuseColor.rgb *= 1.0-.27*headEdge-.181*recess-.355*kSm+.036*lid+.085*fringe;`;      // the thin shadow round each head, and the joints
+const SKIN_ROUGH = ' roughnessFactor = clamp(roughnessFactor + 0.10 * kRv + 0.15 * kSm + .073*recess-.083*lid, 0.05, 1.0);';
 // the skin's height bends the light (Mikkelsen's surface gradient: no texture coordinates needed)
 export const SKIN_BUMP = /* glsl */`{
       vec3 sPx = dFdx( - vViewPosition ), sPy = dFdy( - vViewPosition ); float sHx = dFdx( kH ), sHy = dFdy( kH );
@@ -194,6 +200,21 @@ function paintParts(kind, C, fine = false) {
     p.rough = 'roughnessFactor = clamp(roughnessFactor + 0.12 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0);';
     if (kind === 'fin') { p.color += SKIN.fin + SKIN_TONE + (fine ? GLOSS.color(PRIMER) : ''); p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP; }       // the fin and rudder: ribs across, spars up
   }
+  if (fine) {
+    if (kind === 'bare' || kind === 'silver') {
+      p.color += /* glsl */`
+        float kH=0.;
+        float hand=kvn(vKp*vec3(9.,321.,352.))-.5;
+        float mottle=kfbm(vKp*110.)-.5;
+        float stain=(.5+mottle)*smoothstep(.41,.79,kvn(vKp*19.));
+        float worn=qsee(vKp,.006);
+        kH=(.000031*hand+.000043*mottle)*worn;
+        diffuseColor.rgb*=1.+worn*(.078*hand+.064*mottle-.11*stain);`;
+      p.normal=SKIN_BUMP;
+      p.rough+='roughnessFactor=clamp(roughnessFactor+worn*(.131*hand+.089*mottle+.145*stain),.12,.83);';
+    }
+    p.emissive = POLISH;
+  }
   return p;
 }
 
@@ -217,6 +238,9 @@ export function clearMaterial(key, alpha, color = 0x0b0e10, parts = GLASS) {
 class JetModel {
   constructor(man, buf, lod, jet) {
     this.lod = lod;
+    // The normal and index attributes already keep this buffer alive. Let a
+    // section build its own editable index lists without another download.
+    this.forInspection = owner => new JetModel(man, buf, lod, owner);
     this.model = new THREE.Group(); this.model.name = 'jet-' + lod;
     this.model.matrix.copy(jet.toBody); this.model.matrixAutoUpdate = false;
     this.eye = jet.body(EYE.x, EYE.y, EYE.z);
@@ -240,8 +264,9 @@ class JetModel {
       geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf, g.nor, g.verts * 3), 3, true));
       if (g.led !== undefined) geo.setAttribute('le_dist', new THREE.BufferAttribute(new Float32Array(buf, g.led, g.verts), 1));
       geo.setIndex(new THREE.BufferAttribute(g.i32 ? new Uint32Array(buf, g.idx, g.tris * 3) : new Uint16Array(buf, g.idx, g.tris * 3), 1));
-      geo.computeBoundingSphere(); geo.computeBoundingBox();
       const info = man.materials[g.m], mesh = new THREE.Mesh(geo, mats[g.m]);
+      if(!g.part)finishIntakes(info.name,geo,lod==='lo');
+      geo.computeBoundingSphere(); geo.computeBoundingBox();
       mesh.name = info.name + (g.part ? ':' + g.part : '');
       // A pair of flat closure plates in the old wheel fairings protruded
       // past their lower lips. The tyres now show through the openings.
@@ -262,15 +287,18 @@ class JetModel {
       else this.model.add(mesh);
     }
     this.splitTail = splitRudder(this);
-    this.pilot = jet.newPilot(); this.head = this.pilot.userData.head; this.model.add(this.pilot);
+    this.pilot = jet.sectionOnly ? new THREE.Group() : jet.newPilot();
+    this.head = this.pilot.userData.head || new THREE.Group(); this.model.add(this.pilot);
     this.oxygenLine=this.pilot.getObjectByName('Flexible oxygen line');
-    this.materials.push(...this.pilot.userData.materials);
-    const ex = buildExhaust(jet.uHeat); this.model.add(ex); this.materials.push(...ex.userData.materials);
+    if (!jet.sectionOnly) {
+      this.materials.push(...this.pilot.userData.materials);
+      const ex = buildExhaust(jet.uHeat); this.model.add(ex); this.materials.push(...ex.userData.materials);
+    }
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
     this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion(); this._ax = new THREE.Vector3(1, 0, 0);
     // The aircraft has a pass of its own (layer 1) and is drawn only there. Its shadow is cast by stand-ins, one for
     // each group of parts that moves together, which are on the world's layer (merge.js says why).
-    shadowProxies(this.model, Object.values(this.parts).map((p) => p.pivot));
+    if (!jet.sectionOnly) shadowProxies(this.model, Object.values(this.parts).map((p) => p.pivot));
     this.model.traverse((o) => { if (!o.isShadowProxy) o.layers.set(1); });
   }
 
@@ -286,7 +314,7 @@ class JetModel {
       const paint = m.decal && /Katy_(black|navy|white|red_mark|white_mark|blue_ins|blue_rnd|red_rnd|white_rnd|yellow_mark)$/.test(m.name);
       const kind = /PaintFin|Rudder/.test(m.name) ? 'fin' : m.kind;
       // (the close-range finishes are the full model's: the light one, which every device starts on, keeps the plain rules)
-      const fine = FINE.on && this.lod === 'hi', glossy = fine && ['fuselage', 'wing', 'fin'].includes(kind);
+      const fine = FINE.on && this.lod === 'hi', glossy = fine && ['fuselage', 'wing', 'fin', 'silver', 'bare'].includes(kind);
       if (['fuselage', 'wing', 'silver', 'bare'].includes(m.kind)) patch(mat, 'jet-' + kind + (glossy ? '-f' : ''), paintParts(kind, C, glossy));
       else if (paint) patch(mat, 'jet-decal', decalParts(C));
       else if (m.name === 'Katy_hotsteel') {
@@ -298,6 +326,13 @@ class JetModel {
             pC = mix( pC, vec3( 0.17, 0.21, 0.31 ), smoothstep( 0.78, 0.97, pT + 0.08 * pN ) );
             diffuseColor.rgb = pC * ( 0.85 + 0.3 * pN );`,
           rough: 'roughnessFactor = 0.30 + 0.25 * pN;', metal: 'metalnessFactor = 0.92;' });
+      } else if(m.name==='Katy_duct'){
+        // Continue the leading-edge enamel over the root's exposed cut face.
+        patch(mat,'jet-intake-return',{vertPars:'varying vec3 vRoot;',vert:'vRoot=position;',
+          fragPars:'varying vec3 vRoot;',color:`
+          float paintRoot=smoothstep(.472,.492,abs(vRoot.y));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.016,.01),paintRoot);`,
+          metal:'metalnessFactor*=1.-paintRoot;',rough:'roughnessFactor=mix(roughnessFactor,.294,paintRoot);'});
       } else if (m.name === 'KatyBareRamp' || m.name === 'Katy_dark') {
         // the intake: a dished ramp of beaten sheet that deepens into a duct. Past the lip the duct is riveted up in
         // three rings and less and less light reaches it; the duct turns inboard to the engine, so its far end is dark.
@@ -317,7 +352,7 @@ class JetModel {
             // streaks drawn back along the duct by the air
             diffuseColor.rgb *= 1.0 - 0.16 * kIn * kvn( vec3( dA * 9.0, vKp.x * 3.0, 1.0 ) );` : '',
           rough: ramp ? 'roughnessFactor = clamp( roughnessFactor + 0.22 * kOx + 0.10 * ( kfbm( vKp * 14.0 ) - 0.5 ) - 0.12 * dRiv * kIn, 0.05, 1.0 );' : '',
-          final: 'gl_FragColor.rgb *= mix( 1.0, 0.015, smoothstep( 1.49, 1.93, vKp.x ) * step( 0.30, abs( vKp.y ) ) * step( vKp.x, 2.06 ) * step( vKp.z, 1.30 ) );' });
+          final: 'gl_FragColor.rgb *= mix( 1.0, '+(ramp?'0.214':'0.015')+', smoothstep( 1.49, 1.93, vKp.x ) * step( 0.30, abs( vKp.y ) ) * step( vKp.x, 2.06 ) * step( vKp.z, 1.30 ) );' });
       } else if (m.name === 'Katy_rubber') {
         // the tyres: tread ribs with grooves between them, a moulded ring and lettering on the sidewall, dust where they run.
         // (other rubber parts are nowhere near a wheel centre and are left as they are)

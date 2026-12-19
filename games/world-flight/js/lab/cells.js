@@ -72,14 +72,28 @@ export function vessel(shop,parent,ad,i){
   // Anti-surge partitions with radiused passages for the pick-up and vent.
   for(let j=1;j<(ad?4:3);j++){
     const k=w*(j/(ad?4:3)-.5);
-    const points=section(k,-.003);
+    const points=section(k,-.0004);
     const outline=[...points,...points.slice().reverse().map(([y,z])=>[-y,z])];
     const sh=new T.Shape(outline.map(pt=>new T.Vector2(...pt)));
     for(let a of (ad?[-.082,0,.082]:[-.318,-.165,0,.164,.318])){
-      const radius=Math.min(.043,width(points,a)*.48);
+      const radius=Math.min(ad?.031:.044,width(points,a)*.39);
       const hole=new T.Path();hole.absarc(0,a,radius,0,TAU,true);sh.holes.push(hole);
+      if(!shop.lite){
+        const lip=new T.TorusGeometry(radius+.00103,.00141,6,32).rotateY(PI/2);
+        shop.add(shell,'nickel',lip.translate(k+.0015,0,a));
+        for(const s of [-1,1]){
+          const y=s*(width(points,a)-.012);
+          shop.rod(shell,'nickel',[k-.0013,y,a],[k+.0043,y,a],.0039,.004,10);
+        }
+      }
     }
-    shop.add(shell,'alu',new T.ExtrudeGeometry(sh,{depth:.003,bevelEnabled:false,curveSegments:8}).applyMatrix4(inX).translate(k,0,0));
+    shop.add(shell,'pressed',new T.ExtrudeGeometry(sh,{depth:.003,bevelEnabled:false,curveSegments:shop.lite?8:16}).applyMatrix4(inX).translate(k,0,0));
+    // Pressed flange along the return, rolled inwards at both ends.
+    for(const s of [-1,1]){
+      const flange=side(k,s,-.0014);
+      shop.add(shell,'alu',surface(1,flange.length-1,(u,v,i,j)=>[k-.008+.019*u,flange[j][1],flange[j][2]]));
+      shop.wire(shell,'nickel',flange,.0021,6,ad?45:62);
+    }
   }
   if(ad){
     for(const [rr,low,hi,k] of [[.068,-.005,.009,'steel'],[.041,.009,.03,'alu'],[.046,.03,.038,'black'],[.038,.038,.043,'brass']])
@@ -101,7 +115,21 @@ export function vessel(shop,parent,ad,i){
     shop.rod(gauge,'nickel',[0,-.009,t-.009],[0,-.009,t+.009],.013);
     shop.rod(gauge,'brass',[0,0,t],[0,.048,t],.006);
   }
-  const fuel=new T.MeshStandardMaterial({color:0xd59136,roughness:.183,transparent:true,opacity:.565,side:T.DoubleSide,depthWrite:false});
+  const fuel=new T.MeshStandardMaterial({color:0xd2ad6b,roughness:.132,transparent:true,opacity:.354,side:T.DoubleSide,depthWrite:false});
+  const levelUniform={value:0};
+  // In the inspection section the vertical face is an optical cut. Keep
+  // the actual liquid surface glossier, with a narrow rim at the waterline.
+  fuel.onBeforeCompile=s=>{
+    s.uniforms.freeLevel=levelUniform;
+    s.vertexShader='varying float hFuel;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhFuel=position.z;');
+    s.fragmentShader='varying float hFuel;uniform float freeLevel;\n'+s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      float head=max(0.,freeLevel-hFuel);
+      float rim=1.-smoothstep(.00048,.0028,head);
+      float schlick=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),4.);
+      diffuseColor.rgb*=mix(vec3(.97,.78,.48),vec3(1.014,1.08,1.12),exp(-9.*head));
+      diffuseColor.a=clamp(.226+.143*(1.-exp(-13.*head))+.318*rim+.193*schlick,.23,.84);
+    `);
+  };
   fuel.forceSinglePass=true;
   const sectionView=group(shell,'Fuel section');
   // Slice the fuel itself where the inspection plane meets the cell.
@@ -184,6 +212,7 @@ export function vessel(shop,parent,ad,i){
     const target=ratio*cumulative.at(-1);
     let j=1;while(j<96&&cumulative[j]<target)j++;
     const level=h*(j-1+(target-cumulative[j-1])/(cumulative[j]-cumulative[j-1]))/96-top;
+    levelUniform.value=level;
     float.position.z=Math.min(top-.013,Math.max(-top+.013,level));
     if(!sectionView.visible)return;
     clipLiquid(open?'side':axis,d,level);

@@ -3,7 +3,7 @@ import {group,object,along,rings,surface,PI,TAU} from './metal.js';
 
 // Analytic exposure for a fast blade row. Its opaque wheel hub, races and
 // nearby guide vanes are still solid geometry, regardless of shaft speed.
-export function shutter(root,twin,L,R,inner,tip) {
+export function shutter(root,twin,L,R,inner,tip,small=false) {
   const blur=group(root,'Shutter exposure'),clock={value:0},spin={value:0};
   const row=(profile,throat,num,c)=>{
     const m=new T.MeshStandardMaterial({color:c,roughness:.36,metalness:.82,transparent:true,opacity:.8,side:T.DoubleSide,depthWrite:false});
@@ -20,23 +20,29 @@ export function shutter(root,twin,L,R,inner,tip) {
         float r=clamp((length(bladePos.yz)-band.x)/(band.y-band.x),0.,1.);
         float a=atan(bladePos.z,bladePos.y);
         float contact=pow(1.-r,2.);
-        float phase=(a-streakTime+.46*r+bladePos.x*band.w)*band.z;
-        float stroke=(.5+.5*cos(phase))*max(0.,1.-fwidth(phase)*.31);
-        float lines=(.6*cos(91.*r)+.4*sin(257.*r))*max(0.,1.-fwidth(r)*26.);
-        float glint=sin(6.*a+streakTime*1.9+r*4.);
-        float k=max(.025,.33-.48*streakSpeed);
-        diffuseColor.rgb*=(.812+.071*lines+.075*glint+k*(stroke-.5))*(1.-.28*contact);
-        diffuseColor.a=clamp(.76+.21*contact+.05*glint+.075*lines+k*(stroke-.5),.27,.99);`);
+        // The radial brush marks stay on the swept disc. A much broader
+        // band of light crosses them as the row turns. Under resolve, fade
+        // the periodic part of the signal so a rotor never strobes in place.
+        float phase=(a+.46*r+bladePos.x*band.w)*band.z-4.*streakTime;
+        float pitch=1.-smoothstep(.75,3.15,fwidth(phase));
+        float stroke=cos(phase+.74*sin(r*7.))*pitch;
+        float lines=(.6*cos(91.*r)+.4*sin(257.*r))*(1.-smoothstep(.008,.049,fwidth(r)));
+        float lobe=3.*a-1.78*streakTime+2.91*r+.37*sin(8.*r+streakTime);
+        float glint=sin(lobe)+.63*cos(2.*a-streakTime-r*9.)+.29*sin(a*9.-streakTime*2.45+r*7.);
+        float k=mix(.258,.052,smoothstep(.04,.57,streakSpeed));
+        float highlight=pow(max(0.,cos(lobe)),9.)*(1.-contact);
+        diffuseColor.rgb*=(.788+.075*lines+.137*glint+k*stroke+.26*highlight)*(1.-.34*contact);
+        diffuseColor.a=clamp(.845+.12*contact+.043*glint+.06*lines+.58*k*stroke,.53,.998);`);
     };
-    const geo=rings(profile.map(([x,r])=>[x*L,r*R]),112);
+    const geo=rings(profile.map(([x,r])=>[x*L,r*R]),small?24:112);
     const part=object(blur,geo,m);part.castShadow=false;
   };
   row([[.224,.148],[.224,.168],[.224,.461],[.224,.476],[.246,.479],[.271,.512],[.289,.613],[.295,.704],[.296,.764],[.342,.766]],[.152,.765],twin?15:16,0xbdb9b1);
   row([[.763,inner-.003],[.766,tip-.002],[.786,tip-.002],[.791,inner-.002]],[inner,tip],twin?37:24,0x8c8984);
-  function update(e,t){
+  function update(e){
     // At resolving speed the individual, fully swept foils are shown.
     blur.visible=e.rpm>2350;
-    clock.value=t*3.23;spin.value=e.n;
+    clock.value=e.exposure;spin.value=e.n;
   }
   return {blur,update};
 }

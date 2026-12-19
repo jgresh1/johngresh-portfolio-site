@@ -16,13 +16,19 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
     roll(g,k,x-.01,x-.005,y,z,.77*r,.985*r);
     roll(g,'nickel',x-.011,x-.01,y,z,.63*r);
     roll(g,'iron',x-.012,x-.011,y,z,.37*r);
+    // Recessed cover with a captive hex plug, crush washer and safety mark.
+    roll(g,'dark',x-.01255,x-.0118,y,z,.246*r,.251*r,24);
+    roll(g,'brass',x-.0133,x-.01253,y,z,.218*r,.229*r,20);
+    roll(g,'machined',x-.016,x-.0133,y,z,.172*r,.188*r,6);
+    roll(g,'dark',x-.0161,x-.01591,y,z,.083*r,.086*r,6);
+    if(!lite&&r>.112)skin(g,'cream',x-.0111,y+.48*r,z,.00034,r*.19,r*.026);
     for(let j=0;j<fasteners;j++){
       const a=j*TAU/fasteners;
       b.bolt(g,P(x-.005,y+.863*r*cos(a),z+.863*r*sin(a)),front,r*R*.099,'steel');
     }
   }
   function tube(g,k,pts,r=.014,clips=[],nut='brass'){
-    const path=b.wire(g,k,pts,R*r,lite?7:10);
+    const path=b.wire(g,k==='cord'?'sheath':k==='rubber'?'woven':k,pts,R*r,lite?7:10);
     const position=t=>path.getPointAt(t).toArray();
     const dir=t=>path.getTangentAt(t);
     for(let t of [0,1])b.coupling(g,position(t),dir(t).multiplyScalar(t?-1:1).toArray(),R*r,nut);
@@ -42,7 +48,8 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
   }
   function nipple(g,u,r,a,length=.065){
     const out=H(u,r+length,a);
-    b.rod(g,'nickel',H(u,r-.012,a),H(u,r+.025,a),R*.056,R*.047,12);
+    b.rod(g,'forged',H(u,r-(u<.27?.063:.024),a),H(u,r+.008,a),R*.063,R*.061,16);
+    b.rod(g,'nickel',H(u,r+.007,a),H(u,r+.025,a),R*.056,R*.047,12);
     b.rod(g,'steel',H(u,r+.019,a),out,.036*R,.032*R,6);
     return out;
   }
@@ -92,7 +99,8 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
     skin(lower,'brass',.072,-.146,-.874,.004,.078,.176);
     skin(lower,'glass',.0698,-.146,-.874,.002,.051,.142);
     skin(lower,'oil',.0685,-.146,-.888,.001,.035,.093);
-    tube(lower,'cord',[P(.113,-.336,-.899),P(.113,-.46,-.89),P(.119,-.591,-.77),P(.122,-.784,-.458),P(.124,-.795,-.215)],.019,[]);
+    b.rod(lower,'forged',P(.124,-.813,-.222),P(.124,-.813,-.331),R*.054,R*.047,10);
+    tube(lower,'cord',[P(.113,-.354,-.899),P(.113,-.46,-.89),P(.119,-.623,-.787),P(.122,-.812,-.458),P(.124,-.813,-.331)],.019,[]);
     b.rod(lower,'steel',P(.119,-.492,-.813),P(.119,-.341,-.85),.02*R,.026*R,8);
     // Top-mounted high pressure oil filter, pressure pickup and return.
     const upper=mount[0];
@@ -103,7 +111,7 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
     endcap(upper,.074,-.055,.899,.116,6);
     roll(upper,'black',.114,.224,.155,.889,.077);
     roll(upper,'brass',.099,.119,.155,.889,.054,.071,6);
-    tube(upper,'nickel',[P(.186,.206,.923),P(.186,.279,.959),P(.213,.308,.981),P(.253,.31,.982),H(.319,1.027,1.317),H(.354,.953,1.317)],.012,[.6]);
+    tube(upper,'nickel',[P(.186,.216,.93),P(.186,.279,.959),P(.213,.308,.981),P(.253,.31,.982),H(.319,1.027,1.317),H(.354,.953,1.317)],.012,[.6]);
     for(const s of [-1,1]){
       const g=mount[+(s<0)];
       const offset=s<0?PI:0;
@@ -120,7 +128,8 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
         roll(g,'black',.055,.086,s*.839,h,.058);
         roll(g,'nickel',.043,.068,s*.839,h,.043,.056,8);
         roll(g,'brass',.03,.043,s*.839,h,.028,.042,8);
-        tube(g,'cord',[P(.032,s*.839,h),P(.018,s*.839,h),P(.019,s*.742,h*.84),P(.054,s*.659,h*.865),P(.081,s*.647,h*.721)],.014);
+        roll(g,'steel',.071,.097,s*.742,h*.756,.034,.038,8);
+        tube(g,'cord',[P(.032,s*.839,h),P(.013,s*.839,h),P(.01,s*.784,h*.89),P(.021,s*.745,h*.774),P(.05,s*.742,h*.756),P(.071,s*.742,h*.756)],.014);
       }
       // Stagger the electrical transducers and fuel pressure takeoffs.
       const a=offset+s*.631;
@@ -133,12 +142,17 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
       for(let j=0;j<3;j++){
         const k=offset+s*(.44+j*.071),u=.413+.043*j;
         const sink=nipple(g,u,.916,k,.051);
-        tube(g,j===0?'copper':'nickel',[P(.201+j*.014,s*.859,.241),P(.201+j*.014,s*.895,.389),H(.235,.991,k),H(.31,1.038,k),H(u-.019,1.031,k),H(u,1.012,k),sink],.012,[.6]);
+        const port=.185+j*.023,y=s*(.916-j*.047),high=.347+.018*j;
+        b.rod(g,'steel',P(port,y,.3),P(port,y,high),.035*R,.031*R,10);
+        tube(g,j===0?'copper':'nickel',[P(port,y,high),P(port,y,high+.045),P(port+.009,y,high+.074),
+          H(.239+j*.018,1.038,k),H(.313,1.052,k),H(u-.019,1.04,k),H(u,1.012,k),sink],.012,[.6]);
       }
-      const source=nipple(g,.215,.606,a);
-      tube(g,'rubber',[source,H(.227,.725,a),H(.234,.812,a),P(.2,s*.566,.69),P(.184,s*.197,.769),P(.183,s*.121,.83)],.02,[]);
+      const source=nipple(g,.215,.713,a);
+      skin(g,'steel',.182,s*.273,.639,.038,.098,.205);
+      b.rod(g,'brass',P(.182,s*.273,.735),P(.182,s*.273,.795),.041*R,.035*R,8);
+      tube(g,'rubber',[source,H(.215,.833,a),H(.218,.934,a),P(.218,s*.588,.743),P(.209,s*.416,.873),P(.19,s*.326,.884),P(.182,s*.273,.85),P(.182,s*.273,.795)],.018,[]);
       const pump=P(.165,s*.588,-.571);
-      tube(g,'copper',[pump,P(.165,s*.624,-.699),P(.187,s*.595,-.771),H(.299,1.037,offset-s*.946),H(.555,1.012,offset-s*.951),H(.699,.998,offset-s*.874),H(.733,.938,offset-s*.874)],.015,[.457,.804]);
+      tube(g,'copper',[pump,P(.165,s*.624,-.699),P(.187,s*.595,-.771),H(.299,1.037,offset-s*.946),H(.555,1.012,offset-s*.951),H(.687,1.011,offset-s*.874),H(.72,.971,offset-s*.874)],.015,[.457,.804]);
     }
   }else{
     // The Palas has open webs and a cast front case, with the pump and
@@ -174,7 +188,7 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
       skin(g,'cast',.182,s*.574,.535,.066,.213,.214,.037);
       roll(g,'steel',.071,.223,s*.56,.558,.091);
       endcap(g,.071,s*.56,.558,.09,6,'cast');
-      tube(g,'nickel',[P(.17,s*.582,.604),P(.17,s*.624,.694),P(.185,s*.667,.746),H(.255,1.024,alpha),H(.37,1.046,alpha),H(.479,1.005,alpha),nipple(g,.488,.917,alpha,.052)],.012,[.466,.801]);
+      tube(g,'nickel',[P(.17,s*.582,.646),P(.17,s*.624,.694),P(.185,s*.667,.746),H(.255,1.024,alpha),H(.37,1.046,alpha),H(.479,1.005,alpha),nipple(g,.488,.917,alpha,.052)],.012,[.466,.801]);
       const a=a0-s*.623;
       const outlet=nipple(g,.204,.645,a);
       tube(g,'brass',[outlet,H(.204,.84,a),H(.221,.932,a),H(.263,1.025,a),H(.412,1.021,a),H(.598,1.003,a),H(.678,.984,a),nipple(g,.687,.901,a,.051)],.013,[.42,.647]);
@@ -182,8 +196,12 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
     skin(upper,'iron',.153,.752,-.211,.102,.277,.288);
     roll(upper,'iron',.054,.241,.768,-.176,.127);
     endcap(upper,.055,.768,-.176,.126);
-    tube(bronze,'copper',[P(.167,-.811,-.35),P(.164,-.94,-.355),P(.136,-.987,-.358),P(.12,-.992,-.287),P(.122,-.981,-.19)],.017);
-    tube(bronze,'cord',[P(.182,-.111,.832),P(.19,-.263,.85),P(.19,-.509,.643),P(.186,-.772,.327),P(.18,-.782,.025),P(.161,-.777,-.111)],.021,[.4]);
+    tube(bronze,'copper',[P(.167,-.908,-.35),P(.164,-.955,-.355),P(.136,-.987,-.358),P(.12,-.992,-.287),P(.122,-.981,-.19)],.017);
+    skin(bronze,'cast',.184,-.216,.653,.039,.097,.239);
+    b.rod(bronze,'brass',P(.182,-.216,.743),P(.182,-.216,.793),.042*R,.038*R,6);
+    b.rod(bronze,'steel',P(.132,-.783,-.012),P(.132,-.783,.048),R*.047,R*.044,8);
+    tube(bronze,'cord',[P(.182,-.216,.79),P(.179,-.226,.881),P(.155,-.304,.92),P(.134,-.514,.804),
+      P(.132,-.729,.63),P(.132,-.817,.417),P(.132,-.783,.166),P(.132,-.783,.048)],.021,[.664]);
   }
   // Two igniters, the fuel manifold and a pair of temperature pickups.
   // Keep serviceable disconnects away from the cylinder split line.
@@ -193,10 +211,14 @@ export function equipment(b,twin,shell,mount,core,L,R,H,lite){
     nipple(g,u,.899,angle,.084);
     b.rod(g,'ceramic',H(u,.973,angle),H(u,1.031,angle),R*.029,R*.024,14);
     for(const r of [.988,1.004,1.02])b.rod(g,'cream',H(u,r,angle),H(u,r+.006,angle),R*.034,R*.034);
-    tube(g,'rubber',[H(u,1.029,angle),H(u,1.071,angle),H(u-.021,1.092,angle),H(.414,1.072,angle),H(.307,1.042,angle),H(.257,1.035,angle-.111*s),H(.184,.883,angle-.127*s),H(.184,.796,angle-.127*s)],.019,[.307,.607],'nickel');
+    const plug=angle-.127*s;
+    const post=twin?.873:.977;
+    b.rod(g,'forged',H(.184,twin?.705:.736,plug),H(.184,post-.022,plug),R*.045,R*.043,12);
+    b.rod(g,'machined',H(.184,post-.022,plug),H(.184,post,plug),R*.046,R*.044,6);
+    tube(g,'rubber',[H(u,1.029,angle),H(u,1.071,angle),H(u-.021,1.092,angle),H(.414,1.072,angle),H(.307,1.069,angle),H(.246,1.054,angle-.111*s),H(.198,post+.098,plug),H(.184,post+.062,plug),H(.184,post,plug)],.019,[.307,.607],'nickel');
     // Wound probe cable follows the case and returns to the nose connector.
     const B=a-.326*s;
-    const ports=[H(.942,twin?.735:.59,B),H(.942,twin?.823:.682,B),H(.922,twin?.843:.722,B),H(.82,.958,B),H(.742,1.006,B),H(.461,1.004,B),H(.353,1.025,B),H(.271,1.019,B),H(.237,.939,B),nipple(g,.236,.704,B,.125)];
+    const ports=[H(.942,twin?.735:.59,B),H(.942,twin?.823:.682,B),H(.922,twin?.843:.722,B),H(.82,.958,B),H(.742,1.006,B),H(.461,1.004,B),H(.353,1.025,B),H(.271,1.019,B),H(.237,.987,B),nipple(g,.236,.739,B,twin?.094:.19)];
     b.rod(g,'steel',H(.942,.514,B),ports[0],.018*R,.034*R,10);
     tube(g,'cord',ports,.012,[.335,.678],'steel');
     for(let j=0;j<2;j++){

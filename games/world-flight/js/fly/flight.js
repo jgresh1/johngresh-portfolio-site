@@ -16,7 +16,7 @@
 import { Vector3, Quaternion } from '../../vendor/three.module.js';
 
 import { PulquiSystems } from './systems.js?v=pu46';
-import { JetPlant } from '../lab/plant.js?v=49';
+import { JetPlant } from '../lab/plant.js?v=50';
 
 const G = 9.81, D2R = Math.PI / 180;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);

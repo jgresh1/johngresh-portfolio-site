@@ -620,7 +620,7 @@ body.transparent:not(.hangar){background:none}
  <h3>Fly</h3>
  <p>Use the arrows to pitch and bank, Q / E for rudder and W / S for power. G toggles gear, F flaps and B air brakes. C switches cameras. Space pauses. Touch users can fly with the sliders.</p>
  <p>Leaving flight holds position while the systems keep running. Select <b>Return</b> to continue or <b>Reset controls</b> outside flight to return to the ground.</p>
- <p class="note">Unarmed museum reconstruction. Published dimensions refer to earlier prototypes. The hidden structure, switch assignments and flight response are illustrative.</p>
+ <p class="note">Prototype 05 exterior with a static reconstruction of the four Hispano Mk V cannons documented on Prototype 04. Battery placement, internal fittings, switches and handling are illustrative.</p>
 </dialog>
 <script type="module">/*
 The MIT License
@@ -2898,7 +2898,10 @@ function expose(hold=false,quick=false){
  u.fast.value=quick||!useAO
  // A stationary camera only redraws the moving shaft. A modest second
  // colour/depth buffer is much cheaper than resubmitting the entire engine.
- let split=hold&&!quick&&photoRT.width*photoRT.height<(mobileRenderer?1650000:4300000)
+ // Ignition changes the stationary liners, their light, and the reflected
+ // glow as well as the rotor. Refresh the complete image while those are live.
+ const varyingHeat=sim.burning||sim.starter||sim.egt>165
+ let split=hold&&!varyingHeat&&!quick&&photoRT.width*photoRT.height<(mobileRenderer?1650000:4300000)
  u.splitPass.value=split
  if(split){
   if(!rotorRT){
@@ -2961,15 +2964,15 @@ const surfaceNoise=texture(canvas(nGrain,nGrain,(ctx,w,h)=>{
  }
 }),false)
 surfaceNoise.wrapS=surfaceNoise.wrapT=T.RepeatWrapping
-function aged(m,amount=1,freq=3.7,grain=.033){
- const style=new T.Vector3(amount,freq,grain)
+function aged(m,amount=1,freq=3.7,grain=.033,stock=m.metalness>.64?1:0){
+ const style=new T.Vector4(amount,freq,grain,stock)
  m.userData.style=style.toArray()
- m.customProgramCacheKey=()=> 'weather-v3'
+ m.customProgramCacheKey=()=> 'weather-v5'
  m.onBeforeCompile=shader=>{
   shader.uniforms.finishTex={value:surfaceNoise}
   shader.uniforms.weather={value:style}
   shader.vertexShader='varying vec3 finishP;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n finishP=position;')
-  shader.fragmentShader='varying vec3 finishP;uniform sampler2D finishTex;uniform vec3 weather;\n'+shader.fragmentShader
+  shader.fragmentShader='varying vec3 finishP;uniform sampler2D finishTex;uniform vec4 weather;\n'+shader.fragmentShader
   .replace('#include <color_fragment>',`#include <color_fragment>
   vec2 pFine=vec2(dot(finishP,vec3(.878,.163,.355)),dot(finishP,vec3(-.248,.943,.607)))*weather.y;
   vec3 layer=texture2D(finishTex,pFine).rgb-.5;
@@ -2978,11 +2981,52 @@ function aged(m,amount=1,freq=3.7,grain=.033){
   float scratch=smoothstep(.328,.492,layer.b)*(1.-smoothstep(.17,.34,abs(layer.r)))*.55;
   diffuseColor.rgb*=1.+weather.x*(layer.x*.279+layer.y*.239+layer.z*.165+fine.y*.142+fine.z*.15);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.244,.188),weather.x*.065*dirt*dirt);
-  diffuseColor.rgb+=weather.x*scratch*.085;`)
+  diffuseColor.rgb+=weather.x*scratch*.074;
+  float metalTooth=0.;
+  float surfaceAge=0.;
+  // Object-space scales are metres. Fade marks smaller than a pixel so a
+  // wide shot of a rotating part does not flicker under a hangar light.
+  vec2 pMill=vec2(finishP.x+.021*length(finishP.yz),.71*finishP.z+.534*finishP.y);
+  float pitchM=length(fwidth(finishP));
+  float nearM=1.-smoothstep(.00024,.0026,pitchM);
+  float closeM=1.-smoothstep(.000058,.00043,pitchM);
+  vec3 castField=texture2D(finishTex,pFine*1.912+vec2(.106,-.06)).rgb-.5;
+  if(weather.w>3.5){
+   // Cured enamel. Strands of polish and minute pits in the top coat.
+   float peel=texture2D(finishTex,pMill*vec2(3.74,5.08)).b-.5;
+   float scuff=smoothstep(.26,.47,castField.b-layer.g*.571)*max(0.,fine.y+.22);
+   surfaceAge=nearM*(.134*peel+.18*scuff+.043*layer.r);
+   diffuseColor.rgb*=1.+nearM*(.059*peel+.062*castField.y-.115*scuff);
+   metalTooth=nearM*(.000011*peel-.000013*scuff);
+  }else if(weather.w>2.5){
+   float oxide=sin(finishP.x*71.+layer.x*3.8+fine.g*.518+finishP.z*20.);
+   vec3 tint=mix(vec3(1.12,.956,.81),vec3(.794,.843,1.08),smoothstep(-.41,.87,oxide));
+   float ash=smoothstep(.053,.533,castField.x+.268*layer.y);
+   diffuseColor.rgb*=mix(tint,vec3(.69,.578,.517),ash*.57);
+   surfaceAge=ash*.097+oxide*.058;
+   metalTooth=.000016*nearM*(.84*fine.b+castField.b);
+  }else if(weather.w>1.5){
+   float sand=nearM*(.66*castField.g+fine.b);
+   float pore=smoothstep(.187,.498,sand);
+   surfaceAge=.17*sand+.111*pore;
+   metalTooth=.000057*(sand-.41*pore);
+   diffuseColor.rgb*=1.-.27*pore+.181*sand;
+  }else if(weather.w>.5){
+   float tool=texture2D(finishTex,pMill*vec2(11.26,.143)).b-.5;
+   float turned=sin(27451.*pMill.x+tool)*closeM;
+   float line=tool*nearM+turned*.353;
+   surfaceAge=.094*line+.052*castField.g;
+   metalTooth=.000013*line;
+   diffuseColor.rgb*=1.+.127*line+.044*castField.r;
+  }`)
   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-  roughnessFactor=clamp(roughnessFactor+weather.x*(layer.x*.19-layer.y*.2+layer.b*.11+fine.z*.11-scratch*.22),.06,.92);`)
+  roughnessFactor=clamp(roughnessFactor+weather.x*(layer.x*.19-layer.y*.2+layer.b*.11+fine.z*.11-scratch*.22)+surfaceAge,.06,.92);`)
   .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-  normal=normalize(normal+weather.z*vec3(layer.g+fine.b,layer.b+fine.r,layer.r+fine.g));`)
+  vec3 mx=dFdx(-vViewPosition),my=dFdy(-vViewPosition);
+  vec3 mt=cross(my,normal),mb=cross(normal,mx);
+  float detM=dot(mx,mt);
+  vec3 roughM=dFdx(metalTooth)*mt+dFdy(metalTooth)*mb;
+  normal=normalize(normal+weather.z*vec3(layer.g+fine.b,layer.b+fine.r,layer.r+fine.g)-sign(detM)*roughM/max(abs(detM),1.e-10));`)
  }
  return m
 }
@@ -3075,9 +3119,69 @@ function finishRows(size,w,h){
   return result
  }
 }
+// A 1D lookup encodes signed distance to each existing transverse or
+// longitudinal lap. At close range, reconstruct the joint and fastener
+// profiles at the exact canvas coordinates used by the painted skin.
+function storePitch(c,x,y,a,b,n){
+ if(lightBuild||!(x===a||y===b))return
+ const col=x===a,where=col?x:y,offset=col?0:2
+ const d=c.canvas.laps??=new Uint8Array(4096*4)
+ for(let j=Math.max(0,Math.floor(where-12));j<Math.min(4096,where+12);j++){
+  const i=j*4+offset
+  d[i]=Math.round(128+(j+.5-where)*10);d[i+1]=n>1?255:208
+ }
+}
+function panelProfile(c,m){
+ if(!c.laps)return
+ const texture=new T.DataTexture(c.laps,4096,1)
+ texture.minFilter=texture.magFilter=T.LinearFilter
+ texture.needsUpdate=true
+ const size=new T.Vector2(c.width,c.height).multiplyScalar(compactMaps?2:1)
+ const prepare=m.onBeforeCompile
+ m.customProgramCacheKey=()=> 'pressed-paint-50'
+ m.onBeforeCompile=s=>{
+  prepare(s)
+  s.uniforms.lapDistance={value:texture}
+  s.uniforms.panelPixels={value:size}
+  s.fragmentShader='uniform sampler2D lapDistance;uniform vec2 panelPixels;\n'+s.fragmentShader
+  .replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 sheet=vec2(vMapUv.x,1.-vMapUv.y)*panelPixels;
+    float magnified=1.-smoothstep(.37,1.55,max(fwidth(sheet.x),fwidth(sheet.y)));
+    vec2 sxPanel=texture2D(lapDistance,vec2(sheet.x/4096.,.5)).rg;
+    vec2 syPanel=texture2D(lapDistance,vec2(sheet.y/4096.,.5)).ba;
+    vec2 delta=(vec2(sxPanel.x,syPanel.x)*255.-128.)*.1;
+    vec2 valid=vec2(sxPanel.y,syPanel.y);
+    vec2 d=mix(vec2(23.),vec2(delta.x,-delta.y),step(vec2(.785),valid));
+    vec2 firstRow=abs(d+5.);
+    vec2 fastener=min(firstRow,abs(d-5.)+35.*(1.-step(vec2(.944),valid)));
+    vec2 stepRivet=mod(sheet.yx+1.42,12.84)-6.42;
+    float rr=sqrt(min(dot(vec2(fastener.x,stepRivet.x),vec2(fastener.x,stepRivet.x)),
+                     dot(vec2(fastener.y,stepRivet.y),vec2(fastener.y,stepRivet.y))));
+    float land=min(abs(d.x),abs(d.y));
+    float groove=1.-smoothstep(.045,.49,land);
+    float lip=smoothstep(.24,.67,land)*(1.-smoothstep(.69,1.11,land));
+    float wash=exp(-land*1.26);
+    float head=1.-smoothstep(.55,1.17,rr);
+    float bevel=exp(-abs(rr-1.068)*6.3);
+    float pit=exp(-rr*rr*54.);
+    float shade=magnified*(.28*groove+.086*wash+.315*bevel+.137*pit);
+    diffuseColor.rgb*=1.-shade+.034*magnified*(head+lip);
+    float reliefM=magnified*(.00025*head-.000089*bevel-.00033*groove+.00008*lip-.000075*pit);`)
+  .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    roughnessFactor+=shade*.32-.063*magnified*head;`)
+  .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    vec3 pxLap=dFdx(-vViewPosition),pyLap=dFdy(-vViewPosition);
+    vec3 rxLap=cross(pyLap,normal),ryLap=cross(normal,pxLap);
+    float detLap=dot(pxLap,rxLap);
+    vec3 slopeLap=dFdx(reliefM)*rxLap+dFdy(reliefM)*ryLap;
+    normal=normalize(normal-sign(detLap)*slopeLap/max(abs(detLap),1.e-10));`)
+ }
+ delete c.laps
+}
 function skinMaterial(c){
  let h=c.getContext('2d')._relief
- let m=aged(new T.MeshPhysicalMaterial({map:texture(c),metalness:.115,roughness:.263,clearcoat:.86,clearcoatRoughness:.118,side:T.DoubleSide}),.215,.642,.008)
+ let m=aged(new T.MeshPhysicalMaterial({map:texture(c),metalness:.115,roughness:.263,clearcoat:.86,clearcoatRoughness:.118,side:T.DoubleSide}),.25,.705,.008,4)
+ panelProfile(c,m)
  if(!h)return m
  let w=c.width,n=c.height,data=h.getImageData(0,0,w,n).data,field=new Uint8Array(n*w*4)
  let P=finishRows(132,w,n),N=finishRows(47,w,n)
@@ -3160,6 +3264,7 @@ function dot(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,TAU);c.fil
 function disk(c,x,y,r){for(let [t,col] of [[1,bluePaint],[.66,'#fffcf5'],[.333,bluePaint]])dot(c,x,y,t*r,col)}
 function poly(c,col,pts){c.fillStyle=col;c.beginPath();for(let a of pts)c.lineTo(...a);c.closePath();c.fill()}
 function seam(c,x,y,a,b,n=1){
+ storePitch(c,x,y,a,b,n)
  let w=Math.hypot(a-x,b-y),r=relief(c),cs=[c,r]
  for(let t of cs){t.save();t.translate(x,y);t.rotate(Math.atan2(b-y,a-x))}
  c.fillStyle='#342d2827';c.fillRect(0,-1.45,w,3.3)
@@ -3202,6 +3307,15 @@ function section(x){
  return [1,2].map(j=>mix(A[j],B[j],t*t*(3-2*t))+t*(1-t)*l*((1-t)*(B[j]-L[j])/(B[0]-L[0])-t*(R[j]-A[j])/(R[0]-A[0])))
 }
 function bodyPt(x,t,s,d=0){let [r,y]=section(x);return [x,y+(r+d)*cos(t),s*(r+d)*sin(t)]}
+// Port positions from the Morón chin and side views. The two openings
+// sit in different transverse sections. Nothing fires in the museum view.
+const chinPorts=[
+ {first:65,last:80,a:2.294,front:-4.414,aft:-3.975,axis:.817},
+ {first:80,last:90,a:2.525,front:-4.923,aft:-4.46,axis:.765}
+]
+const hullRows=366,hullSeats=106
+const chinStart=Math.round(14*hullRows/366),chinStop=Math.round(103*hullRows/366),chinRuns=[]
+const chinX=i=>mix(-5.58,4.24,i/hullRows),chinBand=i=>Math.round(i*hullSeats/106)
 for(let s of sides){
  let enamel=paint(paintCanvas(4096,1280,(c,w,h)=>{
   c.fillStyle=pearl;c.fillRect(0,0,w,h)
@@ -3212,7 +3326,7 @@ for(let s of sides){
   c.save();c.translate(2890,318);c.rotate(-.22);hatch(c,-92,-31,184,62);c.restore()
   for(let x of [103,301,641,1036,1421,1681,2030,2335,2729,3285,3446,3880,4048])seam(c,x,0,x,h,x===2729||x===641?2:1)
   for(let y of [228,483,790,1040,1198])seam(c,0,y,w,y)
-  for(let a of [[379,281,137,90],[681,286,148,36],[1012,867,262,119],[1708,817,156,136],[1908,803,90,91],[2374,817,108,130],[2797,895,248,107],[370,827,172,116],[123,451,123,70]])hatch(c,...a)
+  for(let a of [[379,281,137,90],[681,286,148,36],[1012,867,262,119],[1708,817,156,136],[1908,803,90,91],[2374,817,108,130],[2797,895,248,107],[341,792,122,70],[123,451,123,70]])hatch(c,...a)
   for(let x of [595,1505,2122,2592,3212])for(let [r,col] of [[30,'#37363597'],[27,pearl],[9,'#918b85'],[6,'#cbc7c3']])dot(c,x,363,r,col)
   for(let i=0;i<11;i++){c.fillStyle='#5e5954';c.fillRect(2144+i*12,860,6,47);c.fillStyle='#dad4cc';c.fillRect(2144+i*12,861,3,47)}
   for(let [str,x,y,k] of [['COMBUSTIBLE',1650,320,14],['ACCESO',2420,890,11]]){
@@ -3238,9 +3352,10 @@ for(let s of sides){
  }))
  let shell=group(hull,'Skin '+s);skinHalves.push(shell)
  enamel.side=T.FrontSide
- let coat=grid(shell,enamel,366,106,(u,t)=>bodyPt(mix(-5.58,4.24,u),fuselageUV(u,t)*pi,s),(u,t)=>[u,1-fuselageUV(u,t)],s>0,(u,t)=>{
+ let coat=grid(shell,enamel,hullRows,hullSeats,(u,t)=>bodyPt(mix(-5.58,4.24,u),fuselageUV(u,t)*pi,s),(u,t)=>[u,1-fuselageUV(u,t)],s>0,(u,t)=>{
   let x=mix(-5.58,4.24,u)
-  return t>.904&&x>-4.99&&x<-3.49||t>.683&&x>-.98&&x<.48||t>.465&&t<.8&&x>2.338&&x<2.548
+  return u*hullRows>chinStart&&u*hullRows<chinStop&&t*hullSeats>chinBand(chinPorts[0].first)&&t*hullSeats<chinBand(chinPorts[1].last)||
+    t>.904&&x>-4.99&&x<-3.49||t>.683&&x>-.98&&x<.48||t>.465&&t<.8&&x>2.338&&x<2.548
  })
  // The painted lettering is on the outside only. An independent primer
  // surface lines the inside of each opening.
@@ -3279,6 +3394,7 @@ for(let s of sides){
  }
  let innerSkin=mesh(shell,coat.geometry.clone(),innerM)
  innerSkin.castShadow=false
+ chinRuns.push({s,enamel,innerM,shell,coat})
  // The two fairings close flush over a shared pocket. Their axes point
  // fore and aft. The perforated webs rotate in adjacent transverse planes.
  // The opposing throws and internal mountings are an interpretation of the
@@ -4195,27 +4311,31 @@ function openingAngles(x){
  let floor=x>-5.02&&x< -3.42?.343:x>-1.014&&x<.51?1.032:0
  return [head,pi-floor]
 }
+// Interrupted webs and longerons leave the two removable chin bays
+// clear. The longitudinal rails carry each flange to the next full web.
+const chinNear=2.084,chinFar=2.74
 const ribsPaint=aged(mat(0x767968,.49,.448,{side:T.DoubleSide}),1.05,5,.047)
 const longeron=aged(mat(0x86897c,.67,.406,{side:T.DoubleSide}),.98,4,.046)
 for(let i=0;i<=25;i++){
  let x=-5.191+i*.363
  let [start,end]=openingAngles(x)
  let thick=i%5===0?.067:i%2?.038:.031,d=.026
- for(let s of sides){
-  const web=(u,h,forward=0)=>bodyPt(x+forward,mix(start,end,u),s,-d-h*thick)
+ let cut=i>=1&&i<=8,ranges=cut?[[start,chinNear],[chinFar,end]]:[[start,end]]
+ for(let s of sides)for(const [lo,hi] of ranges){
+  const web=(u,h,forward=0)=>bodyPt(x+forward,mix(lo,hi,u),s,-d-h*thick)
   grid(frame,ribsPaint,48,1,web)
   for(let h of [0,1]){
    let offset=h?-.017:.023
    grid(frame,longeron,46,1,(u,j)=>web(u,h,j*offset))
    curve(frame,h?longeron:bare,Array.from({length:37},(_,k)=>web(k/36,h,offset)),.0036,false,48,5)
   }
-  let n=Math.ceil(11*(end-start)/pi)
+  let n=Math.ceil(11*(hi-lo)/pi)
   for(let j=0;j<n;j++){
    let t=(j+.5)/n
    let [X,Y,Z]=web(t,.56)
    cyl(frame,steel,X,Y,Z,thick*.111,.009,'x',thick*.105,6)
   }
-  if(i%5===0){
+  if(i%5===0&&hi-lo>.2){
    for(let j=0;j<7;j++){
     let a=web((j+.143)/7,.126,-.019)
     rod(frame,longeron,a,web((j+.143)/7,.892,.007),.008)
@@ -4227,15 +4347,43 @@ for(let i=0;i<18;i++){
  let t=(i+.5)*TAU/18,end=t<pi?t:TAU-t
  let pieces=[]
  function drawRun(){
-  if(pieces.length>1)curve(frame,longeron,pieces,.009,false,pieces.length*2,6)
+  if(pieces.length>1){
+   curve(frame,longeron,pieces,.009,false,pieces.length*2,6)
+   // The crown stringers at the canopy land on the canopy rails. No
+   // unfinished open tube end should float beside the battery tray.
+   if(end<.612)for(let which of [0,pieces.length-1]){
+    const k=pieces[which],X=k[0],s=Math.sign(k[2])
+    if(X< -4.25||X> -1.708)continue
+    const edgeX=clamp(X,-4.009,-1.851)
+    let z=s*(sillWidth(edgeX)+.005),y=sillY(edgeX,z)-.038
+    const lug=[edgeX,y,z]
+    const inset=pieces[which===0?1:which-1]
+    const tip=v(...k).lerp(v(...inset),.112).toArray()
+    rod(frame,steel,k,tip,.012,.011)
+    rod(frame,ribsPaint,k,lug,.012,.009)
+    nut(frame,metal,...lug,.0058,'z',s)
+   }
+  }
   pieces=[]
  }
  for(let j=0;j<=80;j++){
   let x=-5.22+j*.115,[a,b]=openingAngles(x)
+  if(end>chinNear&&end<chinFar&&x>=-5.191&&x< -1.924){
+   if(pieces.length)pieces.push(bodyPt(-5.191,t,1,-.031))
+   drawRun()
+   if(x+.115>=-1.924)pieces.push(bodyPt(-1.924,t,1,-.031))
+   continue
+  }
   if(end>=a&&end<=b)pieces.push(bodyPt(x,t,1,-.031))
   else drawRun()
  }
  drawRun()
+}
+for(const s of sides)for(const t of [chinNear,chinFar]){
+ const p=(u,d)=>bodyPt(mix(-5.191,-1.924,u),t,s,d)
+ grid(frame,ribsPaint,52,1,(u,k)=>p(u,-.025-k*.036))
+ for(const d of [-.03,-.059])curve(frame,longeron,Array.from({length:39},(_,i)=>p(i/38,d)),.006)
+ for(let i=1;i<=8;i++)rod(frame,steel,p(i/9,-.027),p(i/9,-.057),.01)
 }
 // A continuous channel around each cut rim.
 for(let x of [-4.997,-3.477,-1.012,.506]){
@@ -4703,16 +4851,16 @@ function animateGear(extension){
 // Nene display model. The compressor and power turbine share a single shaft.
 // Static objects are merged before making the material-clipped section views.
 const rotating=group(motor,'Shaft, impeller and turbine'),caseParts=group(motor,'Intake and tail casings'),burners=[],airLines=[]
-const iron=aged(mat(0x4f5254,.73,.425),1.5,3.83,.055)
-const castIron=aged(mat(0x343237,.43,.408),1.15,2.79,.036)
-const foundry=aged(mat(0x242325,.62,.49),1.45,5.14,.063)
+const iron=aged(mat(0x4f5254,.73,.425),1.5,3.83,.055,2)
+const castIron=aged(mat(0x343237,.43,.408),1.15,2.79,.036,2)
+const foundry=aged(mat(0x242325,.62,.49),1.45,5.14,.063,2)
 const bronze=aged(mat(0x93704a,.66,.441),1.35,3.65,.047)
 const al=aged(mat(0xb7b6ac,.71,.352),1.29,4.3,.043)
 const chromePipe=aged(mat(0xc2bbb0,.78,.29),.78,4.59,.025)
 const caseBand=aged(mat(0x77716b,.81,.316),1.1,4.22,.029)
 const paleSteel=aged(mat(0xbeb3a3,.61,.412),.975,1.66,.037)
 const bronzeLine=aged(mat(0x8e5339,.74,.347),1.44,3.2,.03)
-const heatIron=aged(mat(0x4d4243,.69,.51),1.34,2.54,.039)
+const heatIron=aged(mat(0x4d4243,.69,.51),1.34,2.54,.039,3)
 const darkBolt=aged(mat(0x5d574e,.8,.356),1.49,5.62,.042)
 const satin=aged(mat(0xb5a996,.84,.277),.8,3.23,.017)
 const hot=aged(mat(0x33211a,.65,.452,{emissive:0xff9323,emissiveIntensity:0}),1.1,3,.023)
@@ -4870,8 +5018,7 @@ for(let i=0;i<8;i++){
   }
  }
 }
-// The nine flame tubes are visibly perforated. Texture cutouts avoid thousands
-// of internal faces. The animated warm material sits inside the liner.
+// Separate outer heat jackets and perforated liners around the burning core.
 function hotJacket(i){
  let map=texture(canvas(512,512,(c,w,h)=>{
   let g=c.createLinearGradient(0,0,0,h)
@@ -4895,18 +5042,79 @@ function hotJacket(i){
  return aged(mat(0xfff8ef,.5,.473,{map,side:T.DoubleSide}),1.49,2.22,.052)
 }
 const jackets=[0,1,2].map(hotJacket)
-const linerMap=texture(canvas(1024,1024,(c,w,h)=>{
-  c.fillStyle='#a89981';c.fillRect(0,0,w,h)
-  for(let j=0;j<15;j++){
-   let n=[1,2,5,9,12].includes(j)?18:31,r=n===18?16.8:6.72
-   for(let i=0;i<n;i++){
-    let x=(i+(j%2?.36:.6))*w/n,y=(j+1)*h/16
-    dot(c,x,y,r+3,'#5d4637');dot(c,x,y-1,r+2,'#dfd2ba')
-    c.save();c.globalCompositeOperation='destination-out';dot(c,x,y,r,'#000');c.restore()
+// Each can uses the same formed sheet. Its cooling holes have a drawn lip,
+// a throat and a return. Share buffers across all nine liners. The exposed
+// cross-tubes, welded hoops and expansion sleeve need uninterrupted land.
+let pressedGeometry
+const fireTube=aged(mat(0xb5a690,.787,.425,{side:T.DoubleSide,vertexColors:true}),1.19,3.96,.038,3)
+function pressedLiner(at){
+ if(pressedGeometry)return pressedGeometry
+ const xyz=[],nrm=[],uv=[],rgb=[],index=[]
+ const schedule=[
+  [-.323,-.313,0],[-.313,-.277,.004],[-.277,-.232,.009],[-.232,-.20,.004],
+  [-.20,-.163,.005],[-.163,-.119,.0098],[-.119,-.087,.0049],
+  [-.087,-.049,.006],[-.049,-.012,.0105],[-.012,.026,.0051],
+  [.026,.063,.0046],[.063,.1,.0108],[.1,.139,.0052],
+  [.139,.178,.0053],[.178,.217,.0108],[.217,.252,.005],
+  [.252,.295,.007],[.295,.341,0],[.341,.37,0],[.37,.411,.0078],
+  [.411,.448,.0098],[.448,.492,.005],[.492,.528,.0051],
+  [.528,.56,.009],[.56,.59,.005],[.59,.625,0],[.625,.654,.0047]
+ ]
+ for(const [row,[lo,hi,r]] of schedule.entries()){
+  const x=.5*(lo+hi),big=r>.007,count=big?18:36
+  const N=(lightBuild?2:4)*(big?2:1),W=lightBuild?2:4
+  const perimeter=[]
+  for(let j=0;j<W;j++)perimeter.push([-1+2*j/W,-1])
+  for(let j=0;j<N;j++)perimeter.push([1,-1+2*j/N])
+  for(let j=0;j<W;j++)perimeter.push([1-2*j/W,1])
+  for(let j=0;j<N;j++)perimeter.push([-1,1-2*j/N])
+  for(let c=0;c<count;c++){
+   const t=TAU*(c+.5)/count,da=pi/count,rad=at(x,0)[1]-at(x,pi/2)[1]
+   const port=Math.abs(Math.acos(cos(t))-1.92)
+   const cut=r>0&&!(Math.abs(x+.013)<.048&&port<.58)
+   const n=perimeter.length
+   const base=xyz.length/3
+   // The perimeter of each patch follows the same angular grid, including
+   // where the number of holes doubles. Its visible sheet normal is smooth.
+   function vertex(ax,ph,off,stamp,dx,dy,light){
+    let p=at(ax,ph,off)
+    xyz.push(...p);uv.push(ph/TAU,(ax+.323)/.977)
+    const slope=clamp((ax-.336)/.213)
+    const normal=v(-.063+slope*(.74*cos(ph)+.23),cos(ph),sin(ph)).normalize()
+    if(stamp>0){
+     const throat=v(-dx,sin(ph)*dy,-cos(ph)*dy).normalize()
+     normal.lerp(throat,stamp).normalize()
+    }
+    nrm.push(normal.x,normal.y,normal.z)
+    const tint=.5+.5*sin(row*2.74+.41*c)
+    rgb.push(light*(.974+.066*tint),light,light*(1.069-.102*tint))
+   }
+   for(let [u,w] of perimeter)vertex(x+u*(hi-lo)*.5,t+w*da,0,0,0,0,1)
+   if(!cut){
+    vertex(x,t,0,0,0,0,1)
+    for(let k=0;k<n;k++)index.push(base+k,base+n,base+(k+1)%n)
+    continue
+   }
+   const steps=lightBuild?[[1,0,.13,1.17],[.93,-.0026,.92,.41]]:
+       [[1.22,0,0,.795],[1.057,.00049,.185,1.23],[.974,-.00021,.86,.968],[.945,-.00238,1,.345]]
+   let head=base
+   for(const [f,d,h,l] of steps){
+    for(let k=0;k<n;k++){
+     const [u,w]=perimeter[k]
+     const a=Math.atan2(w,u),dx=cos(a),dy=sin(a)
+     vertex(x+r*f*dx,t+r*f*dy/rad,d,h,dx,dy,l)
+     const i=head+k,j=head+(k+1)%n
+     index.push(i,i+n,j,j,i+n,j+n)
+    }
+    head+=n
    }
   }
-}))
-const fireTube=aged(mat(0xffffff,.823,.38,{map:linerMap,side:T.DoubleSide,alphaTest:.455}),1.81,3.96,.043)
+ }
+ const g=new T.BufferGeometry()
+ for(let [key,array,n] of [['position',xyz,3],['normal',nrm,3],['uv',uv,2],['color',rgb,3]])g.setAttribute(key,new T.Float32BufferAttribute(array,n))
+ g.setIndex(index);g.computeBoundingSphere()
+ return pressedGeometry=g
+}
 const flameTex=texture(canvas(512,512,(c,w,h)=>{
  let g=c.createLinearGradient(0,0,w,h*.46)
  for(let j=0;j<=20;j++)g.addColorStop(j/20,rnd()>.41?'#fff5a9':'#ffab42')
@@ -4918,6 +5126,24 @@ const flameTex=texture(canvas(512,512,(c,w,h)=>{
  }
 }),true)
 flameTex.wrapS=flameTex.wrapT=T.RepeatWrapping;hot.emissiveMap=flameTex
+// Two independently advected eddy scales behind the perforated liners.
+// Use the gas path clock, independent of camera motion and the rotor shutter.
+const fireTime={value:0}
+{
+ const prepare=hot.onBeforeCompile
+ hot.customProgramCacheKey=()=> 'nene-light-off-50'
+ hot.onBeforeCompile=s=>{
+  prepare(s)
+  s.uniforms.fireTime=fireTime
+  s.fragmentShader='uniform float fireTime;\n'+s.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    float thetaN=atan(finishP.z,finishP.y-.481);
+    vec2 flowUV=vec2(thetaN*.15915494,finishP.x-.41*fireTime);
+    vec3 gust=texture2D(finishTex,flowUV*.87+vec2(.23*fireTime,0.)).rgb-.5;
+    float plume=texture2D(finishTex,vec2(2.1*flowUV.x,1.42*flowUV.y)+.133*gust.rg+vec2(.087*fireTime,0.)).r;
+    float gas=clamp(.35+1.37*plume+.44*gust.g+.31*gust.x,.18,1.86);
+    totalEmissiveRadiance*=vec3(1.23,.691+.483*gas,.68+.533*gas)*gas;`)
+ }
+}
 
 function feedingElbow(p,i){
  let stations=[[-.732,.559,-.019],[-.728,.614,-.018],[-.716,.658,-.011],[-.679,.68,-.003],[-.613,.676,0],[-.55,.626,0],[-.517,.558,0],[-.495,.529,0],[-.445,.505,0],[-.426,.499,0]]
@@ -5054,8 +5280,8 @@ for(let j=0;j<9;j++){
   return [x,cy+(r+d)*power(cos(t)),(r+d+.019*rect)*power(sin(t))]
  }
  const sheath=(m,a,b,n,d,from=0,to=1,k=56)=>grid(liner,m,n,k,(u,t)=>skinAt(mix(a,b,u),t*TAU,typeof d==='function'?d(u):d),(u,t)=>[t,mix(from,to,u)],true)
- sheath(fireTube,-.323,.313,40,0)
- sheath(fireTube,.313,.654,44,0,.237,.795)
+ const pressed=mesh(liner,pressedLiner(skinAt),fireTube)
+ pressed.name='Drawn flame tube';pressed.userData.live=true
  sheath(hot,-.319,.647,56,-.008,0,1,42)
  // Rolled collars have a return on both edges so even a grazing view
  // cannot look underneath the joint. The swage sits over the same bore.
@@ -5068,7 +5294,7 @@ for(let j=0;j<9;j++){
   if(fold)curve(liner,heatIron,row3E(47,t=>skinAt(x+.17*w,t*TAU,h+.0003)),fold,false,52,6)
  }
  latheX(liner,caseBand,[[-.403,.025],[-.397,.05],[-.369,.071],[-.337,.079],[-.323,.079],[-.317,.078]],R,0,56)
- for(let k=0;k<6;k++)hoop(-.313+k*.113,.009,.0033,k%2?heatIron:bronze,.00094)
+ for(let k=0;k<6;k++)hoop(-.313+k*.113,.0138,.0033,k%2?heatIron:bronze,.00094)
  // A lapped expansion sleeve carries the bend away from the chamber.
  hoop(.335,.061,.0036,heatIron,0)
  hoop(.305,.009,.0063,caseBand,.0011)
@@ -5080,10 +5306,12 @@ for(let j=0;j<9;j++){
   rod(liner,i%2?dullJoint:bronze,skinAt(.334,a,.0031),skinAt(.334,a,.0051),.0039,.0032,9)
  }
  for(let i=0;i<4;i++){
-  let x=-.254+i*.161
+  let x=[-.2,-.087,.139,.252][i]
   for(let k=0;k<4;k++){
    let a=(k+.5)*TAU/4
-   rod(liner,steel,skinAt(x,a,-.002),skinAt(x,a,.006),.0068,.0054,10)
+   rod(liner,dullJoint,skinAt(x,a,.0018),skinAt(x,a,.0049),.0064,.0064,14)
+   rod(liner,nickel,skinAt(x,a,.0047),skinAt(x,a,.0076),.0054,.0051,6)
+   rod(liner,steel,skinAt(x,a,.0074),skinAt(x,a,.0082),.0021,.0021,8)
   }
  }
  // Injector boss seats in the dome. The forward elbow follows the air
@@ -5112,10 +5340,10 @@ const buckets=group(rotating,'Turbine buckets')
 const nozzleGuides=group(motor,'Nozzle guide vanes')
 const gasDiffuser=group(motor,'Tail cone and stays')
 const bucketMat=aged(mat(0x8f887d,.786,.392,{side:T.DoubleSide}),1.26,7.92,.028)
-const heatScale=aged(mat(0x413832,.68,.49,{side:T.DoubleSide}),1.15,3.94,.042)
-const hotGuide=aged(mat(0x544942,.668,.462,{side:T.DoubleSide}),1.6,5.36,.038)
-const jetSheath=aged(mat(0x594e49,.728,.46,{side:T.DoubleSide}),1.21,5.24,.031)
-const exitSkin=aged(mat(0x645b54,.73,.435,{side:T.DoubleSide}),1.24,4.73,.04)
+const heatScale=aged(mat(0x413832,.68,.49,{side:T.DoubleSide}),1.15,3.94,.042,3)
+const hotGuide=aged(mat(0x544942,.668,.462,{side:T.DoubleSide}),1.6,5.36,.038,3)
+const jetSheath=aged(mat(0x594e49,.728,.46,{side:T.DoubleSide}),1.21,5.24,.031,3)
+const exitSkin=aged(mat(0x645b54,.73,.435,{side:T.DoubleSide}),1.24,4.73,.04,3)
 // Circumferential burnishing on the cone. The buckets pick up a warm
 // oxide tint at their roots and a duller band at their tips.
 for(let m of [bucketMat,jetSheath]){
@@ -7055,7 +7283,10 @@ for(const x of [-2.463,-1.903]){
 for(let s of sides){
  grid(shelf,recess,48,4,(u,t)=>{
   let x=mix(-2.463,-1.904,u)
-  return parcelPoint(x,s*(sillWidth(x)-.001),-.168*t)
+  // Folded cut-out in the skirt clears both strap hangers and exposes
+  // the nameplate and service terminals when the near skin is lifted.
+  const lift=travelEase((x+2.335)/.086)*(1-travelEase((x+1.974)/.069))
+  return parcelPoint(x,s*(sillWidth(x)-.001),-(.168-.126*lift)*t)
  })
  curve(shelf,gasket,row3(33,t=>{
   let x=mix(-2.447,-1.987,t)
@@ -7605,8 +7836,12 @@ for(let s of sides){
  // Rigid lines at the lower longerons, with metallic strain reliefs.
  let runs=[]
  for(let i=0;i<4;i++){
-  let nodes=[[-3.519,-.47,s*.511],[-3.032,-.479,s*.547],[-2.39,-.486,s*.556],[-1.915,-.436,s*.637],[-1,-.238,s*.777],[.22,-.237,s*.783],[1.638,-.261,s*.655],[2.186,-.242,s*.557],[2.474,-.185,s*.491],[3.32,-.078,s*.472]]
-  for(let node of nodes)node[1]-=.041*i
+  let nodes=[[-3.519,-.47,s*.511],[-3.068,-.485,s*.507],[-2.699,-.494,s*.51],[-2.412,-.509,s*.477],[-2.147,-.513,s*.476],[-1.974,-.454,s*.565],[-1.915,-.436,s*.637],[-1,-.238,s*.777],[.22,-.237,s*.783],[1.638,-.261,s*.655],[2.186,-.242,s*.557],[2.474,-.185,s*.491],[3.32,-.078,s*.472]]
+  for(let node of nodes){
+   node[1]-=.041*i
+   // Incline the four-way comb between the staggered receiver housings.
+   if(node[0]>-3.45&&node[0]<-2.33)node[2]+=(i*.012-.022)*s
+  }
   runs.push(conduit(routing,['hydraulic','electric',s===1?'control':null,null][i],[brassOld,bundleMaterial,flexibleBraid,bronzeLine][i],nodes,i===1?.013:.0104))
  }
  // Distinct pads at the forward and aft bulkheads, shared by all four
@@ -7692,25 +7927,83 @@ for(let [axis,s] of [['pitch',1],['yaw',-1]]){
   ring(frame,metal,x,y,z,.053,.0043,'z',24)
  }
 }
-// Cabling and battery case behind the seat.
-let equipment=group(frame,'Battery rack and relays',-2.063,.585,0)
-box(equipment,iron,0,-.158,0,.444,.026,.673,.009)
-for(let s of sides){
- let b=group(equipment,'Battery cell',0,-.039,.163*s)
- box(b,bundleMaterial,0,0,0,.372,.237,.283,.023)
- box(b,graphite,0,.126,0,.386,.049,.292,.016)
- for(let x of [-.109,.109]){
-  box(b,caseBand,x,.018,0,.034,.257,.306,.006)
-  box(b,olive,x,.147,0,.037,.013,.301)
-  cyl(b,x<0?wornRed:iron,x,.162,.048*s,.026,.04,'y',.022,14)
-  nut(b,brass,x,.182,.048*s,.013,'y',1)
+// Equipment on a suspended tray between the aft cockpit bulkhead and
+// the intake collector. Absolute datums are shared by the glands and the
+// live electrical trace. The case and lead dress are reconstructed.
+const accumulatorStation=-2.11
+const equipment=group(frame,'Battery rack and relays',accumulatorStation,0,0)
+const batteryRuns=[]
+{
+ const p=equipment,postY=.748
+ box(p,iron,0,.553,0,.303,.015,.502,.005)
+ box(p,rubber,0,.562,0,.288,.005,.476,.002)
+ const carcass=aged(mat(0x25221f,.084,.465),1.13,8,.063)
+ const clamps=aged(mat(0x787467,.663,.384),1.04,6.5,.043)
+ for(let s of sides){
+  // The outboard rail is carried on two full-height hangers. Their upper
+  // flanges meet the deck. No bearer spans either airstream.
+  box(p,caseBand,0,.56,.244*s,.305,.027,.013,.003)
+  for(let ex of sides){
+   const dx=ex*.145,X=accumulatorStation+dx,Z=.243*s,y=parcelPoint(X,Z)[1]
+   box(p,sillMetal,dx,(y+.55)/2,Z,.017,y-.544,.014,.003)
+   box(p,iron,dx-ex*.009,y-.009,Z,.044,.018,.036,.003)
+   box(p,clamps,dx,.557,Z,.024,.025,.021,.003)
+   for(let h of [y-.01,.561])nut(p,steel,dx,h,Z+.012*s,.0074,'z',s)
+  }
+  const z=.118*s,b=group(p,'24 V accumulator',0,0,z)
+  box(b,carcass,0,.633,0,.26,.137,.204,.011)
+  box(b,graphite,0,.7,0,.268,.01,.207,.0045)
+  box(b,bundleMaterial,0,.712,0,.265,.018,.206,.005)
+  for(let j of sides){
+   const x=.096*j
+   for(let t of sides){
+    box(b,clamps,x,.64,t*.105,.016,.172,.004,.0016)
+    box(b,caseBand,x,.581,t*.11,.022,.022,.006,.002)
+    nut(b,metal,x,.581,t*.114,.0058,'z',t)
+   }
+   box(b,clamps,x,.724,0,.016,.006,.214,.0027)
+   for(let zz of [-.079,.079])nut(b,nickel,x,.727,zz,.0049,'y',1)
+   const tx=.067*j,tz=.049*s
+   cyl(b,j<0?wornRed:rubber,tx,.726,tz,.015,.011,'y',.014,22)
+   cyl(b,clamps,tx,.736,tz,.009,.014,'y',.008,18)
+   cyl(b,brass,tx,.741,tz,.014,.006,'y',.014,22)
+   nut(b,nickel,tx,.745,tz,.0072,'y',1)
+   rod(b,brass,[tx,.741,tz],[tx+.028*j,.75,tz],.006,.0075)
+   const mx=tx-.024*j
+   box(b,ivory,mx,.7218,tz,.013,.0018,.0028)
+   if(j<0)box(b,ivory,mx,.7218,tz,.0028,.0018,.013)
+  }
+  for(let col of [-1,1])for(let row=0;row<6;row++){
+   const px=col*.016,pz=(row-2.5)*.029
+   cyl(b,iron,px,.724,pz,.0118,.009,'y',.0115,12)
+   cyl(b,clamps,px,.73,pz,.0088,.005,'y',.0086,12)
+   box(b,black,px,.7326,pz,.012,.0008,.0016).rotation.y=.75*row+col
+  }
+  let m=labelPlate(b,['ACUMULADOR','24 V'],0,.64,.1028*s,.146,.052,'#303126','#d2ccac')
+  if(s<0)m.rotation.y=pi
+  for(let a of sides)for(let h of [-1,1])screw(b,.069*a,.64+.022*h,.1031*s,.0024,'z',s,metal)
+  // Cable eyes are separate from the insulating caps. The two sets of
+  // feed-throughs move the looms to the dry side of each wall.
+  const foreX=-2.272,aftX=-1.903
+  for(let [X,Y,Z] of [[foreX,.709,.228],[aftX,.718,.19]]){
+   cyl(frame,rubber,X,Y,Z*s,.021,.022,'x',.021,16)
+   for(let ex of sides)ring(frame,caseBand,X+.009*ex,Y,Z*s,.0175,.0028,'x',22)
+  }
+  const connect=(j,cover,nodes,r)=>{
+   const start=[accumulatorStation+.093*j,postY,.167*s]
+   const path=conduit(frame,'electric',cover,[start,...nodes],r,'union')
+   batteryRuns.push(path)
+  }
+  connect(-1,s===1?wornRed:graphite,[
+   [-2.226,.745,.184*s],[-2.248,.712,.222*s],[foreX,.709,.228*s],
+   [-2.338,.706,.234*s],[-2.375,.632,.317*s],[-2.429,.437,.365*s],
+   [-2.511,.211,.337*s],[-2.673,.134,.257*s],[-2.986,.122,.259*s],[-3.27,.153,.11*s]],.0084)
+  connect(1,electricalCloth,[
+   [-1.991,.749,.171*s],[-1.958,.72,.187*s],[aftX,.718,.19*s],
+   [-1.802,.709,.226*s],[-1.579,.686,.352*s],[-1.288,.653,.441*s],
+   [-1.037,.638,.449*s],[-.936,.584,.395*s],busTerminals(s)],.0091)
+  conduit(frame,'electric',electricalCloth,[[.951,.561,.371*s],[1.588,.496,.433*s],[2.208,.462,.322*s],[2.697,.423,.265*s],[3.328,.429,.221*s],[4.166,.548,.015*s]],.0071)
  }
- for(let j=-1;j<2;j++)cyl(b,bare,0,.16,.089*j,.024,.02,'y',.019,12)
- let m=labelPlate(b,['ACUMULADOR','24 V'],0,0,.143*s,.196,.068,'#303126','#d2ccac')
- if(s<0)m.rotation.y=pi
- conduit(frame,'electric',s===1?wornRed:graphite,[[-2.168,.722,.212*s],[-2.21,.711,.305*s],[-2.309,.62,.372*s],[-2.464,.34,.388*s],[-2.673,.134,.257*s],[-2.986,.122,.259*s],[-3.27,.153,.11*s]],.011)
- conduit(frame,'electric',electricalCloth,[[-1.956,.713,.212*s],[-1.804,.682,.286*s],[-1.579,.637,.376*s],[-1.288,.612,.489*s],[-1.037,.638,.449*s],[-.936,.584,.395*s],busTerminals(s)],.012,'union')
- conduit(frame,'electric',electricalCloth,[[.951,.561,.371*s],[1.588,.496,.433*s],[2.208,.462,.322*s],[2.697,.423,.265*s],[3.328,.429,.221*s],[4.166,.548,.015*s]],.0071)
 }
 // The feeds from the wing roots and controls meet the engine in installation.js.
 function traceStep(dt){
@@ -7726,6 +8019,185 @@ function traceStep(dt){
  }
 }
 
+
+
+// --- nose-installation ---
+// The surviving aircraft shows four staggered, recessed apertures under
+// the intake. The cannon installation is a visual reconstruction of the
+// Mk V fit documented on No. 04. No. 05's internal fit is not established.
+// These are static exhibit meshes with no firing or targeting functions.
+const noseArms=group(frame,'Hispano Mk V · reconstructed installation')
+const chinMouths=group(outside,'Recessed chin ports')
+const chins=[]
+{
+ const ferrule=aged(mat(0x585651,.752,.354,{side:T.DoubleSide}),1.46,6.41,.043)
+ const sleeve=aged(mat(0x272624,.61,.507,{side:T.DoubleSide}),1.56,4.52,.067)
+ const blueSteel=aged(mat(0x353840,.789,.341,{side:T.DoubleSide}),1.32,6.53,.054)
+ const seatSteel=aged(mat(0x676560,.699,.443),1.21,4.63,.044)
+ const shadow=mat(0x090908,.29,.58,{side:T.DoubleSide})
+ const seatBand=aged(mat(0x717262,.395,.581),1.06,5.77,.074)
+ function aperture({s,enamel,innerM,shell,coat},part){
+  const {a,axis,front,aft}=part,first=chinBand(part.first),last=chinBand(part.last)
+  const middle=(front+aft)*.5,length=(aft-front)*.5
+  const sinA=sin(a),cosA=cos(a)
+  const point=(x,r,t=0)=>[x,r*cosA-t*sinA,s*(r*sinA+t*cosA)]
+  const hinge=(x,r,t,angle)=>point(x,r+t*cos(angle),t*sin(angle))
+  const incline=part.first===80?.017:.01,axial=x=>axis-(x-aft)*incline
+  // Fan out to the exact indexed boundary of the original paint mesh.
+  // Subdivide the aperture for a round lip while preserving the boundary.
+  const samples=[],tc=a+Math.asin(section(middle)[1]*sinA/section(middle)[0])
+  const add=(j,k)=>{
+   const x=chinX(j),t=k*pi/hullSeats
+   const angle=Math.atan2((t-tc)/.08,(x-middle)/length)
+   samples.push({x,t,angle})
+  }
+  for(let j=chinStart;j<=chinStop;j++){add(j,first);add(j,last)}
+  for(let k=first+1;k<last;k++){add(chinStart,k);add(chinStop,k)}
+  samples.sort((l,r)=>l.angle-r.angle)
+  const table=[]
+  for(let i=0;i<samples.length;i++){
+   const p=samples[i],q=samples[(i+1)%samples.length]
+   const d=q.angle-p.angle+(i===samples.length-1?TAU:0)
+   const pieces=Math.ceil(d/(lightBuild?.16:.082))
+   for(let h=0;h<pieces;h++){
+    const u=h/pieces,F=mix(0,d,u),f=sin(F)/(sin(F)+sin(d-F))
+    table.push({x:mix(p.x,q.x,f),t:mix(p.t,q.t,f),angle:p.angle+F})
+   }
+  }
+  const n=table.length
+  table.push(table[0])
+  function surface(u,w){
+   const q=table[Math.round(w*n)],k=cos(q.angle)
+   const x0=middle+length*(k+.13*(1-k*k)),[r,y]=section(x0)
+   const t0=a+Math.asin((y*sinA+(.067+.024*k)*sin(q.angle))/r)
+   const x=mix(x0,q.x,u),t=mix(t0,q.t,u)
+   const tip=Math.max(0,x-aft)
+   const rise=travelEase((x-front+.062)/(aft-front+.072))*(1-travelEase(tip/.659))
+   const lateral=travelEase(Math.abs((t-a)*section(x)[0]-section(x)[1]*sinA)/.11)
+   const d=(part.first===80?.071:.076)*rise*(1-.78*lateral)*(1-travelEase(u))
+   return [x,t,d]
+  }
+  const meshPoint=(u,w)=>{const [x,t,d]=surface(u,w);return bodyPt(x,t,s,d)}
+  const resolution=lightBuild?10:21
+  const cover=grid(shell,enamel,resolution,n,meshPoint,(u,w)=>{
+   const [x,t]=surface(u,w)
+   return [(x+5.58)/9.82,1-t/pi]
+  },s>0,null,true)
+  const normals=cover.geometry.attributes.normal
+  for(let i=0;i<=resolution;i++){
+   const lo=i*(n+1),hi=lo+n
+   const normal=v().fromBufferAttribute(normals,lo).add(v().fromBufferAttribute(normals,hi)).normalize()
+   for(let j of [lo,hi])normals.setXYZ(j,normal.x,normal.y,normal.z)
+  }
+  // Blend the perimeter normals into the airframe, including the shared
+  // line between the two removable panels.
+  for(let i=0;i<=n;i++){
+   const {x,t}=table[i]
+   const d=.001
+   const u=v(...bodyPt(x+d,t,s)).sub(v(...bodyPt(x-d,t,s)))
+   const h=v(...bodyPt(x,t+d,s)).sub(v(...bodyPt(x,t-d,s)))
+   const N=u.cross(h).multiplyScalar(-s).normalize()
+   normals.setXYZ(resolution*(n+1)+i,N.x,N.y,N.z)
+  }
+  mesh(shell,cover.geometry.clone(),innerM).castShadow=false
+  const lip=t=>meshPoint(0,t)
+  const x0=aft+.063
+  const outlet=t=>hinge(x0,axial(x0),.053,t)
+  const roll=(u,t)=>{
+   const angle=table[Math.round(t*n)].angle
+   const f=lip(t),g=outlet(angle),k=travelEase(u)
+   return f.map((v,i)=>mix(v,g[i],i?k:u))
+  }
+  const wrap=(p,m,start,end,num=2)=>grid(p,m,num,n,(u,w)=>roll(mix(start,end,u),w),undefined,false,null,true)
+  wrap(shell,ferrule,0,.029)
+  wrap(shell,sleeve,.029,.93,7)
+  wrap(shell,shadow,.93,1)
+  const edge=table.slice(0,n).map((q,i)=>lip(i/n))
+  curve(shell,caseBand,edge,.0027,true,n,6)
+  const entry=group(chinMouths,'Recessed muzzle',...point(x0,axial(x0)))
+  const cradle=group(noseArms,'Hispano Mk V',...entry.position.toArray())
+  for(const p of [entry,cradle]){
+   p.rotation.x=a*s
+   p.rotateZ(-Math.atan(incline))
+  }
+  latheX(entry,sleeve,[[0,.053],[.006,.054],[.062,.053],[.094,.045],[.1,.029]],0,0,44)
+  latheX(entry,shadow,[[.087,.031],[.108,.028],[.105,.012],[.035,.01]],0,0,40)
+  latheX(entry,blueSteel,[[.111,.03],[.077,.029],[.065,.026],[.041,.026],[.039,.023],[.039,.01],[.064,.01]],0,0,46)
+  ring(entry,seatSteel,.039,0,0,.0198,.0015,'x',40)
+  cyl(entry,offBlack,.069,0,0,.0101,.004,'x',.0101,28)
+  ring(entry,ferrule,.005,0,0,.052,.002,'x',42)
+  chins.push({entry,cradle,part,s,axis,x0,point,axial})
+ }
+ for(const skin of chinRuns)for(const slot of chinPorts)aperture(skin,slot)
+ // Tapered jackets and dark cast housings run aft in the cheeks. The
+ // blister fairings lift with the skin. The barrels remain on their beds.
+ for(const {entry,cradle:g,part,s,axis,x0,point,axial} of chins){
+  const inner=part.first===80,rise=inner?.012:.036,side=inner?s:-s
+  latheX(g,blueSteel,[[.093,.021],[.12,.022],[.14,.026],[.196,.026],[.214,.023],[.751,.027],
+   [.772,.031],[.864,.031],[.889,.035],[1.026,.035],[1.048,.041],[1.077,.041]],0,0,32)
+  for(let [x,r,d] of [[.135,.029,.013],[.174,.029,.005],[.199,.028,.006],[.749,.033,.014],[.783,.034,.009],[.855,.035,.013],[.948,.039,.009],[1.039,.043,.013]]){
+   cyl(g,ferrule,x,0,0,r,d,'x',r,24)
+   if(!lightBuild)ring(g,seatSteel,x-.5*d,0,0,r-.001,.0015,'x',24)
+  }
+  // The exposed spring, trunnions, jacket retainers and removable covers
+  // give each side a distinct profile even when viewed against the inlet.
+  cyl(g,shadow,.497,0,0,.027,.323,'x',.027,26)
+  for(let x of [.327,.665]){
+   cyl(g,blueSteel,x,0,0,.037,.023,'x',.037,32)
+   ring(g,steel,x,0,0,.036,.0021,'x',22)
+  }
+  const coil=[]
+  for(let j=0;j<=256;j++)coil.push([.339+.314*j/256,.032*cos(j*TAU/16),.032*sin(j*TAU/16)])
+  curve(g,ferrule,coil,.0043,false,lightBuild?140:268,lightBuild?5:8)
+  box(g,blueSteel,1.335,0,0,.564,.091,.086,.012)
+  box(g,sleeve,1.318,.044,0,.51,.008,.071,.003)
+  box(g,blueSteel,1.342,.053,0,.433,.013,.082,.004)
+  box(g,blueSteel,1.593,0,0,.102,.093,.089,.007)
+  for(let i=0;i<4;i++)box(g,seatSteel,1.553+.017*i,.049,0,.006,.006,.078,.002)
+  cyl(g,shadow,1.657,0,0,.041,.048,'x',.04,22)
+  cyl(g,ferrule,1.683,0,0,.04,.016,'x',.037,12)
+  cyl(g,blueSteel,1.701,0,0,.033,.025,'x',.03,20)
+  for(const k of sides){
+   const z=.046*k
+   box(g,seatSteel,1.23,.012,z,.255,.038,.008,.0035)
+   box(g,blueSteel,1.234,.012,z+.004*k,.222,.022,.005,.002)
+   for(let i=0;i<5;i++){
+    const x=1.13+.052*i
+    screw(g,x,.012,z+.007*k,.0051,'z',k)
+   }
+   box(g,seatSteel,1.366,-.03,z-.002*k,.441,.006,.006,.002)
+   for(let x of [1.086,1.162,1.379,1.46,1.513,1.625])nut(g,metal,x,-.007,z,.0054,'z',k)
+   for(let x of [1.158,1.288,1.396,1.53])screw(g,x,.06,.029*k,.0042,'y')
+  }
+  // Ring mounts share their coordinates with the cradle pads. The two
+  // cheek stations are staggered relative to the wheel vault.
+  for(const x of [.25,.809,1.095,1.508]){
+   const r=x<.5?.027:x<1?.035:.049
+   if(x<1)cyl(g,iron,x,0,0,r+.004,.052,'x',r+.004,22)
+   else box(g,iron,x,0,0,.042,.104,.098,.0055)
+   const face=inner?s:-s
+   box(g,seatBand,x,0,(r+.013)*face,.062,.06,.027,.006)
+   box(g,seatSteel,x,0,(r+.025)*face,.078,.065,.006,.002)
+   for(const d of sides)nut(g,steel,x+.026*d,.014*d,(r+.029)*face,.006,'z',face)
+   const link=[x,0,(r+.028)*face]
+   rod(g,seatSteel,link,[x,rise,.093*face],.013,.015)
+  }
+  const bed=inner?.881:.927
+  box(g,seatBand,bed,rise,side*.092,2*bed-.359,.052,.012,.004)
+  for(const j of sides)box(g,seatBand,bed,j*.026+rise,side*.092,2*bed-.354,.004,.03,.0015)
+  for(const i of inner?[3,5,6]:[5,7,8]){
+   const x=-5.191+i*.363
+   const y=axial(x)+rise
+   const pad=point(x,y,.093*(inner?1:-1))
+   const foot=bodyPt(x,inner?chinFar:chinNear,s,-.046)
+   rod(noseArms,seatBand,pad,foot,.015,.013)
+   rod(noseArms,iron,foot,[foot[0]-.041,foot[1],foot[2]],.018)
+   nut(noseArms,nickel,foot[0]-.041,foot[1],foot[2],.009,'x',-1)
+   box(g,seatBand,x-x0,rise,side*.093,.054,.062,.037,.004)
+   for(let k of sides)screw(g,x-x0+.016*k,rise+.031,side*.093,.005,'y')
+  }
+ }
+}
 
 
 // --- installation ---
@@ -10042,17 +10514,23 @@ function renderLayers(){
 }
 function rotorInSight(){
  if(paused||(!previewSpin&&sim.rpm<1)||fly())return false
- if(exhaustInView()&&(sim.rpm>5700||controls.target.x>2.25||cam.position.x>3.9))return true
- if(mode==='engine')return sectioned||cam.position.x>.74||cam.position.x<-.52
- if(inspection==='powerplant'||isTube())return true
- if(mode==='cutaway'&&(slicing||cam.position.length()<2))return true
- let p=cam.position
- return p.x>.53&&Math.hypot(p.z,p.y-plane.position.y)<.96+.323*Math.max(0,p.x-4)
+ // The impeller, shaft, bearing races and glowing flame tubes can all be
+ // seen through a cut, even from a direction perpendicular to the shaft.
+ // Never let a camera heuristic stop an inspection animation.
+ if(mode==='engine'||mode==='cutaway'||inspection==='powerplant'||isTube())return true
+ if(mode!=='exterior')return false
+ if(exhaustInView())return true
+ let {x,y,z}=cam.position
+ y-=plane.position.y
+ // Match the open ducts in renderLayers, including a lens inside a duct.
+ if(x>3.95)return Math.hypot(y-.079,z)<1.1+.375*Math.max(0,x-4)
+ if(x< -5.318)return Math.hypot(y,z)<1.3+.476*(-x-5.3)
+ return x> -5.78&&x<4.43&&Math.hypot(y,z)<1.065
 }
 let lastShadowState=[],floorStale=true
 function shadowChanges(){
  // A camera pan and the motion of a pointer do not change the cast shadow.
- let b=[act.gear,doorTravel,act.flap,act.brake,act.pitch,act.roll,act.yaw,act.canopy,+flightCrew.visible,+sectioned,+coreOnly,+hidWing]
+ let b=[act.gear,doorTravel,act.flap,act.brake,act.pitch,act.roll,act.yaw,act.canopy,+flightCrew.visible,+openPowerplant,+sectioned,+coreOnly,+hidWing]
  if(mode==='cockpit'||pilot||flightCrew.visible)b.push(act.throttle,act.trim,act.dimmer,...Array.from(actuators.keys(),k=>act[k]||0))
  if(b.length!==lastShadowState.length||b.some((a,i)=>Math.abs(a-lastShadowState[i])>.0018)||fly()&&!paused){
   renderer.shadowMap.needsUpdate=floorStale=true;lastShadowState=b
@@ -10220,6 +10698,7 @@ if(!document.fullscreenEnabled)$('expand').hidden=true
 let selectedPart=""
 let mode='',tween=null,labels=true,sectioned=false,streams=false,focused=false,tags=[],hidWing=false,dirty=true
 const params=new URLSearchParams(location.search)
+let openPowerplant=params.get('section')!=='0'
 const transparentPage=params.get('setting')==='transparent'
 document.body.classList.toggle('transparent',transparentPage)
 useHangar=!transparentPage&&params.get('setting')!=='studio'
@@ -10282,6 +10761,7 @@ function special(){
    action(command.power?'Stop engine':'Start engine',null,()=>toggle('power'))
    action('Flow',null,()=>{streams=!streams;flow.visible=streams;if(streams){coreOnly=false;sectioned=true}sectionEngine(sectioned);if(area==='inlet')resetView();else if(!focused)updateTags()},streams)
   }else {
+   action('Section','layers',()=>{openPowerplant=!openPowerplant;visibility();updateTags()},openPowerplant)
    action(hidWing?'Show wing':'Hide wing','plane',()=>{hidWing=!hidWing;visibility();if(focused)resetView();else updateTags()},hidWing)
    action('Systems','sliders',()=>{if(focused)resetView();setTrace(tracing?'':'control')},!!tracing)
    action('Slice',null,()=>chooseSlice('side'))
@@ -10312,7 +10792,8 @@ function visibility(){
  ground.visible=homeView()
  if(sky)sky.visible=fly()
  flow.visible=isolated&&streams
- sectionEngine(isolated&&sectioned)
+ if(!isolated)coreOnly=false
+ sectionEngine((isolated&&sectioned)||(cut&&!slicing&&openPowerplant))
  if(slicing)for(let [,inner] of burners)inner.visible=true
  tailInspection(inspection==='tail'&&openTail)
 }
@@ -10397,7 +10878,9 @@ const tagData={
  ['Jet pipe',[2.42,.25,.3],[.49,.3,2.58],47,-93],
  ['Wing structure',[1.7,.31,3.18],[-.4,3.3,.73],47,103],
  ['Main gear',[.17,-1.23,1.214],[-.778,.24,2.15],-114,8],
- ['Tail structure',[4.064,1.331,.055],[.681,.613,3.029],33,-74]
+ ['Tail structure',[4.064,1.331,.055],[.681,.613,3.029],33,-74],
+ ['Mk V cannons',[-3.321,-.541,.558],[-.615,-.856,2.77],-98,164],
+ ['Battery rack',[-2.102,.648,.22],[.093,.17,1.161],66,-22]
  ],
  engine:[
  ['Compressor',[-.82,.242,.43],[-1.73,.57,1.214],-153,-132],
@@ -10418,7 +10901,7 @@ function updateTags(){
   b.onclick=()=>{
    if(mode==='cutaway'&&i===2){hidWing=true;visibility();special()}
    if(mode==='engine'){coreOnly=text==='Shaft housing'||coreOnly;sectioned=true;sectionEngine(true);special()}
-   aim(v(...pt).add(plane.position).toArray(),dir,33,1.23);focused=true;selectedPart=text;describePart();updateTags();dirty=true
+   aim(v(...pt).add(plane.position).toArray(),dir,33,text==='Mk V cannons'?1.5:1.23);focused=true;selectedPart=text;describePart();updateTags();dirty=true
   }
   p.append(l,b);tags.push({b,l,pos:v(...pt),dx,dy})
  }
@@ -10497,9 +10980,12 @@ function mechanics(dt){
  turbineLight.intensity=sim.burning?.093+.314*(sim.rpm/12300)**1.78:.083*glow
  if(mode==='engine')panelBounce.intensity=cabinLamp.intensity=turbineLight.intensity=0
  hot.emissiveIntensity=sim.burning?.47+4.3*(sim.rpm/12300)**1.92:0
- flameTex.offset.y-=dt*(.23+sim.rpm*.000039)
+ if(sim.burning){
+  fireTime.value=(fireTime.value+dt*(.76+sim.rpm*.000194))%3600
+  flameTex.offset.y=(flameTex.offset.y-dt*(.64+sim.rpm*.000124))%1
+ }
  if(flow.visible){
-  streamTime+=dt*sim.rpm/17000
+  streamTime+=dt*(previewSpin?.092:sim.rpm/17000)
   for(let [pt,path,t] of airLines){
    let k=(t+streamTime)%1
    pt.position.copy(path.getPointAt(k));pt.material.color.setHex(k<.41?0x4fceff:k<.76?0xff9224:0xffdb92)
@@ -10530,6 +11016,8 @@ function meter(el,items){
  if(el.innerHTML!==code)el.innerHTML=code
 }
 const facts={
+ 'Mk V cannons':['Four recessed Hispano Mk V positions sit below the intake. The guns were documented on Prototype 04. Their installation here is a reconstruction. The holes on the intake divider are separate.',()=>'4 × 20 mm'],
+ 'Battery rack':['Two cases hang below the rear cockpit deck, clear of the intake. The electrical trace follows the leads through the bulkheads. This placement is reconstructed.',()=>sim.volt.toFixed(1)+' V  ·  '+Math.round(sim.charge*100)+'%'],
  'Inlet duct': ['The intake divides around the cockpit. Both ducts feed the compressor.',()=>Math.round(sim.speed)+' km/h'],
  'Flight deck':['The throttle lever, control column, dials and gear lights follow the simulation.',()=>Math.round(act.throttle*100)+'% power'],
  'Nene II':['The turbine and centrifugal impeller turn on a common shaft. Select Engine for a section view.',()=>Math.round(sim.rpm).toLocaleString('en-US')+' rpm'],
@@ -10576,10 +11064,13 @@ function draw(now){
  if(tween)interpolate(now)
  if(!pilot){cam.up.set(0,1,0);controls.update(dt)}
  const rotatingView=rotorInSight()
- const rotorDue=rotatingView&&(!previewSpin||!lightBuild||now-lastRotorDraw>=32)
+ const rotorDue=rotatingView&&now-lastRotorDraw>=(lightBuild?31:13)
  if(dirty||tween||moving||travel||(!paused&&fly())||tracing||rotorDue||wasMotion||dragFrames){
-  if(rotatingView)lastRotorDraw=now
-  mechanics(paused?0:dt)
+  // Rotor angles use the physics clock. Keep gas textures and tracer
+  // travel on elapsed time as well when frames are rate limited.
+  const frameDt=rotatingView?Math.min(.24,Math.max(dt,(now-lastRotorDraw)*.001)):dt
+  lastRotorDraw=now
+  mechanics(paused?0:frameDt)
   if(fly())sky.position.copy(cam.position)
   let distance=cam.position.distanceTo(controls.target)
   cam.near=distance>10?Math.min(.9,(distance-9)*.04):.009;cam.far=Math.max(160,distance+40);cam.updateProjectionMatrix()

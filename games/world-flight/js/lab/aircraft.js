@@ -1,12 +1,13 @@
 import * as T from 'three';
 import {Jet,loadJet} from '../fly/jet.js';
-import {loadAD1} from '../fly/ad1.js?v=fleet49';
+import {loadAD1} from '../fly/ad1.js?v=fleet50';
 import {FINE} from '../fly/finish.js';
 import {vec} from './metal.js';
 import {install} from './installation.js';
 import {livePanel} from './panel.js';
 import {canopy} from './canopy.js';
 import {landing} from './undercarriage.js';
+import {engraving} from './engraving.js';
 
 // Strip only the old sealed display models at their station planes. Keep
 // the original lips, backs of the intakes and bronze tailpipe rims.
@@ -45,15 +46,15 @@ function kind(n,ad){
     if(n.startsWith('AD1Wing'))return 2;
     if(/AD1(Pod|Duct)/.test(n))return 3;
     if(n==='AD1White')return 4;
-    if(/AD1(Glass|Cockpit)/.test(n))return 5;
-    if(/AD1(Dark|Screw|Yellow|Steel)$/.test(n))return 6;
+    if(n==='AD1Cockpit')return 5;
+    if(/AD1(Dark|Screw|Steel)$/.test(n))return 6;
   }else{
     if(n==='KatyPaint')return 1;
     if(n==='KatyPaintWing'||/^Katy_\w+_rnd$/.test(n))return 2;
     if(n==='KatyPaintFin')return 4;
     if(/^Katy_(red_mark|white_mark|yellow_mark|navy|black|white)$/.test(n))return 7;
-    if(/Katy(Glass|FrameAlu|_interior|_sealant)/.test(n))return 5;
-    if(/Katy(_seam|Silver|_steel|_alu|_black|_white|Tape|_dark)$/.test(n))return 6;
+    if(n==='Katy_interior')return 5;
+    if(/Katy(_seam|Silver|_steel|_alu|Tape|_dark|_brass|_ceramic|_chrome|_rubber|_wood)$/.test(n))return 6;
   }
   return 0;
 }
@@ -67,14 +68,12 @@ function skinShader(mat,cut,key,ad,depth){
     if(kind<1.5) return p.x>.48 && p.x<10.49 && p.y<edge;
     if(kind<2.5) return (p.y<edge || length(p.xy-vec2(6.16,0.))<.368) && (n.z>-.3||p.z>.957 || length(p.xy-vec2(6.16,0.))<.368);
     if(kind<3.5) return (p.y<edge-.59 && p.x>5.83 && p.x<7.41);
-    if(kind<4.5) return p.x<3.75?p.y<edge:(p.x<7.1 && (length(p.xy-vec2(6.16,0.))<.327 && p.z>.775 || (p.y<edge&&abs(p.y)<.54)));
-    if(kind<5.5) return p.y<edge;
+    if(kind<4.5) return p.x<3.75?false:(p.x<7.1 && (length(p.xy-vec2(6.16,0.))<.327 && p.z>.775 || (p.y<edge&&abs(p.y)<.54)));
     return (p.y<edge && p.z>.265 && p.x>1.46 && p.x<9.8 && (abs(p.y)<.39 || p.y<edge-.59));
   `:`
     if(kind<1.5) return p.x>.317 && p.x<4.46 && p.y<edge;
     if(kind<2.5) return p.y<edge && (n.z>-.25||p.z>1.13||abs(p.y)<.489);
     if(kind<4.5) return p.y<edge;
-    if(kind<5.5) return p.y<edge;
     return p.y<edge && (p.z>1.506 || (p.x>.295 && p.z>1.007 && (abs(p.y)<.353 || p.z>1.122)));
   `;
   mat.onBeforeCompile=function(shader,renderer){
@@ -84,21 +83,57 @@ function skinShader(mat,cut,key,ad,depth){
     varying vec3 lPos,lNorm;`).replace('#include <project_vertex>',`#include <project_vertex>
     lPos=(modelMatrix*vec4(transformed,1.)).xyz; lNorm=mat3(modelMatrix)*normal;`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-    varying vec3 lPos,lNorm; uniform float labSkin;uniform vec2 accessPlane;
+    varying vec3 lPos,lNorm; uniform float labSkin;uniform vec3 accessPlane;
     bool removePanel(vec3 p,vec3 n,float kind,float edge){
+      // The original packs batch cockpit metal and exterior fittings
+      // together. Keep the seat pan, floor, switchgear and the far wall.
+      if(kind>4.5 && kind<5.5){
+        ${ad?`return p.y<-.188 && p.z>.207+(p.x-2.6)*.033 && (p.x<2.525 || p.x>3.298 || p.z>(p.x<2.84?.486:.308));`:`return p.y<edge;`}
+      }
+      ${ad?`
+      if(kind>5.5&&kind<6.5&&p.x<3.72)return false;
+      if(kind>3.5&&kind<4.5&&p.x>8.77){
+        // Preserve the hinged controls. The near side of the fin and the
+        // upper stabilizer skin separate along the fixed spars.
+        if(p.x>10.804 || (p.x>10.237 && p.z>1.45 && p.z<2.03))return false;
+        if(accessPlane.x>1.5)return true;
+        return p.y<edge && (p.z>.985 || abs(p.y)<.061);
+      }`:`
+      // Preserve the entire fairing, locking collar, 49B marking and tail
+      // light. The small removable fairing is carried on the aft fin post.
+      if(p.x>4.154 && p.x<4.56 && length(vec2(p.y,p.z-1.5+.2*(p.x-4.16)))<.061)return false;
+      if(kind>6.5 && p.x<2.29){
+        if(p.x<.31)return accessPlane.x>1.5;
+        return p.z>1.32 && p.z<1.46 && abs(p.y)>.198 && (p.y<edge || !gl_FrontFacing || accessPlane.x>1.5);
+      }
+      if(kind>5.5 && kind<6.5 && p.x<2.28){
+        if(p.x>.588 && p.x<1.45 && p.z>1.40 && abs(p.y)>.073 && p.x<.924+.97*(p.z-1.43))return p.y<edge||accessPlane.x>1.5;
+        if(p.x<.732&&p.x>.287&&p.z>1.038&&abs(p.y)>.039)return p.y<edge||accessPlane.x>1.5;
+        if(p.x<.732&&p.x>.287&&p.z>1.34)return p.y<edge||accessPlane.x>1.5;
+        if(p.x>.737 && p.z<1.555 && abs(p.y)<.30)return false;
+      }
+      `}
       ${ad?'':'if(p.x>2.318&&p.z>1.526&&p.x<4.263+.337*(p.z-1.54)&&kind>5.5)return p.y<edge || accessPlane.x>1.5||!gl_FrontFacing;'}
       if(kind>6.5)return p.x>${ad?'3.77':'2.29'}&&(p.y<edge||!gl_FrontFacing||accessPlane.x>1.5);
       if(accessPlane.x>1.5){
         if(kind<3.5)return true;
         if(kind<4.5)return ${ad?'(p.x<7.1&&p.x>3.8)':'true'};
-        if(kind<5.5)return p.z<${ad?'.58':'1.55'};
         return p.z>${ad?'.28':'1.01'} && p.x>.38;
       }
       ${condition}
     }`).replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
     ${ad?'':'if(lPos.x>3.83&&lPos.x<4.32&&labSkin<4.5&&length(lPos.yz-vec2(0.,1.198))<mix(.125,.073,smoothstep(4.12,4.303,lPos.x)))discard;'}
+    ${ad?'':`
+    // End the original skin and cockpit liner on the superellipse that
+    // carries the inlet around the seat. Use the same bore for shadow rays.
+    if(lPos.x>1.994&&lPos.x<2.516&&abs(lPos.z-1.164)<.136){
+      float h=smoothstep(2.005,2.496,lPos.x);
+      vec2 center=vec2(.4462-.201*h,1.135+.059*h);
+      vec2 q=abs(vec2(abs(lPos.y),lPos.z)-center)/vec2(.076-.018*h,.076+.009*h);
+      if(dot(q*q,sqrt(q))<1.017)discard;
+    }`}
     if(abs(accessPlane.x)>.5 && labSkin>6.5 && !gl_FrontFacing)discard;
-    if(accessPlane.x>.5&&removePanel(lPos,lNorm,labSkin,accessPlane.y))discard;`);
+    if(accessPlane.x>.5&&lPos.x<accessPlane.z&&removePanel(lPos,lNorm,labSkin,accessPlane.y))discard;`);
     if(!depth)shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
       #include <alphatest_fragment>
       if(abs(accessPlane.x)>.5&&labSkin<4.5&&!gl_FrontFacing)
@@ -106,7 +141,7 @@ function skinShader(mat,cut,key,ad,depth){
       `).replace('#include <opaque_fragment>',`
       if(accessPlane.x>.5&&accessPlane.x<1.5&&labSkin<1.5){
         if(!gl_FrontFacing)outgoingLight*=.78;
-        float rim=abs(lPos.y-accessPlane.y);
+        float rim=min(abs(lPos.y-accessPlane.y),lPos.y<accessPlane.y?abs(lPos.x-accessPlane.z):20.);
         if(rim<.0032)outgoingLight=mix(outgoingLight,vec3(.42,.113,.044),.74);
       }
       #include <opaque_fragment>`);
@@ -144,24 +179,32 @@ function cutEdges(scene){
 }
 export async function loadAircraft(stage,plant,mats,progress){
   const {scene,renderer,lite}=stage,ad=plant.twin;
-  FINE.on=!lite;
+  if(!stage.source)FINE.on=!lite;
   // Use the existing detailed cockpit on touch as well. The smaller meshes
   // decimate fine legends. Only select them for the lowest tier.
   const lod=stage.software||lite&&(navigator.hardwareConcurrency<=4||navigator.deviceMemory<=4)?'lo':'hi';
   let jet;
-  if(ad){jet=new Jet();await loadAD1(jet,lod,progress)}
+  if(stage.source){
+    jet=new Jet();jet.sectionOnly=true;
+    jet.addModel('display',stage.source.forInspection(jet));
+  }
+  else if(ad){jet=new Jet();await loadAD1(jet,lod,progress)}
   else jet=await loadJet(lod,undefined,progress);
   if(new URLSearchParams(location.search).has('test'))performance.mark('asset');
   const model=jet.active,body=model.model;
-  const cut={value:new T.Vector2(0,0)},depths=new Map(),painted=new Set();
+  if(model.lod==='lo')await engraving(model,ad);
+  const cut={value:new T.Vector3(0,0,20)},depths=new Map(),painted=new Set();
   body.matrix.identity();body.matrixWorldNeedsUpdate=true;scene.add(body);
   const remove=[];
   body.traverse(o=>{if(o.isShadowProxy)remove.push(o)});
   for(const o of remove){o.geometry.dispose();o.removeFromParent()}
   clearPassages(body,ad);
+  const trim=ad?{AD1Seat:mats.clothBack,AD1Leather:mats.hidePiping,AD1Cockpit:mats.paintedTub}:
+    {Katy_leather:mats.saddle,Katy_webbing:mats.webbing,Katy_interior:mats.greyGreen,Katy_panelblack:mats.dash};
   body.traverse(o=>{
     o.layers.set(0);
     if(!o.isMesh)return;
+    if(trim[o.name])o.material=trim[o.name];
     const m=o.material;
     o.castShadow=!m.transparent&&!m.polygonOffset;
     o.receiveShadow=!m.transparent;
@@ -193,12 +236,12 @@ export async function loadAircraft(stage,plant,mats,progress){
   const gear=landing(stage,model,plant,mats);
   const edge=cutEdges(scene);
   const plane=new T.Plane(vec(0,1,0),50);
-  renderer.clippingPlanes=[plane];
+  if(!stage.source)renderer.clippingPlanes=[plane];
   function update(v,h){
     const slice=v.mode==='cutaway'&&v.axis;
     edge.value=slice&&v.edges?.00136:0;
     const opening=v.mode==='cutaway'&&!slice;
-    cut.value.set(opening?(v.bare?2:1):slice?-1:0,0);
+    cut.value.set(opening?(v.bare?2:1):slice?-1:0,0,v.reveal??20);
     if(slice){
       const f=v.depth;
       if(v.axis==='side')plane.setComponents(0,1,0,(.5-f)*(ad?1.85:1.34));
@@ -216,5 +259,13 @@ export async function loadAircraft(stage,plant,mats,progress){
     hood.update(plant.canopy,v.mode);
     parts.update(v,h,plane);gear.update(v);
   }
-  return {jet,model,body,parts,panel,hood,gear,update,plane,cut};
+  function sight(){
+    // Exterior views through the aft pipe or intake, including close-ups
+    // from inside. A broadside photograph of a parked plane can still idle.
+    const {x,y,z}=stage.cam.position;
+    if(ad)return Math.hypot(Math.abs(y)-.66,z-.43)<.271+Math.abs(x-6.49)*.49;
+    const inlet=x<2.11&&Math.hypot(Math.abs(y)-.437,z-1.135)<.24+Math.max(2.1-x,0)*.54;
+    return inlet || x>2.7&&Math.hypot(y,z-1.198)<.34+Math.max(x-4.15,0)*.47;
+  }
+  return {jet,model,body,parts,panel,hood,gear,update,plane,cut,sight};
 }

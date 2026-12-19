@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
 import { grab, fetchBin, clearMaterial } from './jet.js';
-import { NOISE, FINE, GLOSS, finish } from './finish.js';
+import { NOISE, FINE, GLOSS, POLISH, finish } from './finish.js';
 import { shadowProxies } from './merge.js';
 
 const MODEL_V = 4;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
@@ -114,6 +114,11 @@ function paintParts(kind, C, fine = false) {
       float bSoot = smoothstep( ${f(P2.x1 - 0.05)}, ${f(P2.x1 + 0.9)}, vKp.x ) * ( 1.0 - smoothstep( 0.05, 0.26, abs( vKp.z - ${f(P2.z + 0.02)} ) ) ) * smoothstep( 0.10, 0.24, abs( vKp.y ) )
         * ( 0.10 + 0.16 * kvn( vKp * vec3( 1.8, 21.0, 21.0 ) ) ) * ( 1.0 - 0.6 * smoothstep( 9.4, 10.9, vKp.x ) );
       ${dirt('( bBelly + bSoot ) * ( 1.0 - bBlue * 0.5 )')}` + SKIN_H('bSeam', fine);
+    if(fine)p.color+=/* glsl */`
+      float stripeEdge=min(abs(vBh),abs(vBl));
+      float beadRidge=exp(-stripeEdge*888.)*qsee(vKp,.003);
+      kH+=.000042*bBlue+.000034*bGold+.000038*beadRidge;
+      diffuseColor.rgb*=1.-beadRidge*(.087+.31*gPeel);`;
     p.rough = SKIN_R('bSeam', fine) + ' roughnessFactor = clamp( roughnessFactor + 1.6 * ( bBelly + bSoot ), 0.05, 1.0 );';
     p.normal = SKIN_BUMP;
   } else if (kind === 'wing') {
@@ -144,6 +149,12 @@ function paintParts(kind, C, fine = false) {
       diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.80, 0.74, 0.62 ), pHot * ( 0.35 + 0.4 * kvn( vKp * vec3( 4.5, 27.0, 27.0 ) ) ) );
       float pLip = ( 1.0 - smoothstep( ${f(P.x0)}, ${f(P.x0 + 0.05)}, vKp.x ) ) * 0.10;
       ${dirt('pLip')}` + SKIN_H('pSeam', fine);
+    if(fine)p.color+=/* glsl */`
+      float drumDistance=min(abs(vKp.x-${f(P.seams[0])}),abs(vKp.x-${f(P.seams[1])}));
+      float lipRim=exp(-abs(drumDistance-.0024)*1373.)*qsee(vKp,.005);
+      float dustEdge=(1.-smoothstep(.0013,.017,drumDistance))*(.14+gFilm);
+      kH+=.000133*lipRim-.000086*dustEdge;
+      diffuseColor.rgb*=1.-.137*dustEdge+.039*lipRim;`;
     p.rough = SKIN_R('pSeam', fine) + ' roughnessFactor = clamp( roughnessFactor + 0.30 * pHot, 0.05, 1.0 );';
     p.normal = SKIN_BUMP;
   } else {
@@ -151,6 +162,22 @@ function paintParts(kind, C, fine = false) {
     p.color = SKIN_H('0.0', fine);
     p.rough = SKIN_R('', fine);
     p.normal = SKIN_BUMP;
+  }
+  if (fine) {
+    // Subtle cloth print-through beneath the gel coat. Use airframe axes
+    // and fade the yarn crossing before it can alias in wide-angle shots.
+    const field = kind==='body'?'bSeam':kind==='wing'?'wSeam':kind==='pod'?'pSeam':'0.';
+    p.color += /* glsl */`
+      vec2 weaveP=vec2(vKp.x+.173*vKp.z, vKp.y+.774*vKp.z+.104*vKp.x);
+      float resolving=qsee(vKp,.00194);
+      vec2 tow=sin(weaveP*vec2(3459.,3353.)+.38*sMid+.32*gPeel);
+      float meshPrint=resolving*(tow.x+tow.y+.77*tow.x*tow.y)*(.34+.66*sMid);
+      float gasket=${field}*(.557+.443*gFilm);
+      float wick=4.*${field}*(1.-${field})*knear(vKp);
+      kH+=.000008*meshPrint+.00005*wick;
+      diffuseColor.rgb*=1.+.026*meshPrint-.174*gasket-.044*wick;`;
+    p.rough+='roughnessFactor=clamp(roughnessFactor+.028*meshPrint+.085*wick+.16*gasket,.072,.922);';
+    p.emissive=POLISH;
   }
   return p;
 }
@@ -193,6 +220,7 @@ function fitCrew(geo,name){
 class AD1Model {
   constructor(man, buf, lod, jet) {
     this.lod = lod; this.frame = man.frame;
+    this.forInspection = owner => new AD1Model(man, buf, lod, owner);
     this.model = new THREE.Group(); this.model.name = 'ad1-' + lod;
     // Blender (aft, starboard, up) -> body (starboard, up, aft), about its own balance point
     const cg = man.frame.cg;
@@ -216,6 +244,7 @@ class AD1Model {
     const [b0, b1] = man.bbox, sx = (b1[0] - b0[0]) / 65535, sy = (b1[1] - b0[1]) / 65535, sz = (b1[2] - b0[2]) / 65535;
     const mats = man.materials.map((m) => this.material(m, man.consts));
     for (const g of man.groups) {
+      if (g.pilot && jet.sectionOnly) continue;
       const q = new Uint16Array(buf, g.pos, g.verts * 3), pos = new Float32Array(g.verts * 3);
       for (let i = 0; i < g.verts; i++) { pos[i * 3] = b0[0] + q[i * 3] * sx; pos[i * 3 + 1] = b0[1] + q[i * 3 + 1] * sy; pos[i * 3 + 2] = b0[2] + q[i * 3 + 2] * sz; }
       const geo = new THREE.BufferGeometry();
@@ -236,7 +265,7 @@ class AD1Model {
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
     // drawn in the aircraft's own pass (layer 1) only; its shadow is cast by stand-ins, one for each group of parts
     // that moves together (merge.js says why)
-    shadowProxies(this.model, [...Object.values(this.parts).map((p) => p.pivot), this.pilot]);
+    if (!jet.sectionOnly) shadowProxies(this.model, [...Object.values(this.parts).map((p) => p.pivot), this.pilot]);
     this.model.traverse((o) => { if (!o.isShadowProxy) o.layers.set(1); });
   }
 

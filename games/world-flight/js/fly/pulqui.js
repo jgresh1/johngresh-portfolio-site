@@ -10,7 +10,7 @@ import { poseAviator } from './pulqui-crew.js?v=pu46';
 import { ShadowProxy } from './merge.js';
 
 export const PULQUI_VIEW = { dist: 18.35, height: 3.84, min: 9.5, size: 1.98, trackingShot: true };
-export const PULQUI_VERSION = 2;
+export const PULQUI_VERSION = 3;
 const D = Math.PI / 180, TAU = Math.PI * 2;
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const body = new THREE.Matrix4().makeBasis(Z, X, Y);
@@ -53,9 +53,14 @@ function geometry(g, bytes, palette) {
   if (g.uv) attr('uv', vectors(bytes, g.uv, n), 2);
   const data = new Uint8Array(n * 4), paint = new Uint8Array(n * 3);
   const mid = g.mat == null ? null : unpack(bytes, g.mat, n, Uint16Array);
+  const tone = g.tone == null ? null : unpack(bytes, g.tone, n, Uint8Array);
   for (let i = 0; i < n; ++i) {
     const p = palette[mid ? mid[i] : g.m];
     paint[i*3] = p[0]; paint[i*3+1] = p[1]; paint[i*3+2] = p[2];
+    if(tone){
+      const gain=Math.sqrt(tone[i]/176);
+      for(let j=0;j<3;j++)paint[i*3+j]=Math.min(255,Math.round(p[j]*gain));
+    }
     data[i*4] = p[3]; data[i*4+1] = p[4]; data[i*4+2] = p[5]; data[i*4+3] = p[6];
   }
   attr('color', paint, 3, true);
@@ -89,7 +94,11 @@ async function texture(bytes, rec) {
 const finishShader = (cut, fine, running) => ({
   vertPars: `attribute vec4 finish; varying vec4 pFinish; varying vec3 pLocal;
     ${cut ? 'attribute float sectionDistance; varying float pSection;' : ''}`,
-  vert: `pLocal = position; pFinish = finish; ${cut ? 'pSection = sectionDistance;' : ''}`,
+  vert: `pLocal = position;
+    #ifdef USE_INSTANCING
+      pLocal=(instanceMatrix*vec4(position,1.)).xyz;
+    #endif
+    pFinish = finish; ${cut ? 'pSection = sectionDistance;' : ''}`,
   fragPars: `${fine ? NOISE : ''}
     varying vec4 pFinish; varying vec3 pLocal;
     ${cut ? 'varying float pSection;' : ''}
@@ -119,6 +128,18 @@ const finishShader = (cut, fine, running) => ({
       float broad = kfbm(pLocal * 3.9) - .5;
       float patina = kfbm(pLocal * 95.) - .5;
       pNoise = (broad + .37*patina) * (.24 + .52*pFinish.g + .57*puMotor);
+      if(puMotor>.5){
+        float footprint=length(fwidth(pLocal));
+        float visible=1.-smoothstep(.00061,.0043,footprint);
+        float grain=(kvn(pLocal*691.)-.5)*visible;
+        float roll=(kvn(pLocal*vec3(1481.,20.,28.))-.5)*visible;
+        pNoise+=.47*grain+.391*roll;
+        if(pMark==83.||pMark==81.||pMark==82.){
+          float oxide=sin(39.*pLocal.x+1.21*patina+.36*grain+2.3*broad);
+          diffuseColor.rgb*=mix(vec3(1.08,.89,.694),vec3(.801,.864,1.134),smoothstep(-.26,.958,oxide));
+          diffuseColor.rgb*=1.+.163*patina+.158*grain;
+        }
+      }
       // Close views show woven fibres on the harness and small pebbles
       // in the gloves and leather seat. Fade when the weave is subpixel.
       if (pMark==79. || pMark==80.) {
@@ -337,17 +358,22 @@ class PulquiModel {
         cache.set(key, m); this.materials.push(m);
       }
       const geo = geometry(g, bytes, palette);
-      const mesh = new THREE.Mesh(geo, m);
+      const mesh = g.copies ? new THREE.InstancedMesh(geo,m,g.copies.length) : new THREE.Mesh(geo, m);
+      if(g.copies){
+        const mx=new THREE.Matrix4();
+        g.copies.forEach((pose,j)=>mesh.setMatrixAt(j,mx.fromArray(pose)));
+        mesh.computeBoundingSphere();
+      }
       const r = this.joints[g.anchor];
       mesh.name = 'Pulqui:' + kind; mesh.receiveShadow = !clear && !inside; mesh.castShadow = false;
       if (running) mesh.renderOrder=3;
       if (clear) { this.glass.push(mesh); mesh.renderOrder = inside ? 17 : 20; }
       (r?.pivot || this.model).add(mesh);
-      if (!running && !clear && !inside && !['lines','well','duct','intake'].includes(kind)) shadow(mesh);
+      if (!g.copies && !running && !clear && !inside && !['lines','well','duct','intake'].includes(kind)) shadow(mesh);
       if (r?.key === 'attitude' && geo.attributes.uv) {
         this.horizon = geo.attributes.uv; this.horizonBase = this.horizon.array.slice();
       }
-      const exposed = kind === 'engine' && (g.bits & 2) ? exposedEngine(geo, !!r) : null;
+      const exposed = kind === 'engine' && (g.bits & 2) && !g.copies ? exposedEngine(geo, !!r) : null;
       if (exposed) {
         // The upper chase view cannot see through either opening. Recheck
         // per camera because the floor reflection sees the belly too.
@@ -363,7 +389,7 @@ class PulquiModel {
           geo.setDrawRange(0, count);
         };
       }
-      this.batches.push({ g, mesh, r, exposed }); this.tris += g.t;
+      this.batches.push({ g, mesh, r, exposed }); this.tris += g.t*(g.copies?.length||1);
     }
     this.head = this.crewRig.head;
     poseAviator(THREE, this.crewRig, 0, 0, .24, 0, 0, 0);
@@ -385,7 +411,7 @@ class PulquiModel {
     for (const {g, mesh, r, exposed} of this.batches) {
       const k = g.kind;
       let show = (g.bits & mask) !== 0;
-      let count = g.t;
+      let count = g.t*(g.copies?.length||1);
       if (exposed) {
         if (mask === 1) {
           count = (gear > .002 ? exposed.bay : exposed.inlet) / 3;

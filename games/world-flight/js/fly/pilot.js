@@ -264,8 +264,9 @@ export function buildPilot(hands) {
   const GRIP = {
     // right hand on the stick: the grip leans a little forward; knuckles forward and outboard, thumb over the top
     1: { G: P(1.792, 0, 1.372), axis: v3(0.28, 0.96, 0), out: v3(0.72, 0, 0.69), E: P(1.985, 0.181, 1.342), thumb: v3(-0.016, 0.060, -0.012), barR: 0.0185 },
-    // left hand on the throttle: palm down on the handle, knuckles up and forward, thumb underneath
-    [-1]: { G: P(1.712, -0.240, 1.392), axis: v3(0, 0, 1), out: v3(0.55, 0.83, 0), E: P(1.972, -0.183, 1.345), thumb: v3(-0.034, -0.012, 0.03), barR: 0.019 },
+    // The palm bears on the inboard half of the 38 mm knob. Keep the
+    // little finger and the gauntlet inside the curved wall of the tub.
+    [-1]: { G: P(1.712, -0.2265, 1.39), axis: v3(0, 0, 1), out: v3(0.55, 0.83, 0), E: P(1.972, -0.183, 1.345), thumb: v3(-0.034, -0.012, 0.03), barR: 0.019 },
   };
   for (const sz of [1, -1]) {
     const K = GRIP[sz], S = P(2.085, sz * 0.146, 1.493), E = K.E;

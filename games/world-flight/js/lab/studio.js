@@ -1,3 +1,4 @@
+import {wake} from '../fly/wake.js';
 import * as T from 'three';
 import {vec,PI as pi} from './metal.js';
 import {ATMO} from '../atmo.js';
@@ -6,9 +7,9 @@ import {economyLighting} from './fallback.js';
 // compiles a second lighting pipeline and renders the entire cube mip
 // chain on the first visit. The file contains three radiance planes and
 // a shared exponent per texel, in Three's packed CubeUV layout.
-async function lightStage(scene){
+export async function lightStage(scene,signal){
   const url=new URL('../../assets/inspect/light.cubez',import.meta.url);
-  const response=await fetch(url);
+  const response=await fetch(url,{signal});
   if(!response.ok)throw new Error('Studio reflection map unavailable');
   const w=768,h=1024,n=w*h;
   const decoded=response.body.pipeThrough(new DecompressionStream('deflate'));
@@ -25,6 +26,7 @@ async function lightStage(scene){
     texels[dst++]=lookup[k+data[n*2+i]];
     texels[dst++]=0x3c00;
   }
+  if(signal?.aborted)return null;
   const env=new T.DataTexture(texels,w,h,T.RGBAFormat,T.HalfFloatType);
   env.mapping=T.CubeUVReflectionMapping;env.colorSpace=T.LinearSRGBColorSpace;
   env.magFilter=env.minFilter=T.LinearFilter;env.needsUpdate=true;
@@ -55,31 +57,7 @@ const colorPass=new T.ShaderMaterial({
      vec4 p=invProj*vec4(u*2.-1.,sampleZ(u)*2.-1.,1.);
      return p.xyz/p.w;
     }
-    float turbulence(vec2 p){
-      vec2 i=floor(p),f=fract(p);
-      f=f*f*(3.-2.*f);
-      return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
-    }
-    // Project the viewing ray onto the centreline of each hot wake. A
-    // foreground part of the aircraft masks the distortion just as it masks
-    // the exhaust itself. This only offsets the 3D image, never the dials/UI.
-    vec2 refractWake(vec3 p,vec4 outlet,float level){
-      if(level<.006)return vec2(0.);
-      vec3 ray=normalize(p),n=outlet.xyz;
-      float q=dot(ray,jetAxis),depth=dot(ray,n);
-      float u=clamp((q*depth-dot(jetAxis,n))/max(.0001,1.-q*q),0.,outlet.w*19.);
-      float d=depth+q*u;
-      if(d<.015||d>length(p)+.12*outlet.w)return vec2(0.);
-      vec3 off=ray*d-n-jetAxis*u;
-      float r=outlet.w+.102*u;
-      float edge=dot(off,off)/(r*r);
-      if(edge>=1.)return vec2(0.);
-      float f=u/outlet.w,blend=(1.-smoothstep(.13,1.,edge))*(1.-smoothstep(3.8,19.,f));
-      vec2 uv=off.xy/r*4.2+vec2(f*.82-thermal.z*(14.+level*12.),thermal.z*2.3);
-      vec2 t=vec2(turbulence(uv),turbulence(uv*1.22+5.9))-.5;
-      t+=.45*(vec2(turbulence(uv*2.75),turbulence(uv*3.3-3.1))-.5);
-      return px*clamp(2.65*r/d*430.,1.3,8.)*level*blend*t;
-    }
+    ${wake}
     float obscurance(vec3 p){
      vec3 vx=at(tc+vec2(px.x,0.))-p,rx=p-at(tc-vec2(px.x,0.));
      vec3 vy=at(tc+vec2(0.,px.y))-p,ry=p-at(tc-vec2(0.,px.y));
@@ -111,7 +89,7 @@ const colorPass=new T.ShaderMaterial({
      vec4 raw=pixelAt(tc);
      if(thermal.x+thermal.y>.006){
       vec3 view=at(tc);
-      vec2 shift=refractWake(view,jet0,thermal.x)+refractWake(view,jet1,thermal.y);
+      vec2 shift=refractWake(view,jet0,thermal.x,px)+refractWake(view,jet1,thermal.y,px);
       if(dot(shift,shift)>1e-12)raw=mix(raw,pixelAt(tc+shift),.88);
      }
      vec3 c=raw.rgb/max(.001,raw.a);

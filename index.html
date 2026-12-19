@@ -399,20 +399,54 @@
 <link rel="preload" as="image" href="./assets/title/wide.jpg?v=pu46" media="(min-aspect-ratio: 6/5)">
 <link rel="preload" as="image" href="./assets/title/tall.jpg?v=pu46" media="(max-aspect-ratio: 6/5)">
 <script type="importmap">
-{ "imports": {
-  "./js/fly/jet.js": "./js/fly/jet.js?v=fleet49",
-  "three": "./vendor/three.module.js",
-  "three/addons/": "./vendor/addons/"
-} }
+{
+  "imports": {
+    "./js/fly/jet.js": "./js/fly/jet.js?v=fleet50",
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/",
+    "./js/lab/accessories.js": "./js/lab/accessories.js?v=fleet50",
+    "./js/lab/aircraft.js": "./js/lab/aircraft.js?v=fleet50",
+    "./js/lab/canopy.js": "./js/lab/canopy.js?v=fleet50",
+    "./js/lab/cells.js": "./js/lab/cells.js?v=fleet50",
+    "./js/lab/cinema.js": "./js/lab/cinema.js?v=fleet50",
+    "./js/lab/engraving.js": "./js/lab/engraving.js?v=fleet50",
+    "./js/lab/fixtures.js": "./js/lab/fixtures.js?v=fleet50",
+    "./js/lab/frame.js": "./js/lab/frame.js?v=fleet50",
+    "./js/lab/heat.js": "./js/lab/heat.js?v=fleet50",
+    "./js/lab/installation.js": "./js/lab/installation.js?v=fleet50",
+    "./js/lab/lod.js": "./js/lab/lod.js?v=fleet50",
+    "./js/lab/metal.js": "./js/lab/metal.js?v=fleet50",
+    "./js/lab/plant.js": "./js/lab/plant.js?v=50",
+    "./js/lab/reduction.js": "./js/lab/reduction.js?v=fleet50",
+    "./js/lab/rotating-group.js": "./js/lab/rotating-group.js?v=fleet50",
+    "./js/lab/studio.js": "./js/lab/studio.js?v=fleet50",
+    "./js/lab/surface-field.js": "./js/lab/surface-field.js?v=fleet50",
+    "./js/lab/turbines.js": "./js/lab/turbines.js?v=fleet50",
+    "./js/lab/viewer.js": "./js/lab/viewer.js?v=50",
+    "./js/fly/ad1.js": "./js/fly/ad1.js?v=fleet50",
+    "./js/fly/film.js": "./js/fly/film.js?v=fleet50",
+    "./js/fly/finish.js": "./js/fly/finish.js?v=fleet50",
+    "./js/fly/flight.js": "./js/fly/flight.js?v=fleet50",
+    "./js/fly/inlet.js": "./js/fly/inlet.js?v=fleet50",
+    "./js/fly/pulqui.js": "./js/fly/pulqui.js?v=pu50",
+    "./js/fly/sound.js": "./js/fly/sound.js?v=fleet50",
+    "./js/fly/optics.js": "./js/fly/optics.js?v=fleet50",
+    "./js/fly/wake.js": "./js/fly/wake.js?v=fleet50",
+    "./js/atmo.js": "./js/atmo.js?v=fleet50",
+    "./js/lab/air-lines.js": "./js/lab/air-lines.js?v=fleet50",
+    "./js/lab/cabin.js": "./js/lab/cabin.js?v=fleet50",
+    "./js/fly/pilot.js": "./js/fly/pilot.js?v=fleet50"
+  }
+}
 </script>
 <!-- the two big files of the 3D library are asked for at once, not when the program gets round to them -->
 <link rel="modulepreload" href="./vendor/three.module.js">
 <link rel="modulepreload" href="./vendor/three.core.js">
-<link rel="modulepreload" href="./js/app.js?v=fleet49">
-<link rel="modulepreload" href="./js/fly/pulqui.js?v=pu47">
+<link rel="modulepreload" href="./js/app.js?v=fleet50">
+<link rel="modulepreload" href="./js/fly/pulqui.js?v=pu50">
 <link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.json?v=4">
 <link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.json?v=5">
-<link rel="preload" as="fetch" crossorigin href="./assets/pulqui/pulqui-lo.bin.gz?v=2">
+<link rel="preload" as="fetch" crossorigin href="./assets/pulqui/pulqui-lo.bin.gz?v=3">
 <link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.bin.gz?v=4">
 <link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.bin.gz?v=5">
 <link rel="stylesheet" href="./js/fly/deck.css?v=pu35">
@@ -464,8 +498,8 @@
       <p id="aircraftInfo">See inside the Nene II turbojet, then take the controls over Córdoba.</p>
       <div class="pick" id="tPlanes" role="group" aria-label="Choose your aircraft">
         <button class="chip on" data-p="pulqui" data-name="FMA Pulqui II" data-country="ARGENTINA" data-year="1950"><b>Pulqui II</b><i>Swept wing</i></button>
-        <button class="chip" data-p="ad1" data-name="NASA AD-1" data-country="UNITED STATES" data-year="1979" data-summary="Watch the wing pivot as you gain speed. Pick your destination on the globe."><b>NASA AD-1</b><i>Oblique wing</i></button>
-        <button class="chip" data-p="katy" data-name="Payen Katy" data-country="FRANCE" data-year="1954" data-summary="Fly a pocket-sized delta jet. Pick your destination on the globe."><b>Payen Katy</b><i>Delta wing</i></button>
+        <button class="chip" data-p="ad1" data-name="NASA AD-1" data-country="UNITED STATES" data-year="1979" data-summary="See the oblique wing drive and twin turbojets, then fly over Edwards, California."><b>NASA AD-1</b><i>Oblique wing</i></button>
+        <button class="chip" data-p="katy" data-name="Payen Katy" data-country="FRANCE" data-year="1954" data-summary="Explore the wooden delta wing and Palas turbojet, then fly over Melun-Villaroche, France."><b>Payen Katy</b><i>Delta wing</i></button>
       </div>
       <div class="starts">
         <button id="start" disabled><i></i><svg width="15" height="16" viewBox="0 0 15 16" fill="currentColor" aria-hidden="true"><path d="M2 1l12 7L2 15z"/></svg><b id="startT">LOADING</b></button>
@@ -488,7 +522,7 @@
       <button id="gClose" aria-label="Close">×</button>
       <h3 id="gName"></h3><p id="gSub"></p>
       <div class="pick" id="gPlanes" role="group" aria-label="Aircraft"><button class="chip on" data-p="pulqui"><b>Pulqui II</b></button><button class="chip" data-p="ad1"><b>NASA AD-1</b></button><button class="chip" data-p="katy"><b>Payen Katy</b></button></div>
-      <label id="filmChoice"><input id="gCinema" type="checkbox" checked> Play Pulqui II film before flight</label>
+      <label id="filmChoice"><input id="gCinema" type="checkbox" checked> Play <span id="filmSubject">Pulqui II</span> film before flight</label>
       <div id="gGo"></div>
     </div>
     <button class="pill" id="gHangar">← HANGAR</button>
@@ -589,17 +623,17 @@
       button.classList.toggle('on', button === selection);
       button.setAttribute('aria-pressed', String(button === selection));
     });
-    if (pulqui) {
+    {
       var direct = Q.has('apt') || Q.has('lat');
       var skip = Q.get('film') === '0' || (!Q.has('film') && matchMedia('(prefers-reduced-motion: reduce)').matches);
-      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : 'Córdoba') + '.';
-      else if (direct) description = 'See inside the Nene II turbojet, then fly from your chosen location.';
+      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : pulqui ? 'Córdoba' : data.p==='ad1'?'Edwards':'Melun-Villaroche') + '.';
+      else if (direct) description = 'See inside the '+(pulqui?'Nene II turbojet':data.p==='ad1'?'twin TRS 18 turbojets':'Palas turbojet')+', then fly from your chosen location.';
     }
     el('airOrigin').textContent = data.country; el('airYear').textContent = data.year;
     el('aircraftName').textContent = data.name; el('aircraftInfo').textContent = description;
     el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : 'Katy') + ' ';
     el('inspectPu').hidden = false;
-    if (!el('start').disabled) el('startT').textContent = pulqui ? 'Start flight' : 'Play intro';
+    if (!el('start').disabled) el('startT').textContent = 'Start flight';
   };
   B.preview(Q.get('plane') || stored);
   choices.forEach(function (button) {
@@ -636,7 +670,7 @@
   }, true);
 })();
 </script>
-<script type="module" src="./js/app.js?v=fleet49"></script>
+<script type="module" src="./js/app.js?v=fleet50"></script>
 <script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>
 </body>
 </html>

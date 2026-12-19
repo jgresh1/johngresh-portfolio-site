@@ -23,7 +23,7 @@ export const PLANTS = {
 };
 function spool(spec,lever,running) {
   const n = running ? spec.idle+(1-spec.idle)*lever : 0;
-  return {lever, n, rpm:n*spec.rpm, angle:0, cage:0, drive:0, start:0, lit:running, fire:false, trip:'',
+  return {lever, n, rpm:n*spec.rpm, angle:0, cage:0, drive:0, exposure:0, start:0, lit:running, fire:false, trip:'',
     power:running?lever:0, thrust:running?spec.thrust*(.055+.945*lever):0,
     pressure:1+(spec.pressure-1)*n*n, feed:running?1.65:0, flow:0, bypass:0,
     oil:running?3*n:0, oilT:running?67:18, egt:running?345+(spec.egt-345)*lever:18,
@@ -233,6 +233,10 @@ export class JetPlant {
       e.rpm=e.n*spec.rpm;
       const delta=h*((old+e.rpm)*TAU/120+(this.preview&&!e.start&&!e.rpm?1.04:0));
       e.angle=(e.angle+delta)%TAU;
+      // Motion integrated over the shutter leaves a moving broad reflection.
+      // Integrate its phase once per simulation step, even at a fixed view.
+      const speed=(old+e.rpm)*.5;
+      e.exposure=(e.exposure+h*Math.min(speed/1850,1)*(2.1+10.2*Math.sqrt(speed/spec.rpm)))%(TAU*100);
       e.cage=(e.cage+delta*.413)%TAU;
       e.drive=(e.drive+delta*.25)%TAU;
       e.power=e.lit?clamp((e.n-spec.idle)/(1-spec.idle)):0;

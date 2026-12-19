@@ -1,6 +1,7 @@
 // The inspection meshes use the same metre-based axes as the two source
 // airframes. X increases down the jet pipe, Y to starboard and Z upwards.
 import * as T from 'three';
+import {field,scoreMap} from './surface-field.js';
 export const {sin,cos,PI}=Math,TAU=2*PI,vec=(...p)=>new T.Vector3(...p),mix=(a,b,k)=>a+(b-a)*k;
 export function group(parent,name,x=0,y=0,z=0){
   const g=new T.Group();g.name=name;g.position.set(x,y,z);parent?.add(g);return g;
@@ -23,64 +24,110 @@ function finishTexture(){
     bytes[i]=rand()*255;bytes[i+1]=(rand()+rand())*127;
     bytes[i+2]=rand()*255;bytes[i+3]=255;
   }
+  scoreMap(bytes,w,rand);
   const map=new T.DataTexture(bytes,w,w);
   map.wrapS=map.wrapT=T.RepeatWrapping;
   map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
   map.generateMipmaps=map.needsUpdate=true;return map;
 }
 const finishes={
-  alu:[0xb7bab8,.81,.34], edge:[0xe2dfd2,.85,.264], nickel:[0xb2aaa0,.87,.36],
-  steel:[0x727a80,.77,.36], black:[0x252933,.54,.44], forged:[0x454952,.67,.5],
-  dark:[0x292829,.68,.6], iron:[0x4a3b32,.74,.51], bronze:[0x986748,.74,.39],
-  brass:[0xcb9857,.8,.3], copper:[0xb47045,.73,.39], blue:[0x315d7b,.59,.36],
+  lap:[0x334365,.036,.717,14],lapKhaki:[0x625947,.021,.76,14],
+  selvedge:[0x1c293d,.054,.76,10],hidePiping:[0x291d18,.05,.49,15],
+  clothBack:[0x444850,.04,.793,10],saddle:[0x392923,.08,.47,15],
+  webbing:[0x645c46,.05,.78,10],paintedTub:[0x8b8b8b,.208,.497,11],
+  greyGreen:[0x909994,.16,.507,11],dash:[0x242426,.243,.49,11],
+  pressed:[0xaaa59c,.778,.357,12],burner:[0x958674,.814,.474,13],
+  face:[0x787770,.815,.338,8],pinion:[0xbb8b54,.838,.341,8],
+  alu:[0xb7bab8,.81,.34,12], edge:[0xe2dfd2,.85,.264], nickel:[0xb2aaa0,.87,.36],
+  steel:[0x727a80,.77,.36], black:[0x252933,.54,.44,11], forged:[0x454952,.67,.5],
+  dark:[0x292829,.68,.6], iron:[0x4a3b32,.74,.51], bronze:[0x986748,.74,.39,9],
+  brass:[0xcb9857,.8,.3,9], copper:[0xb47045,.73,.39,9], blue:[0x315d7b,.59,.36,11],
   gold:[0xce984b,.71,.38], glass:[0x344054,.4,.243], oil:[0xcd8a36,.51,.42],
   ceramic:[0xeae4cf,.18,.39], zinc:[0x978c56,.39,.52], cream:[0xdfdbc2,.22,.41],
   heat:[0x8d8073,.84,.43,1], jet:[0x645853,.78,.48,1], cone:[0x645f5e,.8,.5,1],
   liner:[0x2e2624,.67,.67,1], duct:[0x36393e,.72,.54],
-  cast:[0x9a9a92,.72,.461],green:[0x454e41,.42,.428],
+  cast:[0x9a9a92,.72,.461,4],green:[0x454e41,.42,.428,4],
+  jacket:[0xa49c8f,.85,.365,5], machined:[0xc9c7bf,.88,.292,6],
+  sheath:[0x4c4542,.45,.58,7],woven:[0x988d76,.74,.47,7],
   wool:[0xb79162,.24,.73,2],rubber:[0x262426,.04,.69,2],cord:[0x45454a,.21,.64,2],
-  enamel:[0xd6d2c5,.18,.4], primer:[0x7e8873,.28,.49], fire:[0xa03322,.25,.45],
-  orange:[0xd86331,.27,.41], cell:[0x46534e,.27,.58,2],blackCell:[0x313938,.12,.63,2],
+  enamel:[0xd6d2c5,.18,.4,11], primer:[0x7e8873,.28,.49,11], fire:[0xa03322,.25,.45,11],
+  orange:[0xd86331,.27,.41], cell:[0x46534e,.27,.58,10],blackCell:[0x313938,.12,.63,10],
   spruce:[0xcf9655,.04,.51,3], ply:[0xb67841,.04,.56,3], birch:[0xe0b477,.05,.52,3],
   resin:[0x925327,.08,.48,3], carbon:[0x2a2f33,.23,.49,2], rim:[0xbc3927,.23,.39]
 };
 export function palette(lite=false) {
   const mats={},grain=finishTexture();
+  Object.defineProperty(mats,'grain',{value:grain});
   for(const [key,[color,metalness,roughness,style=0]] of Object.entries(finishes)){
     const m=new T.MeshStandardMaterial({color,metalness,roughness,side:T.DoubleSide});
     m.name=key;
-    m.customProgramCacheKey=()=>lite?'shop-lite':'shop-grain-v1';
+    m.customProgramCacheKey=()=>lite?'shop-lite-v3':'shop-grain-v3';
     m.onBeforeCompile=shader=>{
       shader.uniforms.shopMap={value:grain}; shader.uniforms.stock={value:style};
-      shader.vertexShader=shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 factory;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfactory=position;');
+      shader.vertexShader=shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 factory;varying vec2 stockUV;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfactory=position;stockUV=uv;');
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-        varying vec3 factory;
+        varying vec3 factory;varying vec2 stockUV;
         uniform sampler2D shopMap;
         uniform float stock;`).replace('#include <map_fragment>',`#include <map_fragment>
-        vec2 gUV=vec2(factory.x+factory.y*.61,factory.z+factory.y*.29);
-        float cloud=texture2D(shopMap,gUV*.068).r-.5;
-        float flake=texture2D(shopMap,gUV*1.24).g-.5;
-        float grain=texture2D(shopMap,gUV*7.71).b-.5;
-        float brushed=texture2D(shopMap,gUV*vec2(9.1,.37)).r-.5;
-        diffuseColor.rgb*=1.+.084*flake+.093*grain+.073*cloud+.056*brushed;
-        if(stock>2.5){
+        ${lite?'#define SHOP_ECONOMY 1':''}
+        ${field}
+        // Braided sleeving. Axial distance measured in tube radii.
+          vec2 phase=vec2(stockUV.x*2.28,stockUV.y*15.0);
+          float visible=1.-smoothstep(.14,.54,max(fwidth(phase.x),fwidth(phase.y)));
+          vec2 wave=cos(vec2(phase.x+phase.y,phase.x-phase.y)*6.2831853);
+          float thread=visible*mix(wave.x,wave.y,.5+.44*cos(6.2831853*phase.y)*sin(6.2831853*phase.x));
+          diffuseColor.rgb*=1.+thread*.42+.23*flake;
+          tool+=thread*2.42;
+          patina=.11*thread;
+        }else if(stock>5.5){
+          float axis=factory.x+length(factory.yz)*.042;
+          float ring=sin(23050.*axis)*(1.-smoothstep(.00005,.00021,fwidth(axis)));
+          tool=.7*ring+texture2D(shopMap,vec2(8.3*axis,gUV.y*.051)).g-.5;
+          diffuseColor.rgb*=.984+.14*tool;
+          patina=tool*.11;
+        }else if(stock>4.5||stock>.5&&stock<1.5){
+          float y=factory.x;
+          float roll=texture2D(shopMap,vec2(y*1.86,.169*gUV.y)).r-.5;
+          float tide=sin(39.*y+1.96*cloud+.21*flake+.47*sin(33.*factory.z));
+          float L=stock>4.5?.615:1.2;
+          float loc=y/L;
+          float sep=min(abs(loc-.418),min(abs(loc-.575),abs(loc-(stock>4.5?.738:.7))))*L;
+          float scaleLoss=1.-smoothstep(.005,.038,sep+.003*cloud);
+          float tinted=1.-smoothstep(.0015,.0105,abs(sep-.012+.003*cloud));
+          float heat=stock>4.5?.49:1.;
+          float bruise=smoothstep(.26,.943,tide+cloud*.49);
+          float edge=smoothstep(.51,.979,-tide+roll*.555);
+          vec3 tint=mix(vec3(1.09,.96,.792),vec3(.763,.78,1.042),bruise);
+          tint=mix(tint,vec3(1.05,.767,.568),edge);
+          float oxide=cloud*.24+roll*.103+flake*.125-.119*scaleLoss;
+          tint*=mix(vec3(1.),vec3(.858,.819,1.217),tinted*(.69+.28*cloud));
+          diffuseColor.rgb*=mix(vec3(1.),tint,heat)*(1.+oxide);
+          patina=heat*(.121*bruise+.084*edge+.093*roll)+oxide*.42;
+          tool=1.16*roll+.56*cloud;
+        }else if(stock>3.5){
+          float pore=smoothstep(.222,.43,grain+.214*flake);
+          diffuseColor.rgb*=1.-.31*pore+.22*flake;
+          tool=3.94*grain-1.48*pore+.77*flake;
+          patina=.164*flake+grain*.196;
+        }else if(stock>2.5){
           float f=factory.z+.39*factory.y+.041*factory.x+cloud*.004;
           float t=texture2D(shopMap,vec2(factory.x*.058,2.8*f)).g-.5;
-          diffuseColor.rgb*=vec3(1.+.25*t,.99+.34*t,.97+.45*t);
-          diffuseColor.rgb*=.965+.035*sin(1870.*f+1.4*t);
+          float band=sin(1830.*f+1.4*t)*(1.-smoothstep(.00043,.0022,fwidth(f)));
+          float fibres=texture2D(shopMap,vec2(factory.x*.113,9.24*f)).r-.5;
+          diffuseColor.rgb*=vec3(1.+.4*t,.99+.59*t,.963+.73*t);
+          diffuseColor.rgb*=.963+.064*band+.141*fibres+.24*cloud;
+          patina=.142*t-.047*band;tool=fibres*.94+band*.7;
         }else if(stock>1.5){
           float weave=cos(3790.*gUV.x)*sin(3930.*gUV.y);
           diffuseColor.rgb*=1.+.12*weave*clamp(1.-fwidth(gUV.x)*750.,0.,1.)+.16*grain;
-        }else if(stock>.5){
-          float bloom=sin(38.*factory.x+3.*cloud+.5*flake+.6*sin(31.*factory.z));
-          diffuseColor.rgb*=vec3(1.02+.1*bloom,.96+.032*bloom,.928-.124*bloom)*(1.+.185*cloud);
+          tool=weave*(1.-smoothstep(.00015,.001,fwidth(gUV.x)));
         }`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-          roughnessFactor=clamp(roughnessFactor+.105*brushed+.042*grain+.075*cloud,.14,.95);`);
+          roughnessFactor=clamp(roughnessFactor+.131*brushed+.047*grain+.088*cloud+patina,.14,.95);`);
       if(!lite)shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
         vec3 r1=cross(sy,normal), r2=cross(normal,sx);
-        float det=dot(sx,r1), depth=.000019*(brushed+grain+.5*flake);
+        float det=dot(sx,r1), depth=.000019*(brushed+grain+.5*flake+tool+wear*1.18);
         vec3 slope=dFdx(depth)*r1+dFdy(depth)*r2;
         normal=normalize(normal-sign(det)*slope/max(abs(det),.000000001));`);
     };
@@ -113,7 +160,49 @@ export function circle(x,r,n=48){
   return new T.CircleGeometry(r,n).rotateY(PI/2).rotateX(PI/2).translate(x,0,0);
 }
 export function rings(profile,n=80,start=0,span=TAU){
-  return surface(profile.length-1,n,(u,t,i)=>along(profile[i][0],profile[i][1],start+t*span),span===TAU);
+  // Exact tangents at the two ends of an open half, no alternating dark
+  // triangles on thin lips. Keep shoulders crisp while smoothing curves.
+  const m=profile.length-1,directions=[],tracks=[],rows=[];
+  const closed=profile[0][0]===profile[m][0]&&profile[0][1]===profile[m][1];
+  for(let i=0;i<m;i++){
+    const x=profile[i+1][0]-profile[i][0],r=profile[i+1][1]-profile[i][1];
+    const len=Math.hypot(x,r)||1;
+    directions.push([-r/len,x/len]);
+  }
+  for(let i=0;i<=m;i++){
+    const a=directions[i-1]||directions[closed?m-1:0],b=directions[i]||directions[closed?0:m-1];
+    tracks.push(rows.length);
+    if(a[0]*b[0]+a[1]*b[1]<.681){
+      if(i>0)rows.push([i,...a]);
+      if(i<m)rows.push([i,...b]);
+    }else{
+      const x=a[0]+b[0],r=a[1]+b[1],l=Math.hypot(x,r)||1;
+      rows.push([i,x/l,r/l]);
+    }
+  }
+  const count=(n+1)*rows.length;
+  const pos=new Float32Array(count*3),nor=new Float32Array(count*3),uv=new Float32Array(count*2);
+  const idx=new (count>65535?Uint32Array:Uint16Array)(m*n*6);
+  for(let j=0;j<=n;j++){
+    const a=start+span*j/n,c=cos(a),s=sin(a);
+    for(let i=0;i<rows.length;i++){
+      const [k,nx,nr]=rows[i],[x,r]=profile[k],p=i*(n+1)+j;
+      pos[p*3]=x;pos[p*3+1]=r*c;pos[p*3+2]=r*s;
+      nor[p*3]=nx;nor[p*3+1]=nr*c;nor[p*3+2]=nr*s;
+      uv[p*2]=k/m;uv[p*2+1]=j/n;
+    }
+  }
+  for(let i=0,j=0;i<m;i++){
+    const last=tracks[i+1]*(n+1);
+    for(let b=last;b<last+n;b++){
+      const a=b-n-1;
+      idx[j++]=a;idx[j++]=a+1;idx[j++]=b;
+      idx[j++]=a+1;idx[j++]=b+1;idx[j++]=b;
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(nor,3));
+  g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(idx,1));return g;
 }
 export function path3(pts,tension=.45) {
   return new T.CatmullRomCurve3(pts.map(p=>vec(...p)),false,'catmullrom',tension);
@@ -159,7 +248,7 @@ export class Shop {
     this.bins.clear();
   }
   lathe(g,m,profile,n=80,start=0,span=TAU){
-    return this.add(g,m,rings(profile,this.lite?Math.max(12,Math.round(n*.65)):n,start,span));
+    return this.add(g,m,rings(profile,this.lite?Math.min(n,Math.max(12,Math.round(n*.65))):n,start,span));
   }
   torus(g,m,x,r,t,n=80){
     const geo=new T.TorusGeometry(r,t,this.lite?5:8,this.lite?Math.round(n*.66):n).rotateY(PI/2).translate(x,0,0);
@@ -168,7 +257,12 @@ export class Shop {
   wire(g,m,pts,r,n=9,steps=0){
     if(pts.length===2)return this.rod(g,m,pts[0],pts[1],r,r,n);
     const path=path3(pts);
-    this.add(g,m,new T.TubeGeometry(path,steps||Math.max(10,pts.length*(this.lite?3:6)),r,this.lite?Math.max(5,n-3):n,false));
+    const tube=new T.TubeGeometry(path,steps||Math.max(10,pts.length*(this.lite?3:6)),r,this.lite?Math.max(5,n-3):n,false);
+    if(m==='sheath'||m==='woven'){
+      const uv=tube.attributes.uv,k=path.getLength()/r;
+      for(let i=0;i<uv.count;i++)uv.setX(i,k*uv.getX(i));
+    }
+    this.add(g,m,tube);
     return path;
   }
   box(g,m,at,dims,rot=null){

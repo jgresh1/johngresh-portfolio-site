@@ -513,8 +513,12 @@ let ENV = null;
 export function makeEnvironment(renderer, sky, prev) {
   if (!ENV || ENV.renderer !== renderer || ENV.sky !== sky) {
     const pm = new THREE.PMREMGenerator(renderer), sc = new THREE.Scene();
-    const s2 = new THREE.Mesh(sky.geometry, sky.material.clone());
-    for (const k in U) s2.material.uniforms[k] = U[k];
+    // The environment uses the very same light and weather inputs. Copying
+    // the uniform dictionary also tried to clone live render-target textures.
+    const {vertexShader,fragmentShader,side,depthTest,depthWrite}=sky.material;
+    const s2 = new THREE.Mesh(sky.geometry,new THREE.ShaderMaterial({
+      vertexShader,fragmentShader,side,depthTest,depthWrite,fog:false,uniforms:{...U}
+    }));
     s2.material.uniforms.uSunDisc = { value: 0 };
     s2.material.uniforms.uEnvSky = { value: 1 }; s2.material.uniforms.uCloudOn = { value: 0 };
     s2.material.toneMapped = false;

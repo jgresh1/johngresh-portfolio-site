@@ -1,4 +1,5 @@
 import {Shop,PI,TAU,along,group} from './metal.js';
+import {shutter} from './heat.js';
 
 // At aircraft scale a complete engine can occupy fewer than 50 pixels. Keep
 // the contours, intake, hot section, shaft and outlet at these distances.
@@ -43,15 +44,18 @@ export function distant(engine,twin,palette){
     shop.rod(blades,'edge',h(.237,.474,a+.25),h(.31,.747,a-.16),.027*R,.055*R,4);
     shop.rod(blades,'nickel',h(.773,.211,a),h(.78,.46,a+.16),.039*R,.027*R,4);
   }
+  const exposure=shutter(g,twin,L,R,.215,.453,true);
   const fire=palette.heat.clone();fire.emissive.setHex(0xff5b08);
   for(const s of [-1,1]){
     shop.rod(burner,fire,h(.443,.566,s*PI/2),h(.683,.566,s*PI/2),.096*R,.142*R,7);
     shop.rod(burner,'rim',h(.379,.923,s*PI/2),h(.747,.887,s*PI/2),.017*R,.017*R,5);
   }
   shop.flush();
-  return {g,update(e,open){
+  return {g,blades,exposure,update(e,open){
     side.visible=!open;burner.visible=open;
     fire.emissiveIntensity=Math.max(0,(e.egt-125)/427)*(e.lit?1.3:.24);
-    blades.rotation.x=e.rpm>2500?0:e.angle;
+    exposure.update(e);
+    blades.visible=!exposure.blur.visible;
+    blades.rotation.x=e.angle;
   }};
 }

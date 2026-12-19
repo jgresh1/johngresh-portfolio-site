@@ -56,8 +56,22 @@ const v3 = (c) => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
 // What a gloss-painted outside skin gains close to (added after the skin's own kH, colour and roughness are set):
 // the hairlines every polished surface carries, in three directions; dust settled on it; a few stone chips through
 // to the primer. `primer` is the colour under the paint.
+// The top coat follows the panel below it. A separate perfectly smooth
+// reflection would wash out the bevel and grain at shallow viewing angles.
+export const POLISH = /* glsl */`
+    #ifdef USE_CLEARCOAT
+      clearcoatNormal = normalize(mix(clearcoatNormal,normal,.78));
+    #endif
+  `;
 export const GLOSS = {
   color: (primer = [0.40, 0.41, 0.40], chips = '1.0') => /* glsl */`
+      float gFaint = qsee(vKp,.007);
+      float gFleck = kvn(vKp * 612. + vec3(3.1,11.1,2.8))-.5;
+      float gPeel = (kvn(vKp * 336. + gFleck*.36)-.5)*gFaint;
+      float gScuff = smoothstep(.52,.883,kvn(vKp*vec3(19.,218.,257.)+gFleck*.13))*gFaint;
+      float gSpeckle = (gFleck*.66+gPeel*.48)*qsee(vKp,.0026);
+      kH += .000043*gPeel+.000017*gSpeckle;
+      diffuseColor.rgb *= 1.+.087*gPeel+.095*gSpeckle-.036*gScuff;
       float gSee = qsee( vKp, 0.00045 );
       float gHair = max( qhair( vKp, vec3( 1.0, 0.0, 0.0 ), vec3( 0.0, 1.0, 0.0 ), vec3( 0.0, 0.0, 1.0 ), 2900.0 ),
         max( qhair( vKp + 3.1, vec3( 0.5, 0.0, 0.866 ), vec3( 0.0, 1.0, 0.0 ), vec3( -0.866, 0.0, 0.5 ), 2700.0 ), qhair( vKp + 7.7, vec3( 0.342, 0.94, 0.0 ), vec3( -0.94, 0.342, 0.0 ), vec3( 0.0, 0.0, 1.0 ), 3100.0 ) ) ) * gSee;
@@ -73,7 +87,7 @@ export const GLOSS = {
       diffuseColor.rgb *= ( 1.0 + 0.05 * gHair ) * ( 1.0 - 0.32 * gSpeck );
       diffuseColor.rgb = mix( diffuseColor.rgb, ${v3(primer)}, 0.85 * gChip );
       diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.52, 0.49, 0.44 ), 0.40 * gDust );`,
-  rough: ' roughnessFactor = clamp( roughnessFactor + 0.20 * gHair + 0.40 * gDust + 0.35 * gChip + 0.10 * ( gFilm - 0.4 ) * gFar + 0.2 * gSpeck, 0.04, 1.0 );',
+  rough: ' roughnessFactor = clamp( roughnessFactor + .123*gPeel + .073*gScuff + .092*gSpeckle + 0.20 * gHair + 0.40 * gDust + 0.35 * gChip + 0.10 * ( gFilm - 0.4 ) * gFar + 0.2 * gSpeck, 0.04, 1.0 );',
 };
 
 const KINDS = {

@@ -4,8 +4,9 @@ import * as T from 'three';
 import {vec,mix,TAU,sin,cos,PI,group,surface,rings,plaque} from './metal.js';
 import {ad1HW,ad1_BOT,ad1_TOP,katyHW,katy_BOT,katy_TOP} from './stations.js';
 import {ductAt} from './layout.js';
+import {stage,finalGear} from './reduction.js';
 
-function curve(keys) {
+export function curve(keys) {
   const slope=(a,b)=>(keys[b][1]-keys[a][1])/(keys[b][0]-keys[a][0]);
   const d=keys.map((q,i)=>{
     if(!i)return slope(0,1);
@@ -169,6 +170,30 @@ export function framework(shop,parent,ad,model) {
       }
       shop.add(ribs,frame,extrude([...lo,...hi],holes,.012).rotateX(PI/2).translate(0,s*y,0));
       for(const k of [1,-1])shop.wire(ribs,edge,(k===1?hi:lo).map(([x,z])=>[x,y*s,z]),.0048,4,30);
+      // Flanges on the metal ribs, triangular plywood gussets on the delta.
+      // Clip height to the actual local airfoil, especially near the tips.
+      for(const t of spar){
+        if(t+.032>t1)continue;
+        const [x,Y,z]=sec(t,0),h=sec(t,.697)[2]-z;
+        if(h<.012)continue;
+        const w=Math.min(.027,h*.47);
+        for(const a of [-1,1]){
+          const y=Y+s*(w*.5+.002);
+          if(ad){
+            shop.box(ribs,'primer',[x+.009*a,y,z],[.006,w,h*1.93]);
+            shop.box(ribs,'primer',[x+a*(.005+w*.49),Y+s*.008,z],[w,.006,h*1.93]);
+          }else{
+            const brace=extrude([[0,0],[a*w*1.7,0],[0,s*w*1.83]],[],h*1.88);
+            shop.add(ribs,'birch',brace.translate(x+a*.004,Y+s*.004,z));
+          }
+          if(shop.lite||a===-1&&h<.021)continue;
+          for(const b of [-1,1]){
+            const f=[x+a*(.006+w*.69),Y+s*(ad?.011:w*.89+.005),z+b*h*.62];
+            if(ad)shop.rod(ribs,'alu',f,[f[0],f[1]+s*.0015,f[2]],.0033,.0027,7);
+            else shop.bolt(ribs,f,[0,s,0],.0028,'brass');
+          }
+        }
+      }
     }
     for(const t of spar){
       const start=ad?.175:.556,span=ad?4.755:2.421;
@@ -195,7 +220,8 @@ export function framework(shop,parent,ad,model) {
       }
     }
   }
-  if(!ad) {
+  if(ad)adEmpennage(shop,hull);
+  else {
     // Plywood fin frames and leading-edge stringer above the Palas.
     const fin=group(parent,'Fin ribs');
     const front=z=>Math.max(2.352,2.38+(z-1.885)*4.414);
@@ -241,7 +267,7 @@ export function skewDrive(shop,parent){
   // NASA's 14 inch roller bearing. The visible pinions and mounts are
   // a reconstruction of the paired motor and reduction-gear arrangement.
   race(base,'steel',.144,.165,.054,.111);
-  race(table,'nickel',.19,.213,.058,.141);
+  race(table,'nickel',.19,.211,.058,.14);
   race(cap,'alu',.134,.25,.128,.151);
   race(cap,'steel',.154,.19,.117,.141);
   race(cap,'primer',.182,.25,.151,.16);
@@ -249,10 +275,10 @@ export function skewDrive(shop,parent){
   race(cap,'nickel',.131,.136,.132,.163);
   race(cage,'brass',.171,.184,.066,.069);
   race(cage,'brass',.171,.184,.107,.11);
-  race(table,'dark',.202,.218,.081,.109);
+  race(table,'dark',.198,.2114,.079,.111);
+  finalGear(shop,table);
   for(let i=0;i<72;i++){
     const a=i*TAU/72;
-    shop.box(table,'nickel',[.221*cos(a),.221*sin(a),.096],[.012,.009,.028],[0,0,a]);
     if(!(i%2)){
       shop.rod(cage,'edge',[.1778*cos(a),.1778*sin(a),.069],[.1778*cos(a),.1778*sin(a),.107],.0116,.0116,14);
       shop.rod(cage,'nickel',[.1778*cos(a),.1778*sin(a),.063],[.1778*cos(a),.1778*sin(a),.112],.0043,.0043,8);
@@ -292,25 +318,40 @@ export function skewDrive(shop,parent){
     shop.rod(lever,'nickel',[-.025,.009,-.004],[-.025,.009,.012],.006,.006,14);
     for(const s of [-1,1])shop.bolt(g,[.003,s*.018,.0165],[0,0,1],.0038);
     shop.line(g,'cord',[[.012,0,-.009],[.027,0,-.021],[.029,0,-.089],[.003,0,-.122],[-.016,0,-.137]],.0027);
-    shop.box(g,'steel',[.012,j?.04:-.04,.031],[.033,.02,.018]);
+    // Adjustable stop on a folded angle fastened to the switch bracket.
+    const side=j?1:-1;
+    shop.cover(g,'primer',[.011,side*.029,-.026],[.024,.036,.013],.002);
+    shop.cover(g,'primer',[.017,side*.04,.003],[.011,.022,.064],.0018);
+    shop.cover(g,'steel',[.012,side*.04,.031],[.033,.02,.018],.0024);
+    shop.bolt(g,[.013,side*.04,.04],[0,0,1],.0041);
+    shop.bolt(g,[.022,side*.04,-.024],[1,0,0],.0033,'steel');
+    for(let z of [-.055,-.091]){
+      shop.cover(g,'nickel',[.025,0,z],[.014,.029,.005],.0013);
+      for(let s of [-1,1])shop.bolt(g,[.032,s*.009,z],[1,0,0],.0021);
+    }
   }
   shop.box(table,'orange',point(-2*PI/3,.228,.109),[.019,.023,.014],[0,0,-2*PI/3]);
   shop.box(cap,'fire',point(-2*PI/3,.245,.162),[.012,.014,.003],[0,0,-2*PI/3]);
   const drives=[];
   for(const s of [-1,1]){
-    const motor=group(base,'Skew motor '+(s<0?'A':'B'),s*.25,0,0);
+    const motor=group(base,'Skew motor '+(s<0?'A':'B'),s*stage.centres,0,0);
     const gear=group(motor,'Drive pinion');drives.push(gear);
-    for(let i=0;i<10;i++){
-      const a=(i+.5)*TAU/10;
-      shop.box(gear,'brass',[.03*cos(a),.03*sin(a),.096],[.009,.008,.026],[0,0,a]);
+    finalGear(shop,gear,true);
+    race(gear,'nickel',.014,.0206,.11,.113);
+    race(motor,'dark',.022,.041,.053,.0564);
+    race(motor,'machined',.019,.032,.056,.062);
+    race(motor,'iron',.019,.024,.061,.063);
+    for(let i=0;i<6;i++){
+      const a=i*TAU/6;
+      shop.bolt(motor,point(a,.042,.054),[0,0,1],.0031,'steel');
     }
-    for(const [k,z0,z1,r] of [['steel',-.216,-.191,.051],['black',-.19,-.034,.055],['alu',-.047,.026,.068],['nickel',.025,.054,.049],['iron',.054,.082,.02],['brass',.08,.115,.027]]){
+    for(const [k,z0,z1,r] of [['steel',-.216,-.191,.051],['black',-.19,-.034,.055],['alu',-.047,.026,.068],['nickel',.025,.054,.049],['iron',.054,.082,.02],['brass',.08,.115,.0196]]){
       shop.rod(z0>=.054?gear:motor,k,[0,0,z0],[0,0,z1],r,r,32);
     }
     for(const z of [-.17,-.149,-.125,-.083,-.062,-.022,.02])race(motor,'nickel',.051,z<-.04?.057:.071,z,z+.0035);
     shop.bolt(gear,[0,0,.115],[0,0,1],.011);
     shop.box(motor,'primer',[0,0,-.049],[.144,.176,.014]);
-    for(const dy of [-.069,.069])for(const dx of [-.054,.054])shop.bolt(motor,[dx,dy,-.041],[0,0,1],.006);
+    for(const dy of [-.069,.069])for(const dx of [-.054,.054])if(!(dy<0&&dx*s>0))shop.bolt(motor,[dx,dy,-.041],[0,0,1],.006);
     shop.cover(motor,'black',[0,-.058,-.121],[.077,.027,.069],.006);
     shop.plate(motor,plaque('SKEW   '+(s<0?'1':'2'),'24 V     DC','AD–1'),[0,-.072,-.118],.066,.031,[0,-1,0]);
     for(let j=0;j<10;j++){
@@ -323,7 +364,9 @@ export function skewDrive(shop,parent){
       shop.rod(motor,'brass',[t*.021,-.061,-.144],[t*.021,-.061,-.159],.0042);
       shop.line(motor,t===1?'fire':'rubber',[[t*.021,-.061,-.157],[t*.021,-.065,-.184],[t*.025,-.054,-.202],[t*.017,-.024,-.233],[.006,0,-.214]],.0033);
     }
-    shop.line(motor,'cord',[[0,0,-.212],[0,0,-.242],[0,-.064,-.28],[0,-.154,-.255],[0,-.18,-.127],[0,-.08,-.059]],.0074);
+    shop.cover(motor,'forged',[s*.048,-.067,-.057],[.038,.044,.042],.005);
+    shop.bolt(motor,[s*.049,-.067,-.036],[0,0,1],.005);
+    shop.line(motor,'sheath',[[0,0,-.212],[0,0,-.242],[s*.021,-.064,-.28],[s*.048,-.154,-.255],[s*.051,-.171,-.127],[s*.048,-.12,-.059],[s*.048,-.09,-.059]],.0074);
   }
   return {unit,base,table,cap,cage,drives,update(skew,spread){
     const a=skew*(PI/3);
@@ -331,6 +374,86 @@ export function skewDrive(shop,parent){
     table.position.z=spread*.098;cage.position.z=spread*.222;cap.position.z=spread*.297;
     limits[0].rotation.z=.19*Math.max(0,1-skew*29);
     limits[1].rotation.z=.19*Math.max(0,1-(1-skew)*29);
-    for(const g of drives)g.rotation.z=-a*72/10;
+    for(const g of drives)g.rotation.z=-a*stage.ring/stage.pinion;
   }};
+}
+// Derived from the stabilizer and fin stations of the AD-1 source mesh.
+// Keep all the caps clear of the upper and lower skins, including at the
+// tapered tips. The spaces for the movable surfaces are left open.
+function adEmpennage(shop,parent){
+  const g=group(parent,'Tail spars and hinge stations');
+  function coordinate(fin,s,q,t,u){
+    const c=fin?1.8-1.2*q:1.6-1.2*q;
+    const le=fin?8.8+1.026*q:9.42+1.2*q;
+    const x=le+c*t,z=fin?.955+1.105*q:.985;
+    const h=.23*c*(.2969*Math.sqrt(t)-.126*t-.3516*t*t+.2843*t*t*t-.1036*t*t*t*t);
+    return fin?[x,h*u,z]:[x,s*1.2*q,z+h*u];
+  }
+  for(const s of [-1,0,1]){
+    const fin=s===0,at=(q,t,u)=>coordinate(fin,s,q,t,u);
+    function stop(q){
+      const [x]=at(q,0,0),[y]=at(q,1,0),hinge=fin?10.204:10.78;
+      return Math.min((hinge-x)/(y-x),.896);
+    }
+    const spans=fin?[.038,.153,.26,.365,.443,.48,.59,.688,.805,.916,.964]:[.057,.145,.245,.36,.48,.62,.735,.851,.928,.98];
+    for(const q of spans){
+      const rim=[],holes=[];
+      const project=([x,y,z])=>[x,fin?y:z];
+      const limit=stop(q);
+      for(const side of [-1,1])for(let i=0;i<19;i++){
+        const t=mix(.019,limit,.5+.5*side*cos(PI*i/18));
+        rim.push(project(at(q,t,side)));
+      }
+      for(const k of [.126,.381,.62]){
+        if(k+.09>=limit)continue;
+        const p=at(q,k,0),r=vec(...p).distanceTo(vec(...at(q,k,1)))*.604;
+        holes.push([...project(p),r]);
+        if(shop.lite)continue;
+        const lip=new T.TorusGeometry(r+.001,.0015,5,16);
+        if(!fin)lip.rotateX(PI*.5);
+        shop.add(g,'alu',lip.translate(p[0],p[1]+(fin?0:s*.0036),p[2]+(fin?.0036:0)));
+      }
+      const geo=extrude(rim,holes,.007),p=at(q,.4,0);
+      if(fin)geo.translate(0,0,p[2]);else geo.rotateX(PI/2).translate(0,p[1],0);
+      shop.add(g,'primer',geo);
+      for(const k of [-1,1]){
+        const edge=Array.from({length:14},(_,j)=>at(q,.019+(limit-.019)*j/13,k));
+        shop.wire(g,'cream',edge,.0023,4,21);
+      }
+    }
+    for(const t of [.043,.24,.519,.79,1]){
+      const tAt=q=>t===1?stop(q):Math.min(t*stop(q),stop(q)-.015);
+      const status=fin?.967:.982;
+      for(const d of [-.003,.003])shop.add(g,'primer',surface(24,1,(u,v)=>{
+        const q=u*status;
+        return at(q,tAt(q),v*1.98-.99);
+      }).translate(d,0,0));
+      for(const k of [-1,1]){
+        const pts=Array.from({length:21},(_,j)=>at(j*status/20,tAt(j*status/20),k));
+        shop.wire(g,'alu',pts,.0031,5,28);
+        for(const q of spans){
+          if(shop.lite||t===.043&&q>.8)continue;
+          shop.bolt(g,at(q,tAt(q),k),fin?[0,k,0]:[0,0,k],.0023,'steel');
+        }
+      }
+    }
+    for(const q of fin?[.477,.685,.92]:[.152,.573,.893]){
+      const p=at(q,stop(q),0),pt=d=>fin?[10.24,0,p[2]+d]:[10.81,p[1]+d,.985];
+      const dims=fin?[.067,.014,.022]:[.06,.024,.012];
+      const m=pt(0);m[0]=(p[0]+m[0])*.5;
+      shop.box(g,'steel',m,dims);
+      shop.rod(g,'black',pt(-.021),pt(.021),.0072);
+      shop.rod(g,'brass',pt(-.024),pt(.024),.0046);
+      shop.bolt(g,pt(.024),fin?[0,0,1]:[0,1,0],.0051);
+    }
+  }
+  shop.rod(g,'alu',[10.602,-.63,.985],[10.602,.63,.985],.0078);
+  for(const s of [-1,1]){
+    shop.rod(g,'steel',[10.602,s*.58,.985],[10.805,s*.58,.985],.0053);
+    shop.rod(g,'steel',[10.198,0,1.599],[10.255,.014*s,1.599],.0061);
+  }
+  shop.rod(g,'nickel',[10.186,0,1.279],[10.186,0,1.598],.008);
+  shop.rod(g,'alu',[10.186,0,1.598],[10.239,0,1.598],.009);
+  shop.rod(g,'nickel',[10.109,0,.901],[10.186,0,1.289],.0083);
+  shop.bolt(g,[10.187,-.009,1.598],[0,-1,0],.0067);
 }

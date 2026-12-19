@@ -63,7 +63,7 @@ export class Sound {
   suspend(on) { if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); }
 
   // spool 0..1, speed m/s, where: 'chase' | 'cockpit' | 'flyby' | 'hangar'; dist m and closing m/s (positive = coming nearer) for fly-by and film
-  update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1, aft = 0, moving = 0 }) {
+  update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1, aft = 0, moving = 0, rpm = 0 }) {
     const c = this.ctx; if (!c || c.state !== 'running') return;
     const t = c.currentTime, set = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
     const N = clamp(spool, 0, 1.05), run = N > 0.005 ? 1 : 0;
@@ -73,15 +73,15 @@ export class Sound {
     else if (where === 'hangar') { level = clamp(1.6 / (1 + (dist / 14) ** 1.5), 0, 1.3); hall = 0.5; windK = 0; }
     set(this.eng.gain, level * gain * run); set(this.engLP.frequency, lp, 0.1); set(this.hallIn.gain, hall, 0.2);
     const nene=this.aircraft==='pulqui', rear=clamp((aft+1)*.5,0,1);
-    const shaft=36+163*N;
+    const shaft=rpm>0 ? Math.max(25,rpm/60) : 36+163*N;
     set(this.shaft.frequency,shaft*dop,.105);
-    set(this.shaftGain.gain,nene ? (.015+.032*N)*(.82+.18*rear) : 0,.14);
+    set(this.shaftGain.gain,nene ? (.015+.032*N)*(.82+.18*rear) : rpm>0 ? .014+.013*N : 0,.14);
     set(this.plume.fl.frequency,(107+205*N)*dop);
-    set(this.plume.gn.gain,nene ? (.125+.53*N*N)*(.34+.66*rear) : 0,.13);
+    set(this.plume.gn.gain,nene ? (.125+.53*N*N)*(.34+.66*rear) : rpm>0 ? (.041+.38*N*N)*(.21+.79*rear) : 0,.13);
     const force=nene ? moving*(where==='cockpit'?.081:.048)*gain : 0;
     set(this.hydraulic.gn.gain,force,.06);
     set(this.hydraulic.fl.frequency,570+N*218+12*Math.sin(t*24),.036);
-    const f0 = (nene?shaft*10.4:700+3300*N)*dop;
+    const f0 = (nene?shaft*10.4:rpm>0?shaft*(this.aircraft==='katy'?5.3:4.45):700+3300*N)*dop;
     for (const w of this.whine) { set(w.o.frequency, Math.min(f0 * w.m, 15000), 0.04); set(w.g.gain, (0.010 + 0.034 * N) * w.k * (0.3 + 0.7 * N) * (nene ? .94-.5*rear : 1)); }
     set(this.roar.fl.frequency, (190 + 560 * N) * dop); set(this.roar.gn.gain, (0.05 + 0.60 * N * N)*(nene?.81+.44*rear:1));
     set(this.rumble.gn.gain, 0.10 + 0.55 * N * N + 0.5 * buffet); set(this.hiss.gn.gain, 0.02 + 0.13 * Math.pow(N, 1.5));

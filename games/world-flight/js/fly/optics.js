@@ -2,6 +2,7 @@
 // image before applying the camera response once. The plane surface nearest
 // the subject and the centre of the focus band retain their full resolution.
 import * as THREE from 'three';
+import {wake} from './wake.js';
 
 export class Optics {
   constructor(r, samples=4) {
@@ -14,14 +15,22 @@ export class Optics {
     this.size=new THREE.Vector2(); this.screen=new THREE.Scene();this.eye=new THREE.Camera();
     const u=this.u={
       colour:{value:this.rt.texture}, depth:{value:depthTexture}, sizePx:{value:this.size},
-      lens:{value:new THREE.Vector4()}, effects:{value:new THREE.Vector2()}
+      lens:{value:new THREE.Vector4()}, effects:{value:new THREE.Vector2()},
+      invP:{value:new THREE.Vector2()},thermal:{value:new THREE.Vector3()},
+      jet0:{value:new THREE.Vector4()},jetAxis:{value:new THREE.Vector3()}
     };
     this.shader=new THREE.ShaderMaterial({
       uniforms:u,depthTest:false,depthWrite:false,
-      vertexShader:`varying vec2 q;
-        void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+      vertexShader:`varying vec2 uvIn;
+        void main(){uvIn=uv;gl_Position=vec4(position.xy,0.,1.);}`,
       fragmentShader:`
-        varying vec2 q;
+        varying vec2 uvIn;
+        vec2 q;
+        uniform vec2 invP;
+        uniform vec4 jet0;
+        uniform vec3 jetAxis,thermal;
+        float hash(vec2 a){return fract(52.982*fract(dot(a,vec2(.06711056,.00583715))));}
+        ${wake}
         uniform sampler2D colour,depth;
         uniform vec4 lens;
         uniform vec2 sizePx,effects;
@@ -40,7 +49,13 @@ export class Optics {
         }
         void main(){
           vec2 px=1./sizePx;
+          q=uvIn;
           float h=sizePx.y, d=distanceAt(q), focus=lens.z;
+          if(thermal.x>.006){
+            vec3 endpoint=vec3((uvIn*2.-1.)*invP,-1.)*d;
+            vec2 shift=refractWake(endpoint,jet0,thermal.x,px);
+            q=clamp(uvIn+shift,px,1.-px);
+          }
           float scale=max(.65,min(1.83,h/955.));
           float coc=1.-focus/max(.001,d);
           float blur=lens.w*scale*smoothstep(.25,.82,abs(coc))*(coc>=0.?1.:.29);
@@ -101,6 +116,13 @@ export class Optics {
     if(rt.width!==size.x || rt.height!==size.y)rt.setSize(size.x,size.y);
     u.lens.value.set(c.near,c.far,c.userData.focus || 15,hangar.exhibit?.28:hangar.open>0?3.04:3.69);
     u.effects.value.set(hangar.exhibit?.081:.072,hangar.exhibit?.45:.84);
+    const plume=hangar.plume;
+    u.thermal.value.set(plume?.level||0,0,plume?.time||0);
+    if(plume?.level){
+      u.invP.value.set(c.projectionMatrixInverse.elements[0],c.projectionMatrixInverse.elements[5]);
+      u.jet0.value.copy(plume.nozzle);
+      u.jetAxis.value.copy(plume.axis);
+    }
     try { r.setRenderTarget(rt);r.render(hangar.scene,c); }
     finally { r.setRenderTarget(prev); }
     r.render(this.screen,this.eye);

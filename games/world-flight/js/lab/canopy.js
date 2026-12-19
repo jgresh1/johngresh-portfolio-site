@@ -2,7 +2,8 @@
 // raked joint. Katy's glazing and its flared foot lift away as one assembly
 // in the inspection display (illustrative removal, not a prescribed motion).
 import * as T from 'three';
-import {vec,group,Shop,object,turned} from './metal.js';
+import {profile,curve} from './frame.js';
+import {vec,group,Shop,object,turned,surface,PI,TAU} from './metal.js';
 import {partition} from './panel.js';
 
 export function canopy(body,ad,mats,lite){
@@ -25,20 +26,57 @@ export function canopy(body,ad,mats,lite){
       return s>2.398||s>2.3968&&moving?g:false;
     };
     const screw=(x,y,z)=>{
+      if(y>.277&&z>.618&&z<.699&&(Math.abs(x-2.663)<.022||Math.abs(x-3.403)<.022))return g;
       const s=joint(x,z);
       return z>.54&&s>2.402&&s<3.53&&(s<2.46||s>3.45||Math.abs(y)>.298)?g:false;
     };
     partition(body,{AD1Glass:(x,y,z)=>joint(x,z)>2.4?g:false,AD1White:frame,
       AD1Dark:screw,AD1Screw:screw});
+    // Two starboard air vents. The source mesh carries the outer discs.
+    // Fit the inner face of each hole to the local slope of the acrylic.
+    for(const [centre,norm] of [
+      [[2.66305,.31036,.64136],[-.131,.86248,.48884]],
+      [[3.40285,.35098,.66394],[-.00659,.9729,.23115]]
+    ]){
+      const vent=group(g,'Canopy air vent',...local(centre));
+      vent.quaternion.setFromUnitVectors(vec(1,0,0),vec(...norm).normalize());
+      shop.torus(vent,'rubber',-.0014,.0213,.00162,48);
+      shop.lathe(vent,'alu',[[-.002,.019],[-.003,.021],[-.0055,.02],[-.0062,.018],[-.006,.013],[-.004,.0118],[-.002,.0118]],44);
+      shop.torus(vent,'black',-.0048,.0124,.00109,40);
+      shop.lathe(vent,'forged',[[-.005,.0122],[-.003,.0104],[-.003,0]],36);
+      for(let i=0;i<3;i++){
+        const a=i*2*Math.PI/3;
+        shop.bolt(vent,[-.006,.016*Math.cos(a),.016*Math.sin(a)],[-1,0,0],.00133);
+      }
+      for(let i=-2;i<=2;i++){
+        const z=.0039*i;
+        shop.box(vent,'nickel',[-.0047,0,z],[.0022,2*Math.sqrt(.011**2-z**2),.00064],[0,.33,0]);
+      }
+    }
+    const f=profile(true),sill=curve([[1.47,.465],[1.9,.52],[2.6,.552],[3.30,.575],[3.86,.600]]);
+    function edgeAt(x,s){
+      const z=sill(x);
+      let lo=-PI/2,hi=PI/2;
+      for(let j=0;j<18;j++){
+        let a=(lo+hi)*.5;
+        if(f(x,a)[2]>z)hi=a;else lo=a;
+      }
+      return [x,s*f(x,(lo+hi)*.5)[1],z];
+    }
     for(const sign of [-1,1]){
-      const path=[[2.403,.309,.545],[2.54,.322,.550],[2.69,.337,.555],[2.85,.348,.560],
-        [3.03,.354,.566],[3.24,.357,.573],[3.528,.357,.584]].map(([x,r,z])=>[x,r*sign,z]);
-      shop.wire(rail,'rubber',path,.0052);
-      shop.wire(rail,'steel',path.map(([x,y,z])=>[x,y-sign*.007,z-.003]),.0054);
-      shop.wire(g,'rubber',path.map(([x,y,z])=>local([x,y-sign*.003,z+.005])),.0048);
-      for(let i=0;i<path.length;++i){
+      // One continuous compressed seal under both bows. The rail follows
+      // the actual airframe instead of a chord between six sample points.
+      const railPt=Array.from({length:75},(_,i)=>edgeAt(1.826+1.71*i/74,sign));
+      shop.add(rail,'rubber',surface(74,12,(u,v,i)=>{
+        const [x,y,z]=railPt[i],t=TAU*v;
+        return [x,y+sign*(.0014+.00333*Math.cos(t)),z-.00026+.00268*Math.sin(t)];
+      },true));
+      const path=Array.from({length:49},(_,i)=>edgeAt(2.403+1.125*i/48,sign));
+      shop.wire(rail,'steel',path.map(([x,y,z])=>[x,y-sign*.011,z-.004]),.0043,10,56);
+      shop.wire(g,'rubber',path.map(([x,y,z])=>local([x,y-sign*.005,z+.0058])),.00375,11,56);
+      for(let i=0;i<path.length;i+=5){
         const [x,y,z]=path[i];
-        shop.bolt(rail,[x,y-sign*.007,z+.002],[0,0,1],.003);
+        shop.bolt(rail,[x,y-sign*.011,z+.0001],[0,0,1],.0028);
       }
     }
     // NASA AD-1 flight manual, appendix 3, pp. 219-220. The pivot is at
@@ -131,7 +169,7 @@ export function canopy(body,ad,mats,lite){
   shop.flush();
   function update(f,mode){
     const t=f*f*(3-2*f);
-    rail.visible=mode!=='cutaway';
+    rail.visible=true;
     if(ad){
       handle(f);
       const a=Math.max(0,(f-.18)/.82);

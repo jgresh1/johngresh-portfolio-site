@@ -3,13 +3,16 @@ import {Shop,vec,surface,rings,along,turned,group,object,plaque,path3,PI,TAU,sin
 import {framework,skewDrive,profile} from './frame.js';
 import {cellsFor,vessel} from './cells.js';
 import {ductAt} from './layout.js';
+import {rampAt} from '../fly/inlet.js';
 import {makeEngine} from './turbines.js';
 import {distant} from './lod.js';
-import {pressureLines} from './air-lines.js';
+import {pressureLines,panelPlug} from './air-lines.js';
+import {seatTrim} from './cabin.js';
+import {collar,gland,electricalDetail,receiverDetail,pumpDetail,guides} from './fixtures.js';
 
 // Keep every hose endpoint in the component coordinates. The same paths
 // carry the animated tracing overlay and the uncoloured installed lines.
-function routing(shop,frame){
+function routing(shop,frame,film){
   const highlights=group(frame,'Circuit tracing'),paths=[],keys={
     fuel:0xfca52f,air:0x17bbed,electric:0x5dcc83,controls:0xe75956
   };
@@ -19,6 +22,18 @@ function routing(shop,frame){
       else shop.wire(g,mat,pts,r);
     }
     const path=path3(pts),length=path.getLength();
+    if(render&&(channel==='fuel'||channel==='electric'||channel==='ports')){
+      const count=Math.min(13,Math.floor(length/(channel==='ports'?.31:.224)));
+      for(let j=1;j<=count;j++){
+        const u=j/(count+1);
+        collar(shop,g,path,u,r,j%3===1?'nickel':'steel',2.33);
+      }
+      if(fittings&&channel==='electric'&&!shop.lite){
+        for(const far of [false,true])gland(shop,g,path,r,far);
+        for(let t of [.065,.08])if(length>.466)collar(shop,g,path,t/length,r,'enamel',1.4);
+      }
+    }
+    if(film)return path; // the film never enables the selectable trace overlay
     const count=Math.max(2,Math.min(21,Math.ceil(length/.21)));
     const color=channel==='ports'?(circuit==='pitot'?0xfd9637:0x24cde7):keys[channel];
     const parent=g===frame?highlights:group(g,channel+' trace');
@@ -142,6 +157,7 @@ function reservoirs(shop,frame,ad,route){
     shop.bolt(pump,[0,-.035,0],[0,-1,0],.011,'brass');
     shop.rod(pump,'brass',[.045,0,.028],[.045,0,.065],.011,.013);
     shop.cover(pump,'fire',[.02,0,.065],[.085,.022,.009],.004);
+    pumpDetail(shop,pump,ad);
     if(ad){
       shop.rod(fuel,'steel',end,[6.283,end[1],end[2]],.024,.022,20);
       route(frame,'fuel','nickel',[[6.23,sign*.555,.477],[6.24,sign*.434,.487],[6.24,sign*.253,.484],
@@ -155,7 +171,7 @@ function reservoirs(shop,frame,ad,route){
     shop.box(fuel,'fire',[5.803,0,.454],[.076,.023,.007]);
   }
   return {fuel,indicators,update(p,v,plane){
-    indicators.forEach((o,i)=>o.update(p.tanks[i]/p.spec.capacity[i],v.trace==='fuel',v.axis,plane));
+    indicators.forEach((o,i)=>o.update(p.tanks[i]/p.spec.capacity[i],v.trace==='fuel'||v.showFuel,v.axis,plane));
   }};
 }
 
@@ -166,7 +182,10 @@ function avionics(shop,parent,ad,route) {
   shop.cover(g,'primer',[0,0,-.126],[.32,.324,.022],.007);
   shop.cover(g,'black',[0,0,0],[.285,.256,.234],.018);
   shop.cover(g,'steel',[0,0,.109],[.293,.261,.02],.005);
-  shop.plate(g,plaque(ad?'24 V     Ni–Cd':'24 V','BATTERIE',ad?'6.5 Ah   •   DC':'ACCUMULATEURS'),[0,-.129,0],.162,.077,[0,-1,0]);
+  electricalDetail(shop,g,ad);
+  shop.plate(g,plaque(ad?'24 V     Ni–Cd':'24 V',ad?'BATTERY':'BATTERIE',ad?'6.5 Ah   •   DC':'ACCUMULATEURS'),[0,-.129,0],.162,.077,[0,-1,0]);
+  const base=ad?[3.94,0,.735]:[.581,0,1.405],bScale=ad?1:.49;
+  const point=(x,y,z)=>[base[0]+bScale*x,bScale*y,base[2]+bScale*z];
   for(const sign of [-1,1]){
     const xx=.101*sign;
     shop.box(g,'alu',[xx,-.132,-.005],[.019,.008,.245]);
@@ -174,30 +193,42 @@ function avionics(shop,parent,ad,route) {
     shop.bolt(g,[xx,-.136,-.09],[0,-1,0],.0075);
     shop.rod(g,sign<0?'fire':'rubber',[xx,.008,.126],[xx,.008,.15],.021,.021);
     shop.rod(g,'brass',[xx,.008,.146],[xx,.008,.175],.013,.013,6);
-    const post=[x+size*xx,size*.008,z+size*.168],box=ad?[4.058,sign*.106,.707]:[.668,sign*.081,1.351];
-    route(parent,'electric',sign<0?'fire':'black',[post,[post[0],post[1],post[2]+.021],[post[0],sign*.075,post[2]+.048],box],size*.007,true,true,'battery');
+    const post=[x+size*xx,size*.008,z+size*.17];
+    const box=point(.146,sign*.142,-.021),low=base[2]-.091*bScale;
+    const lead=ad?.007:.0041;
+    route(parent,'electric',sign<0?'fire':'rubber',[post,[post[0],post[1],post[2]+lead*3],
+      [post[0],sign*.061,low],[post[0]+.022,sign*(bScale*.17),low],
+      point(.085,sign*.197,-.067),point(.142,sign*.187,-.023),box],lead,true,true,'battery');
+    // A shelf under the four rubber feet spans the two uprights.
+    const mat=ad?'primer':'birch';
+    shop.box(racks,mat,point(sign*.135,0,-.079),[.022,.254*bScale,.011*bScale]);
+    const upper=point(sign*.135,.112*sign,-.079);
+    const lower=[x+sign*.127*size,sign*.145*size,z-.122*size];
+    const mid=[upper[0],lower[1],upper[2]];
+    shop.rod(racks,mat,upper,mid,.008*size);
+    shop.rod(racks,mat,mid,lower,.008*size);
+    shop.bolt(racks,mid,[0,sign,0],.005*size);
   }
-  const box=group(racks,ad?'Data acquisition rack':'VHF set',...(ad?[3.94,0,.7]:[.675,0,1.346]));
-  box.scale.setScalar(ad?1:.55);
+  const box=group(racks,ad?'Data acquisition rack':'VHF set',...base);
+  box.scale.setScalar(bScale);
   shop.cover(box,'forged',[0,0,0],[.35,.285,.11],.01);
   for(const side of [-1,1]){
     for(let i=0;i<13;i++)shop.box(box,'steel',[-.11+.018*i,side*.144,.008],[.007,.012,.071]);
     for(let k of [-1,1])shop.bolt(box,[k*.153,side*.143,0],[0,side,0],.007);
   }
   shop.plate(box,plaque(ad?'NASA':'V H F',ad?'FLIGHT DATA':'RADIO','24 V   •   DC'),[0,0,.056],.169,.08,[0,0,1],[0,1,0]);
-  const from=ad?[3.814,-.129,.673]:[.69,-.072,1.346];
+  receiverDetail(shop,box,ad);
   for(let j=0;j<4;j++){
-    const sign=j%2?1:-1,q=.015*j;
-    const pts=ad?[[3.814,sign*.131,.671-q],[3.751,sign*.209,.591-q],[3.678,sign*.265,.476-q],[3.33,sign*.298,.41-q],[2.995,sign*.297,.404-q],[2.697,sign*.239,.411-q],[2.653,sign*.183,.536-q],[2.746,sign*.162,.562-q]]:
-       [[from[0],sign*.074,from[2]-q],[.775,sign*.161,1.319-q],[1.113,sign*.242,1.286-q],[1.38,sign*.241,1.291-q],[1.515,sign*.167,1.294-q],[1.614,sign*.121,1.293-q]];
-    route(parent,'electric',['cord','fire','rubber','cream'][j],pts,.0056);
+    const sign=j%2?1:-1,q=.015*j,{socket,approach}=panelPlug(ad,j);
+    const pts=ad?[point(-.142,sign*.143,.008-q),point(-.15,sign*.189,-q),[3.751,sign*.209,.591-q],[3.678,sign*.265,.476-q],[3.33,sign*.298,.41-q],[2.995,sign*.297,.404-q],[2.696,sign*.239,.411-q],[2.577,sign*(.18+.009*j),.445-q*.6],[approach[0]-.023,approach[1],approach[2]],approach,socket]:
+       [point(.171,sign*(.104-.029*j),-.016),[.69,sign*.062,1.37-q],[.775,sign*.161,1.319-q],[1.113,sign*.242,1.286-q],[1.326,sign*(.207+.007*j),1.291-q],[approach[0]-.04,approach[1],approach[2]],approach,socket];
+    route(parent,'electric',['sheath','fire','rubber','cream'][j],pts,ad?.0056:.00435);
   }
   if(ad)for(const sign of [-1,1]){
     const a=sign*.267;
-    route(parent,'electric','cord',[[4.09,sign*.127,.675],[4.134,a,.574],[4.48,a,.509],[5.492,a,.463],[5.91,a,.464],[6.071,a,.464],[6.075,sign*.464,.471],[6.183,sign*.548,.479]],.0078,true,true,'generator'+(sign>0?1:0));
+    route(parent,'electric','sheath',[point(.174,sign*.076,-.015),[4.151,sign*.097,.69],[4.134,a,.574],[4.48,a,.509],[5.492,a,.463],[5.91,a,.464],[6.071,a,.464],[6.075,sign*.464,.471],[6.183,sign*.548,.479]],.0078,true,true,'generator'+(sign>0?1:0));
     route(parent,'electric','fire',[[5.908,a,.464],[5.92,sign*.19,.437],[6.16+sign*.25,sign*.12,.463],[6.16+sign*.25,0,.511]],.0048,true,true,'skew'+(sign>0?1:0));
-    for(let k=0;k<7;k++)shop.rod(racks,'nickel',[4.49+k*.227,a,.51-.046*Math.min(1,k/5)],[4.509+k*.227,a,.51-.046*Math.min(1,k/5)],.012);
-  }else route(parent,'electric','cord',[[1.612,-.117,1.294],[1.68,-.262,1.272],[2.238,-.264,1.292],[2.475,-.256,1.351],[2.657,-.254,1.349],[2.931,-.182,1.377],[3.137,-.121,1.34]],.0067,true,true,'generator0');
+  }else route(parent,'electric','sheath',[[1.612,-.117,1.294],[1.68,-.262,1.272],[2.238,-.264,1.292],[2.475,-.256,1.351],[2.657,-.254,1.349],[2.931,-.182,1.377],[3.137,-.121,1.34]],.0067,true,true,'generator0');
   return racks;
 }
 
@@ -245,10 +276,23 @@ function induction(shop,parent,ad,route) {
     function loft(g,parts,at,n,start){
       for(let s=0;s<2;s++){
         const half=s?g:parts.cover;
-        shop.add(half,'duct',surface(n,33,(u,t)=>at(u,wrap(1/3+.5*(s+t)))));
+        shop.add(half,'duct',surface(n,36,(u,t)=>at(u,wrap(1/3+.5*(s+t)))));
         for(const u of start){
-          const arc=Array.from({length:36},(_,i)=>at(u,wrap(1/3+.5*(s+i/35))));
-          shop.wire(half,'nickel',arc,.0034,7,40);
+          const arc=(x,v,d)=>{
+            const ph=wrap(1/3+.5*(s+v)),q=at(x,ph);
+            const outside=at(x,1/3),inside=at(x,5/6);
+            const cy=(outside[1]+inside[1])*.5,cz=(outside[2]+inside[2])*.5;
+            const dir=vec(0,q[1]-cy,q[2]-cz).normalize();
+            return [q[0],q[1]+d*dir.y,q[2]+d*dir.z];
+          };
+          const span=g===mouth?.524:1.043;
+          // Spring bands sit proud of the duct. No clamp or fastener
+          // should be visible down the bore of the intake.
+          const section=[[-.0061,-.00029],[-.0058,.0018],[-.0051,.0024],[.0051,.0024],[.0058,.0018],[.0061,-.00029]];
+          shop.add(half,'pressed',surface(5,36,(u1,v,i)=>{
+            const [dx,r]=section[i];return arc(u+dx/span,v,r);
+          }));
+          for(const d of [-.0047,.0047])shop.wire(half,'steel',Array.from({length:37},(_,i)=>arc(u+d/span,i/36,.00241)),.00069,5,44);
         }
         const rim=Array.from({length:n+1},(_,i)=>at(i/n,1/3+.5*s));
         shop.wire(parts.rim,'rim',rim,.0031,7,n);
@@ -269,11 +313,7 @@ function induction(shop,parent,ad,route) {
     }};
     for(const s of [-1,1]){
       const sec=(u,v)=>ductAt(1.994+1.043*u,s,v);
-      const entry=(u,v,e=0)=>{
-        const a=(v-1/3)*TAU,pow=t=>Math.sign(t)*Math.pow(Math.abs(t),.8);
-        const t=u*u*(3-2*u),r=.094-.018*t+e;
-        return [1.47+.524*u,s*(.398+.0482*(1-(1-u)**1.89)+r*pow(cos(a))),1.135+r*pow(sin(a))];
-      };
+      const entry=(u,v,e=0)=>rampAt(1.47+.524*u,s,v,e);
       loft(mouth,fore,entry,22,[.172,.682,.998]);
       shop.add(mouth,'alu',surface(6,66,(u,v)=>entry(u*.171,v,.0013),true));
       const lip=Array.from({length:67},(_,i)=>entry(0,i/66));
@@ -284,12 +324,19 @@ function induction(shop,parent,ad,route) {
       }
       loft(branch,aft,sec,48,[.014,.208,.427,.696,.876]);
       for(const u of [.014,.208,.427,.696,.876]){
-        const p=sec(u,.3333);
-        shop.cover(branch,'nickel',[p[0],p[1]+s*.003,p[2]],[.021,.009,.033],.002);
-        shop.bolt(branch,[p[0],p[1]+s*.007,p[2]],[0,s,0],.004);
+        const p=vec(...sec(u,1/3)),tangent=vec(...sec(u+.001,1/3)).sub(vec(...sec(u-.001,1/3))).normalize();
+        const angle=Math.atan2(tangent.y,tangent.x),d=vec(-s*sin(angle),s*cos(angle),0);
+        const location=(q,z=0)=>p.clone().addScaledVector(d,q).add(vec(0,0,z)).toArray();
+        shop.cover(branch,'nickel',location(.006),[.021,.008,.033],.002,[0,0,angle]);
+        for(const h of [-.008,.008])shop.bolt(branch,location(.01,h),d.toArray(),.0034);
       }
       for(const height of [.087,.579]){
-        shop.wire(height<.3?branch:aft.cover,'steel',Array.from({length:38},(_,j)=>sec(j/37,height)),.0017,6,54);
+        const seam=Array.from({length:49},(_,j)=>{
+          const u=j/48,q=sec(u,height),h=sec(u,1/3),k=sec(u,5/6);
+          const v=vec(0,q[1]-(h[1]+k[1])/2,q[2]-(h[2]+k[2])/2).normalize();
+          return [q[0],q[1]+v.y*.00148,q[2]+v.z*.00148];
+        });
+        shop.wire(height<.3?branch:aft.cover,'steel',seam,.00151,6,64);
       }
       const intake=Array.from({length:10},(_,i)=>{
         const x=1.994+1.043*i/9,a=ductAt(x,s,1/3),b=ductAt(x,s,5/6);
@@ -341,7 +388,7 @@ function induction(shop,parent,ad,route) {
 }
 
 function linkages(shop,frame,wing,ad,model,route) {
-  const controls=group(frame,'Mechanical controls'),links=[];
+  const controls=group(frame,'Mechanical controls'),links=[],drums=[],hull=profile(ad);
   function horn(parent,part,a,end,fixed){
     const p=model.parts[part];
     if(!p)return;
@@ -355,13 +402,11 @@ function linkages(shop,frame,wing,ad,model,route) {
   }
   for(let s of [-1,1]){
     const key=s<0?'L':'R';
-    const tailPath=ad?[[2.315,s*.162,.254],[2.64,s*.145,.237],[3.55,s*.16,.245],[4.16,s*.165,.253],[5.584,s*.174,.292],[6.233,s*.166,.313],[7.785,s*.144,.417],[8.907,s*.101,.58],[9.683,s*.059,.739],[10.111,s*.042,.896],[10.25,s*.03,1.588]]:
+    const tailPath=ad?[[2.315,s*.162,.254],[2.64,s*.145,.237],[3.55,s*.16,.245],[4.16,s*.165,.253],[5.584,s*.174,.292],[6.233,s*.166,.313],[7.785,s*.144,.417],[8.907,s*.101,.58],[9.683,s*.059,.739],[10.111,s*.032,.896],[10.176,s*.013,1.591]]:
       [[1.181,s*.17,1.059],[1.742,s*.176,1.01],[2.351,s*.253,1.006],[2.973,s*.244,1.019],[3.382,s*.239,1.176],[3.697,s*.143,1.369],[4.2,s*.03742,1.69]];
     route(controls,'controls','steel',tailPath,.0032,false);
-    for(let p of tailPath.slice(1,-1)){
-      shop.rod(controls,'brass',[p[0],p[1]-.007,p[2]+.016],[p[0],p[1]+.007,p[2]+.016],.018,.018,18);
-      shop.bolt(controls,[p[0],p[1]-.007,p[2]+.016],[0,-1,0],.005);
-    }
+    guides(shop,controls,ad,tailPath,s,hull,drums);
+    horn(controls,'rudder',model.parts.rudder.pivot.position.toArray(),ad?[.004,s*.015,-.142]:[.036,s*.031,.113],tailPath.at(-1));
     if(ad) {
       route(controls,'controls','alu',[[2.872,0,.216],[3.423,s*.089,.221],[3.767,s*.094,.258],[5.88,s*.108,.275],[6.16,s*.06,.416],[6.16,s*.032,.751],[6.16,s*.03,.934]],.006);
       route(wing,'controls','alu',[[6.16,s*.03,.934],[6.234,s*.287,.948],[6.27,s*.818,.943],[6.178,s*2.348,.943],[6.185,s*3.042,.935],[6.174,s*3.391,.937]],.0053);
@@ -373,8 +418,24 @@ function linkages(shop,frame,wing,ad,model,route) {
       route(controls,'controls',i?'steel':'alu',[[1.845,0,1.015],[2.03,s*.228,1.014],[2.233,s*.479,1.025+i*.019],[2.661,s*.808,1.052+i*.02],[end[0]-.33,end[1],1.049],end],.0048);
     }
   }
-  const dir=vec(),Y=vec(0,1,0);
-  return {controls,update(){
+  const dir=vec(),Y=vec(0,1,0),dummy=new T.Object3D();
+  const ports=drums.length?new T.InstancedMesh(new T.CylinderGeometry(.0019,.0021,.00052,7),shop.m.nickel,drums.length*10):null;
+  if(ports){ports.name='Sheave counterbores';controls.add(ports)}
+  let lastYaw=null;
+  return {controls,show(open){for(const l of links)l.pin.visible=open},update(yaw){
+    if(ports&&lastYaw!==yaw){
+      lastYaw=yaw;
+      let n=0;
+      for(const {c,t,axis,up,r,side} of drums){
+        dummy.quaternion.setFromUnitVectors(Y,axis);
+        for(const s of [-1,1])for(let i=0;i<5;i++){
+          const a=TAU*i/5+yaw*side*2.2;
+          dummy.position.copy(c).addScaledVector(axis,.0071*s).addScaledVector(up,r*cos(a)).addScaledVector(t,r*sin(a));
+          dummy.updateMatrix();ports.setMatrixAt(n++,dummy.matrix);
+        }
+      }
+      ports.instanceMatrix.needsUpdate=true;
+    }
     for(const {rod,part,origin,pin,fixed} of links){
       dir.copy(pin.position).applyQuaternion(part.pivot.quaternion).add(origin).sub(fixed);
       rod.scale.y=dir.length();rod.quaternion.setFromUnitVectors(Y,dir.normalize());
@@ -390,21 +451,23 @@ export function install(stage,model,plant,mats){
     for(const child of [...motor.root.children])if(child!==motor.exact)motor.exact.add(child);
     motor.reduced=distant(motor,ad,mats);
   }
-  const trace=routing(shop,frame),{route}=trace;
+  const trace=routing(shop,frame,!!stage.source),{route}=trace;
   const structure=framework(shop,frame,ad,model);
   const drive=ad?skewDrive(shop,scene):null;
   const tanks=reservoirs(shop,frame,ad,route);
   equipmentSupports(shop,frame,ad);
   const racks=avionics(shop,frame,ad,route);
   const plumbing=pressureLines(shop,frame,ad,route);
+  const seat=seatTrim(shop,model.model,ad);
   const ducts=induction(shop,frame,ad,route);scene.add(ducts);
   const links=linkages(shop,frame,structure.wing,ad,model,route);
   shop.flush();
   let flowTime=0;
   function update(v,dt,plane){
     const engine=v.mode==='engine',bay=v.mode==='cutaway'&&v.bay,cut=v.mode==='cutaway'&&!bay;
-    frame.visible=cut;structure.wing.visible=cut;
+    frame.visible=cut;structure.wing.visible=cut&&!v.hideWing;
     model.model.visible=!engine&&!bay;
+    seat.loose.visible=!(v.mode==='exterior'&&v.pilot);
     // Only the selected engine is ever submitted to the isolated view.
     const installed=cut||v.mode==='exterior'||bay==='induction';
     ducts.visible=installed;
@@ -417,7 +480,7 @@ export function install(stage,model,plant,mats){
       ducts.lab.update(!!(bay&&v.openEngine),!!bay&&v.flow,flowTime);
       branch.position.x=bay?-.267*v.spread:0;tail.position.x=bay?.207*v.spread:0;
     }
-    flowTime+=dt*(.105+.485*plant.engines[v.unit].n);
+    flowTime=v.travel??(flowTime+dt*(.105+.485*plant.engines[v.unit].n));
     const pixels=stage.renderer.domElement.height/(2*Math.tan(cam.fov*PI/360));
     engines.forEach((a,i)=>{
       a.root.visible=installed||engine&&v.unit===i;
@@ -430,8 +493,9 @@ export function install(stage,model,plant,mats){
       if(small)a.reduced.update(plant.engines[i],section===1);
       else a.update(plant.engines[i],flowTime,engine?v:{section,flow:!!bay&&v.flow});
     });
+    links.show(cut);
     if(cut){
-      trace.update(v.trace,plant,dt);tanks.update(plant,v,plane);links.update();
+      trace.update(v.trace,plant,dt);tanks.update(plant,v,plane);links.update(plant.air.yaw);
     }else if(v.mode==='exterior')trace.update('',plant,dt);
   }
   return {frame,engines,structure,drive,tanks,racks,plumbing,ducts,links,trace,update};

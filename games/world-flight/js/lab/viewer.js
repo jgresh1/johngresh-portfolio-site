@@ -1,4 +1,4 @@
-import {JetPlant} from './plant.js?v=49';
+import {JetPlant} from './plant.js?v=50';
 import {studio} from './studio.js';
 import {loadAircraft} from './aircraft.js';
 import {rig,shadows} from './camera.js';
@@ -542,9 +542,12 @@ function animate(now){
   const deploying=oldCanopy!==p.canopy||oldBrake!==p.brake||oldPressure!==p.wheelBrake;
   if(deploying&&p.canopy===+p.sw.canopy&&p.brake===Math.max(+p.sw.brake,p.air.brake))dirty=true;
   const live=p.active||p.engines.some(e=>e.start||e.n>.0001)||p.skewMoving||p.unskewTime>0||deploying;
-  const slow=p.preview&&v.mode==='engine';
+  // A shaft can be seen through a housing, a travelling cut plane or a
+  // duct. Deciding by "openEngine" alone froze the other views on orbit end.
+  const installed=v.mode==='cutaway'&&(!v.bay||v.bay==='induction');
+  const slow=p.preview&&(v.mode==='engine'||installed||v.mode==='exterior'&&air.sight());
   const rolling=(v.mode==='cutaway'||v.mode==='exterior')&&p.wheels.some(w=>w.speed>0);
-  const animated=live||rolling||slow||(!flight&&p.ports.moving)||v.trace&&v.trace!=='ports'||v.flow||v.mode==='cutaway'&&!v.bay&&p.preview&&v.openEngine;
+  const animated=live||rolling||slow||(!flight&&p.ports.moving)||v.trace&&v.trace!=='ports'||v.flow;
   // Keep the preview buffer between short gestures. Reallocating it
   // forces some software drivers to drain the whole render queue.
   if(st.software&&factor<1&&now>=refineAt)dirty=true;

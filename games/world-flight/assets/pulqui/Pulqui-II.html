@@ -10298,8 +10298,10 @@ function special(){
 }
 function visibility(){
  let isolated=mode==='engine',cut=mode==='cutaway'
- for(let g of plane.children)g.visible=!isolated||g.isLight
- motor.visible=true;detail.visible=!isolated;frame.visible=cut
+ // Three.js skips a branch only for visible === false. Non-lights have
+ // no isLight flag, so keep this a boolean even for new airframe groups.
+ for(let g of plane.children)g.visible=!isolated||g===motor||g.isLight===true
+ frame.visible=cut
  for(let w of [portRibs,starboardRibs])w.visible=cut
  hull.visible=!isolated&&(!cut||!!slicing)
  for(let [top,bot,s] of wingTops){

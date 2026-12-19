@@ -918,7 +918,7 @@ async function boot() {
   /* ---------------------------------------------------------------- title and film */
   const startBtn = $('start');
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
-  const inspectURL = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar&v=pu47'+
+  const inspectURL = './assets/pulqui/Pulqui-II.html?view=cutaway&setting=hangar&v=pu48'+
     (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
   let previewHint;
   function prepareInspection(){

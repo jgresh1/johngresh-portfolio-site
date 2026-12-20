@@ -171,7 +171,7 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
     }else if(name==='instruments'){
       v.mode='cockpit';
       if(ad)poseCamera([2.788,-.043+.062*u,.554],[.525,.117*(u-.64),.153],.844-.236*u,.264,27,true);
-      else poseCamera([1.616,-.03+.044*u,1.374],[.424,.099*(u-.77),.095],.84-.16*u,.387-.073*u,27,true);
+      else poseCamera([1.616,-.03+.044*u,1.343+.018*u],[.284,.087*(u-.77),.336],.862-.132*u,.408-.049*u,27,true);
       if(changed)frameShadow(name,ad?[2.81,0,.58]:[1.74,0,1.38],.76);
     }else{
       if(name==='intake'){

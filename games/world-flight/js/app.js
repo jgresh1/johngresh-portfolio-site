@@ -968,8 +968,8 @@ async function boot() {
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
   const bench = {ad1:new JetPlant('ad1'),katy:new JetPlant('katy')};
   const inspectURL = (airborne,view='cutaway') => (plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=pu50':
-    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=pivot51'+(Q.has('test')?'&test=1':'')+
-    (!airborne&&plane==='ad1'&&view==='cutaway'&&Q.get('focus')==='pivot'?'&focus=pivot':''))+
+    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=fairing52'+(Q.has('test')?'&test=1':'')+
+    (!airborne&&plane==='ad1'&&view==='cutaway'&&['pivot','fairing'].includes(Q.get('focus'))?'&focus='+Q.get('focus'):''))+
     (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
   const previewed=new Set();
   function prepareInspection(){

@@ -347,7 +347,7 @@ function act(k){
       v.hideWing=!v.hideWing;
       // Cross directly to the open side of the bay. From the inspection
       // pose on the other side the installed wing fills the camera.
-      if(cam.special==='pivot')cam.home(true,'pivot',pivotPose(v.hideWing));
+      if(cam.special==='pivot')cam.home(true,'pivot',pivotPose(v.hideWing,query.get('focus')==='fairing'));
       break;
     case 'trace':v.axis='';v.sub=v.sub==='trace'?'':'trace';v.trace=v.sub?'fuel':'';v.labels=!v.sub;cam.home();break;
     case 'strip':v.section=0;v.flow=false;v.explode=!v.explode;cam.home();break;
@@ -603,10 +603,10 @@ async function boot(){
   }),st.light]);air=a;
   floor=shadows(st,ad);cam=rig(st,ad,air,v);
   marks=annotations(air,st,p,v,cam,act);ui=drawer(p,v,session,fit);
-  const pivot=ad&&v.mode==='cutaway'&&query.get('focus')==='pivot';
-  if(pivot)v.hideWing=true;
+  const pivot=ad&&v.mode==='cutaway'&&['pivot','fairing'].includes(query.get('focus'));
+  if(pivot)v.hideWing=query.get('focus')==='pivot';
   v.labels=!pivot&&v.mode!=='exterior';tools();marks.rebuild();
-  if(pivot)cam.home(true,'pivot',pivotPose(true));
+  if(pivot)cam.home(true,'pivot',pivotPose(v.hideWing,true));
   else cam.home(true);
   progress(68,'Preparing instruments and materials');
   await frame();air.update(v,0);floor(v,st.cam,p.skew);

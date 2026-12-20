@@ -100,7 +100,8 @@ function components(air,p,v){
 }
 // Frame the installed mechanism from the cut side with the wing on, and
 // look into the rim from starboard when the wing has been lifted away.
-export function pivotPose(hideWing){
+export function pivotPose(hideWing,covered=false){
+  if(covered&&!hideWing)return {at:[6.152,.056,.784],dir:[-.723,1,-.203],width:1.126,height:.54,angle:14};
   return hideWing?
     {at:[6.16,0,.796],dir:[-.285,1,.241],width:.934,height:.456,angle:15}:
     {at:[6.16,0,.687],dir:[-.318,-1,.118],width:1.34,height:.769,angle:21};
@@ -127,7 +128,9 @@ export function annotations(air,st,p,v,rig,action){
   function rebuild(){
     dismiss();box.hidden=false;box.replaceChildren();guides.replaceChildren();pins=[];points=[];
     if(v.mode==='cockpit'){
-      points=air.panel.targets.filter(t=>v.station==='seat'&&t.zone!=='pedals'||v.station===t.zone).map(t=>{
+      // The column, trim and trigger are also in reach below the gauges.
+      points=air.panel.targets.filter(t=>v.station===t.zone||
+        (v.station==='seat'&&t.zone!=='pedals')||(v.station==='panel'&&t.zone==='seat')).map(t=>{
         const dot=document.createElement('span');dot.className='dot';guides.append(dot);return {...t,dot,visible:false};
       });
     }else if(v.labels&&!v.axis&&!v.bay){

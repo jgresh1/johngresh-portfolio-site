@@ -67,9 +67,9 @@ function skinShader(mat,cut,key,ad,depth){
   mat.customProgramCacheKey=()=>cache+'-access-'+Number(ad);
   const condition=ad?`
     if(kind<1.5) return p.x>.48 && p.x<10.49 && p.y<edge;
-    if(kind<2.5) return (p.y<edge || length(p.xy-vec2(6.16,0.))<.368) && (n.z>-.3||p.z>.957 || length(p.xy-vec2(6.16,0.))<.368);
+    if(kind<2.5) return p.y<edge && (n.z>-.3||p.z>.957 || length(p.xy-vec2(6.16,0.))<.368);
     if(kind<3.5) return (p.y<edge-.59 && p.x>5.83 && p.x<7.41);
-    if(kind<4.5) return p.x<3.75?false:(p.x<7.1 && (length(p.xy-vec2(6.16,0.))<.327 && p.z>.775 || (p.y<edge&&abs(p.y)<.54)));
+    if(kind<4.5) return p.x>=3.75 && p.x<7.1 && p.y<edge && abs(p.y)<.54;
     return (p.y<edge && p.z>.265 && p.x>1.46 && p.x<9.8 && (abs(p.y)<.39 || p.y<edge-.59));
   `:`
     if(kind<1.5) return p.x>.317 && p.x<4.46 && p.y<edge;
@@ -94,7 +94,7 @@ function skinShader(mat,cut,key,ad,depth){
       ${ad?`
       if(kind>5.5&&kind<6.5&&p.x<3.72)return false;
       // Lift the upper fasteners with the removable wing-root skin.
-      if(kind>5.5&&kind<6.5&&p.z>.97&&length(p.xy-vec2(6.16,0.))<.368)return true;
+      if(kind>5.5&&kind<6.5&&p.z>.97&&length(p.xy-vec2(6.16,0.))<.368)return p.y<edge||accessPlane.x>1.5;
       if(kind>3.5&&kind<4.5&&p.x>8.77){
         // Preserve the hinged controls. The near side of the fin and the
         // upper stabilizer skin separate along the fixed spars.
@@ -259,7 +259,7 @@ export async function loadAircraft(stage,plant,mats,progress){
     jet.uHeat.value=plant.nozzle;
     jet.uLamp.value=plant.powered&&plant.sw.nav&&plant.enabled('nav')?3:0;
     if(ad)model.parts.wing.pivot.visible=!(v.mode==='cutaway'&&v.hideWing);
-    panel.update(plant,v.mode==='cockpit'&&v.station==='panel');
+    panel.update(plant);
     hood.update(plant.canopy,v.mode);
     parts.update(v,h,plane);gear.update(v);
   }

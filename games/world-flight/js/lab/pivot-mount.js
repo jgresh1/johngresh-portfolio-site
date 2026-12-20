@@ -138,11 +138,12 @@ export function pivotMount(shop,model,frame,levels,hull){
   const fixed=group(model.model,'Pivot socket',X);
   const lips=[group(fixed,'Starboard cut edge'),group(fixed,'Port cut edge')];
   const shell=group(fixed,'Stationary pivot fairing');
+  const covers=[group(shell,'Starboard fairing'),group(shell,'Port fairing')];
   const attach=group(model.parts.wing.pivot,'Moving wing seat',0,0,-model.parts.wing.at.z);
   const saddle=group(frame,'Skew drive bearers',X);
   const white=model.model.children.find(o=>o.name==='AD1White').material;
-  function race(g,k,r0,r1,z0,z1){
-    shop.add(g,k,rings([[z0,r0],[z0,r1],[z1,r1],[z1,r0],[z0,r0]],sides).rotateY(-PI*.5));
+  function race(g,k,r0,r1,z0,z1,start=0,span=TAU){
+    shop.add(g,k,rings([[z0,r0],[z0,r1],[z1,r1],[z1,r0],[z0,r0]],sides*span/TAU,start,span).rotateY(-PI*.5));
   }
   // Profile columns on the same facets as the trimmed body. Keep crisp
   // corners at the weather seal and the inward return of the flange.
@@ -183,16 +184,29 @@ export function pivotMount(shop,model,frame,levels,hull){
   // Shape the envelope over the pinions, with a narrow seam where the
   // rotating plug meets it. The covers come off with the display panels.
   const throat=ring(.266,.266,.868),land=ring(.254,.254,.868);
-  shop.add(shell,white,surface(shop.lite?8:16,sides,(u,t,i,j)=>{
-    const [x,y,z]=seal[j%sides],a=1-u;
+  const skirt=(u,j)=>{
+    const [x,y,z]=seal[j%sides],a=1-u,t=j/sides;
     // Roll the stamped skirt into the horizontal seal without a hard
     // shading band. Both ends use the very same vertices as the rim.
     const bend=(start,shoulder,land)=>start*a*a*(a+3*u)+3*a*u*u*shoulder+u*u*u*land;
     return [bend(x,.333*cos(TAU*t),throat[j%sides][0]),bend(y,.302*sin(TAU*t),throat[j%sides][1]),
       .868-(.868-z)*a*a*(1+.25*u)];
-  },true));
-  loft(shell,'alu',throat,land);loft(shell,'dark',land,ring(.254,.254,.855));
-  race(shell,'rubber',.252,.254,.858,.865);
+  };
+  // The fixed cover splits along the airframe centreline even when the
+  // wing moves. Match the normals at the joint when both halves are on.
+  const steps=shop.lite?8:16,half=sides/2,inner=ring(.254,.254,.855);
+  for(const [i,g] of covers.entries()){
+    const skin=surface(steps,half,(u,t,k,j)=>skirt(u,i*half+j));
+    const n=skin.attributes.normal;
+    for(let k=0;k<=steps;k++)for(const j of [0,half]){
+      const idx=k*(half+1)+j,x=n.getX(idx),z=n.getZ(idx),len=Math.hypot(x,z)||1;
+      n.setXYZ(idx,x/len,0,z/len);
+    }
+    shop.add(g,white,skin);
+    loft(g,'alu',throat,land,i*half,half);
+    loft(g,'dark',land,inner,i*half,half);
+    race(g,'rubber',.252,.254,.858,.865,i*PI-PI*.5,PI);
+  }
 
   // A shoulder on the underside of the wing takes the rotating bolt
   // circle. The rods pass through the central bore into the wing box.
@@ -275,9 +289,11 @@ export function pivotMount(shop,model,frame,levels,hull){
   function update(v){
     const opened=v.mode==='cutaway'&&!v.axis;
     const exposed=opened&&(v.bare||v.reveal===undefined||v.reveal>X-rx);
-    shell.visible=!exposed;
+    shell.visible=!(exposed&&(v.bare||v.hideWing));
+    covers[0].visible=shell.visible;
+    covers[1].visible=!exposed;
     lips[0].visible=!(opened&&v.bare);
     lips[1].visible=!exposed;
   }
-  return {update,fixed,shell,lips,saddle,attach};
+  return {update,fixed,shell,covers,lips,saddle,attach};
 }

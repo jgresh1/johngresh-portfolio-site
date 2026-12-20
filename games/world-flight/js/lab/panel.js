@@ -399,7 +399,8 @@ export function livePanel(model,ad,flight=false,mats=null,lite=false){
     hit('brake',vec(.017,0,.08),.018,'left',brake);
     const parts=model.parts;
     hit('throttle0',vec(-.015,0,.105),.024,'left',parts.throttle?.pivot);
-    hit('stick',vec(0,0,.369),.029,'seat',parts.stick?.pivot);
+    // The bent column carries the grip forward of the floor pivot.
+    hit('stick',vec(-.055,0,.386),.03,'seat',parts.stick?.pivot);
     drives.push(m=>{
       start.position.copy(starterPos);
       if(engine(m).start)start.position.addScaledVector(vec(.9848,0,.17365),-.0026);
@@ -481,9 +482,7 @@ export function livePanel(model,ad,flight=false,mats=null,lite=false){
       if(!model.materials.includes(o.material))model.materials.push(o.material);
     }
   });
-  const stick=ad?root.getObjectByName('Control column'):model.parts.stick?.pivot;
-  function update(m,hideStick=false){
-    if(stick)stick.visible=!hideStick;
+  function update(m){
     for(const fn of drives)fn(m);
   }
   return model.livePanel={root,targets,update};

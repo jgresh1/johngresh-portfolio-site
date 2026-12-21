@@ -2,679 +2,403 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="canonical" href="https://johngresh.org/">
 <script>
+// Preserve existing template links and bookmarked flights. A bare visit shows the picker.
 (function () {
-  var q = location.search;
-  if (!/[?&](mall|tpl|home|portfolio)=/.test(q)) return;
-  var m = /[?&]tpl=([a-z]+)/i.exec(q);
-  location.replace('mall.html' + (m ? '?tpl=' + m[1] : '') + location.hash);
+  const query = new URLSearchParams(location.search);
+  if (['mall','tpl','home','portfolio'].some(key => query.has(key))) {
+    const tpl = query.get('tpl') || '';
+    location.replace('mall.html' + (/^[a-z]+$/i.test(tpl) ? '?tpl=' + tpl : '') + location.hash);
+  } else if (['jet','plane','apt','lat','lon','inspect','film','wx','hdg','alt'].some(key => query.has(key))) {
+    location.replace('games/world-flight/' + location.search + location.hash);
+  }
 })();
 </script>
-<base href="games/world-flight/">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#050b16">
-<meta name="description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy anywhere on Earth. Explore the Pulqui cutaway and its Nene turbojet, then fly over real terrain in live weather.">
-<title>World Flight</title>
-<style>
-  :root { --ink: #eaf3ff; --dim: #93b2d6; --panel: rgba(8, 19, 38, 0.78); --line: rgba(140, 190, 255, 0.17); --hot: #6cb8ff; --bad: #ff7a5c; --app-h: 100vh;
-    --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --st: env(safe-area-inset-top, 0px);
-    --cur: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23dff0ff'/%3E%3Cstop offset='1' stop-color='%233f9bf5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M5 3 L5 24.6 L10.7 19.5 L14.5 27.7 L18.1 26 L14.3 18 L22.2 18 Z' fill='url(%23g)' stroke='%2304142b' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, auto; --cur-go: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%239fd4ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M5 3 L5 24.6 L10.7 19.5 L14.5 27.7 L18.1 26 L14.3 18 L22.2 18 Z' fill='none' stroke='%237cc4ff' stroke-opacity='0.55' stroke-width='4.6' stroke-linejoin='round'/%3E%3Cpath d='M5 3 L5 24.6 L10.7 19.5 L14.5 27.7 L18.1 26 L14.3 18 L22.2 18 Z' fill='url(%23g)' stroke='%2304142b' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, pointer; --cur-aim: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2304142b' stroke-opacity='0.8' stroke-width='4.2'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%239fd4ff' stroke-width='1.7'/%3E%3Ccircle cx='16' cy='16' r='2.3' fill='%23eef7ff' stroke='%2304142b' stroke-width='1.1'/%3E%3C/svg%3E") 16 16, grab; --cur-hold: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7.5' fill='rgba(60,150,255,0.28)' stroke='%2304142b' stroke-opacity='0.8' stroke-width='4.2'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='none' stroke='%239fd4ff' stroke-width='1.7'/%3E%3Ccircle cx='16' cy='16' r='3.2' fill='%23eef7ff' stroke='%2304142b' stroke-width='1.1'/%3E%3C/svg%3E") 16 16, grabbing; }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: #050b16; color: var(--ink); overflow: hidden; overscroll-behavior: none;
-    font: 13px/1.45 "Segoe UI", "Hiragino Sans", "Yu Gothic UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
-  #app { position: fixed; left: 0; top: 0; width: 100%; height: var(--app-h); overflow: hidden; }
-  #view, #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #view canvas { cursor: var(--cur-aim); touch-action: none; } #view canvas:active { cursor: var(--cur-hold); }
-  .layer { position: absolute; inset: 0; pointer-events: none; }
-  button { font: inherit; color: inherit; }
-
-  /* ---- film bars and fade */
-  #bars i { position: absolute; left: 0; right: 0; height: 11.5%; background: #000; transform: scaleY(var(--bars, 0)); }
-  #bars i:first-child { top: 0; transform-origin: top; } #bars i:last-child { bottom: 0; transform-origin: bottom; }
-  /* the lens darkens towards its corners: fully in the film, a little while flying */
-  #bars::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 78% 78% at 50% 50%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.44) 100%); opacity: calc(0.3 + 0.7 * var(--bars, 0)); }
-  #fade { background: #000; opacity: 0; transition: opacity 0.22s linear; }
-  #fade.on { opacity: 1; }
-  #skip { position: absolute; right: calc(18px + var(--sr)); bottom: calc(3.2% + var(--sb)); pointer-events: auto; background: none; border: 0; color: rgba(206, 228, 255, 0.72); letter-spacing: 0.14em; font-size: 12px; padding: 10px 12px; cursor: var(--cur-go); display: none; }
-  #skip:hover { color: #f1f8ff; }
-
-  /* ---- title */
-  #title { display: flex; flex-direction: column; justify-content: flex-end; padding: 0 calc(6vw + var(--sl)) calc(7vh + var(--sb)); background: linear-gradient(180deg, rgba(0, 0, 0, 0.30) 0%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.62) 100%); transition: opacity 0.35s; }
-  #title.off { opacity: 0; }
-  #title h1 { margin: 0; font-size: clamp(34px, 7.2vw, 92px); font-weight: 650; letter-spacing: 0.2em; line-height: 1; }
-  #title h1 span { display: block; font-size: 0.24em; font-weight: 400; letter-spacing: 0.42em; color: var(--dim); margin: 0 0 0.9em 0.1em; }
-  #title p { margin: 14px 0 22px; max-width: 560px; color: #cfe0f4; font-size: clamp(13px, 1.5vw, 16px); }
-  #start { pointer-events: auto; position: relative; align-self: flex-start; min-width: 232px; padding: 15px 30px; border-radius: 999px; border: 1px solid rgba(206, 228, 255, 0.5); background: rgba(6, 14, 29, 0.55);
-    font-size: 15px; letter-spacing: 0.22em; font-weight: 600; cursor: var(--cur-go); overflow: hidden; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    transition: transform 0.28s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.2s, border-color 0.2s; }
-  #start i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: rgba(108, 184, 255, 0.30); transform-origin: left; transform: scaleX(var(--load, 0)); transition: transform 0.4s; }
-  #start b { position: relative; font-weight: 600; }
-  #start:hover { transform: translateY(-2px); border-color: #f1f8ff; } #start:active { transform: translateY(1px) scale(0.975); transition-duration: 0.06s; }
-  #start[disabled] { opacity: 0.7; cursor: var(--cur); transform: none; }
-  #start.ready { background: var(--hot); color: #041427; border-color: var(--hot); } #start.ready i { display: none; }
-  .starts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  #start2 { pointer-events: auto; padding: 15px 24px; border-radius: 999px; border: 1px solid rgba(206, 228, 255, 0.42); background: rgba(6, 14, 29, 0.5); font-size: 12.5px; letter-spacing: 0.2em; font-weight: 600; cursor: var(--cur-go);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: transform 0.28s cubic-bezier(0.3, 1.6, 0.5, 1), background 0.2s, border-color 0.2s; }
-  #start2:hover { transform: translateY(-2px); border-color: #f1f8ff; background: rgba(22, 48, 88, 0.7); } #start2:active { transform: translateY(1px) scale(0.975); transition-duration: 0.06s; }
-  #title small { display: block; margin-top: 14px; color: var(--dim); font-size: 12px; min-height: 1.4em; }
-  #title .links { margin-top: 8px; } #title .links a { pointer-events: auto; color: var(--dim); margin-right: 18px; font-size: 12px; }
-
-  /* ---- which aircraft (title and globe) */
-  .pick { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
-  .chip { pointer-events: auto; cursor: var(--cur-go); text-align: left; padding: 9px 16px 10px; border-radius: 12px; border: 1px solid rgba(206, 228, 255, 0.26); background: rgba(6, 14, 29, 0.5); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    transition: transform 0.26s cubic-bezier(0.3, 1.7, 0.5, 1), background 0.15s, border-color 0.15s; }
-  .chip b { display: block; font-size: 13.5px; letter-spacing: 0.08em; font-weight: 600; } .chip i { display: block; font-style: normal; font-size: 11px; color: var(--dim); margin-top: 1px; }
-  .chip:hover { border-color: rgba(206, 228, 255, 0.6); transform: translateY(-1px); } .chip:active { transform: scale(0.96); transition-duration: 0.05s; }
-  .chip.on { border-color: var(--hot); background: rgba(108, 184, 255, 0.18); } .chip.on b { color: #cfe7ff; }
-
-  /* ---- the globe: where to fly */
-  #globeUI { display: none; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
-  #globeUI.on { display: block; }
-  #gHead { position: absolute; left: calc(5vw + var(--sl)); top: calc(5vh + var(--st)); }
-  #gHead h2 { margin: 0; font-size: clamp(22px, 3.4vw, 40px); letter-spacing: 0.22em; font-weight: 650; } #gHead p { margin: 6px 0 0; color: #cfe0f4; font-size: 13px; }
-  #gFind { position: absolute; left: calc(5vw + var(--sl)); top: calc(5vh + var(--st) + clamp(62px, 8vw, 92px)); width: min(340px, calc(100% - 10vw)); pointer-events: auto; text-shadow: none; }
-  #gQ { width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(206, 228, 255, 0.26); background: rgba(6, 14, 29, 0.72); color: var(--ink); font: inherit; font-size: 14px; outline: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  #gQ:focus { border-color: var(--hot); } #gQ::placeholder { color: #7c9ac0; }
-  #gHits { margin-top: 6px; border-radius: 10px; overflow: hidden; background: rgba(7, 16, 33, 0.9); border: 1px solid var(--line); display: none; max-height: 46vh; overflow-y: auto; }
-  #gHits.on { display: block; }
-  #gHits button { display: block; width: 100%; text-align: left; padding: 9px 13px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: var(--cur-go); font-size: 13px; }
-  #gHits button:last-child { border-bottom: 0; } #gHits button:hover, #gHits button.padfocus { background: rgba(206, 228, 255, 0.1); } #gHits button i { font-style: normal; color: var(--dim); font-size: 11.5px; margin-left: 7px; }
-  #gHits button.more { color: var(--hot); } #gHits .note { padding: 9px 13px; color: var(--dim); font-size: 12px; }
-  body:not(.touch) #gCredit { display: none; }          /* with a mouse the page's own credit line (#credit) is already there, in the same place */
-  #gIdeas { position: absolute; left: calc(5vw + var(--sl)); right: calc(5vw + var(--sr)); bottom: calc(26px + var(--sb)); display: flex; gap: 8px; overflow-x: auto; pointer-events: auto; padding: 6px 0 8px; scrollbar-width: none; text-shadow: none; }
-  #gIdeas::-webkit-scrollbar { display: none; }
-  #gIdeas button { flex: none; text-align: left; padding: 8px 13px 9px; border-radius: 11px; border: 1px solid rgba(206, 228, 255, 0.2); background: rgba(6, 14, 29, 0.62); cursor: var(--cur-go); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    transition: transform 0.26s cubic-bezier(0.3, 1.7, 0.5, 1), border-color 0.15s, background 0.15s; }
-  #gIdeas button b { display: block; font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; } #gIdeas button i { display: block; font-style: normal; font-size: 11px; color: var(--dim); white-space: nowrap; }
-  #gIdeas button:hover { border-color: rgba(206, 228, 255, 0.6); transform: translateY(-2px); background: rgba(17, 38, 72, 0.8); } #gIdeas button:active { transform: scale(0.96); transition-duration: 0.05s; }
-  #gCard { position: absolute; right: calc(5vw + var(--sr)); top: 50%; width: min(330px, calc(100% - 10vw)); padding: 18px 18px 16px; border-radius: 14px; background: rgba(8, 19, 38, 0.88); border: 1px solid var(--line); pointer-events: auto; text-shadow: none;
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); opacity: 0; transform: translateY(-46%) scale(0.97); transition: opacity 0.2s, transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1); visibility: hidden; }
-  #gCard.on { opacity: 1; transform: translateY(-50%) scale(1); visibility: visible; }
-  #gCard h3 { margin: 0 26px 2px 0; font-size: 19px; font-weight: 600; letter-spacing: 0.03em; line-height: 1.2; } #gCard p { margin: 0 0 13px; color: var(--dim); font-size: 12.5px; }
-  #gCard .pick { margin-bottom: 12px; gap: 8px; } #gCard .chip { padding: 7px 12px; }
-  #gClose { position: absolute; right: 10px; top: 8px; width: 30px; height: 30px; border: 0; background: none; font-size: 20px; color: var(--dim); cursor: var(--cur-go); } #gClose:hover { color: #f1f8ff; }
-  #gGo { display: flex; flex-direction: column; gap: 8px; }
-  #gGo button { text-align: left; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(206, 228, 255, 0.06); cursor: var(--cur-go); font-size: 13px; transition: transform 0.24s cubic-bezier(0.3, 1.7, 0.5, 1), background 0.12s; }
-  #gGo button i { display: block; font-style: normal; color: var(--dim); font-size: 11.5px; margin-top: 1px; }
-  #gGo button:hover { background: rgba(206, 228, 255, 0.13); } #gGo button:active { transform: scale(0.97); transition-duration: 0.05s; }
-  #gGo button.main { background: var(--hot); border-color: var(--hot); color: #041427; font-weight: 600; letter-spacing: 0.06em; } #gGo button.main i { color: rgba(4, 20, 39, 0.72); font-weight: 500; letter-spacing: 0; }
-  #gBack { position: absolute; right: calc(66px + var(--sr)); top: calc(12px + var(--st)); display: none; pointer-events: auto; }       /* (clear of the site's own menu button in the corner) */ #gBack.on { display: block; }
-  #gCredit { position: absolute; left: 0; right: 0; bottom: calc(4px + var(--sb)); text-align: center; color: rgba(206, 228, 255, 0.46); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 20px; text-shadow: none; }
-  #gLabels { overflow: hidden; }
-  .gPin { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid var(--hot); border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(0, 0, 0, 0.35); pointer-events: none; display: none; }
-  .gLabel { position: absolute; left: 0; top: 0; font-size: 11.5px; white-space: nowrap; pointer-events: none; will-change: transform; color: #f1f8ff; letter-spacing: 0.03em; }
-  .gLabel.apt { color: #cfe7ff; font-size: 10.5px; } .gLabel.big { font-size: 13px; font-weight: 600; }
-  @media (max-width: 720px) { #gCard { right: 5vw; top: auto; bottom: calc(96px + var(--sb)); max-height: 56vh; overflow-y: auto; transform: translateY(8px) scale(0.97); } #gCard.on { transform: none; } #gHead p { display: none; } }
-  @media (max-height: 520px) {
-    #gHead { top: calc(10px + var(--st)); } #gHead h2 { font-size: 17px; } #gHead p { display: none; }
-    #gFind { top: calc(38px + var(--st)); width: min(250px, 38vw); } #gQ { padding: 8px 12px; font-size: 13px; }
-    #gIdeas { bottom: calc(8px + var(--sb)); right: auto; width: min(52vw, 100% - 10vw); }
-    #gCard { top: calc(8px + var(--st)); bottom: calc(8px + var(--sb)); right: calc(10px + var(--sr)); width: min(330px, 44vw); padding: 12px 14px; overflow-y: auto; transform: translateX(14px); }
-    #gCard.on { transform: none; } #gCard h3 { font-size: 16px; } #gCard p { margin-bottom: 8px; font-size: 11.5px; } #gCard .pick { margin-bottom: 8px; }
-    #gGo button { padding: 8px 12px; font-size: 12.5px; } #gCredit { display: none; } #gHits { max-height: 52vh; }
-  }
-  /* ---- arriving: the place's name while its ground loads */
-  #dive { display: none; align-items: flex-end; justify-content: flex-start; padding: 0 calc(6vw + var(--sl)) calc(9vh + var(--sb)); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85); }
-  #dive.on { display: flex; }
-  #dive b { display: block; font-size: clamp(22px, 4vw, 46px); font-weight: 650; letter-spacing: 0.12em; } #dive span { display: block; margin-top: 6px; color: #cfe0f4; font-size: 13px; min-height: 1.4em; }
-  #diveBar { display: block; width: min(260px, 60vw); height: 2px; margin-top: 12px; background: rgba(206, 228, 255, 0.2); } #diveBar u { display: block; height: 100%; width: 100%; background: var(--hot); transform-origin: left; transform: scaleX(var(--k, 0)); transition: transform 0.3s; }
-
-  /* ---- flying read-outs */
-  #hud { opacity: var(--hud, 0); font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75); }
-  .gauge { position: absolute; bottom: calc(22px + var(--sb)); min-width: 132px; }
-  .gauge label { display: block; color: rgba(206, 228, 255, 0.72); font-size: 10.5px; letter-spacing: 0.22em; }
-  .gauge b { font-size: clamp(30px, 4.4vw, 46px); font-weight: 600; line-height: 1.05; letter-spacing: 0.01em; }
-  .gauge b small { font-size: 0.34em; font-weight: 500; color: rgba(206, 228, 255, 0.78); margin-left: 6px; letter-spacing: 0.1em; }
-  .gauge > span { display: block; color: rgba(206, 228, 255, 0.82); font-size: 12px; margin-top: 2px; }
-  #gSpd { left: calc(26px + var(--sl)); } #gAlt { right: calc(26px + var(--sr)); text-align: right; }
-  #pwr { margin-top: 7px; width: 132px; height: 3px; background: rgba(206, 228, 255, 0.22); border-radius: 2px; overflow: hidden; }
-  #pwr { position: relative; } #pwr i, #pwr u { position: absolute; left: 0; top: 0; display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0.6); }
-  #pwr i { background: rgba(206, 228, 255, 0.5); } #pwr u { background: var(--hot); }       /* asked for, and what the engine has reached */
-  /* which keys (or triggers) give more power and less: always in sight under the power bar, since nobody finds a key by guessing */
-  #pwrK { margin-top: 6px; font-size: 11px; color: rgba(206, 228, 255, 0.8); letter-spacing: 0.03em; white-space: nowrap; } #pwrK:empty { display: none; }
-  #pwrK kbd { font: inherit; font-weight: 600; color: #f1f8ff; border: 1px solid rgba(206, 228, 255, 0.6); border-radius: 4px; padding: 0 5px; margin-right: 5px; background: rgba(6, 15, 31, 0.35); text-shadow: none; }
-  #pwrK kbd + kbd, #pwrK i { margin-left: 10px; } #pwrK i { font-style: normal; }
-  #ctl { position: absolute; left: 50%; bottom: calc(26px + var(--sb)); width: 46px; height: 46px; margin-left: -23px; border-radius: 50%; border: 1px solid rgba(206, 228, 255, 0.34); background: rgba(6, 15, 31, 0.18); }
-  #ctl::before { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: rgba(206, 228, 255, 0.4); }
-  #ctl i { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: #f1f8ff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.6); will-change: transform; }
-  body.touch #ctl { display: none; }
-  #compass { position: absolute; top: calc(14px + var(--st)); left: 50%; width: min(420px, 62vw); height: 34px; transform: translateX(-50%); overflow: hidden;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
-  #tape { position: absolute; top: 0; left: 50%; height: 100%; will-change: transform; }
-  #tape i { position: absolute; top: 14px; width: 1px; height: 6px; background: rgba(206, 228, 255, 0.7); }
-  #tape i.big { height: 10px; top: 12px; background: #f1f8ff; }
-  #tape b { position: absolute; top: -3px; transform: translateX(-50%); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; }
-  #compass::after { content: ""; position: absolute; left: 50%; top: 24px; margin-left: -4px; border: 4px solid transparent; border-bottom: 7px solid var(--hot); border-top: 0; }
-  /* frames a second, top left: only on a PC at High, where the graphics card is strong enough for the number to be worth watching (app.js) */
-  #fps { position: absolute; display: none; top: calc(16px + var(--st)); left: calc(26px + var(--sl)); color: rgba(206, 228, 255, 0.72); font-size: 10.5px; letter-spacing: 0.22em; }
-  #fps.on { display: block; } #fps b { font-size: 16px; font-weight: 600; color: #f1f8ff; letter-spacing: 0.02em; margin-right: 6px; }
-  #where { position: absolute; top: calc(52px + var(--st)); left: 50%; transform: translateX(-50%); color: rgba(206, 228, 255, 0.86); font-size: 12px; letter-spacing: 0.05em; white-space: nowrap; }
-  #wx { position: absolute; top: calc(71px + var(--st)); left: 50%; transform: translateX(-50%); color: rgba(206, 228, 255, 0.72); font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; max-width: max(170px, calc(100vw - 2 * (var(--m, 150px) + 26px))); overflow: hidden; text-overflow: ellipsis; }
-  #wx b { font-weight: 600; color: var(--hot); letter-spacing: 0.14em; font-size: 9.5px; margin-right: 6px; }
-  body.touch #wx { font-size: 10px; }
-  #alert { position: absolute; top: 31%; left: 50%; transform: translateX(-50%); color: var(--bad); font-weight: 700; letter-spacing: 0.3em; font-size: clamp(14px, 2vw, 20px); opacity: 0; transition: opacity 0.12s; }
-  #alert.on { opacity: 1; }
-  #hint { position: absolute; left: 50%; bottom: calc(86px + var(--sb)); transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: #d6e6f8; font-size: 12.5px;
-    opacity: 0; transition: opacity 0.6s; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; text-shadow: none; }
-  #hint.on { opacity: 1; } #hint b { color: #f1f8ff; font-weight: 600; }
-  #top { position: absolute; top: calc(12px + var(--st)); right: calc(14px + var(--sr)); display: flex; gap: 8px; opacity: var(--hud, 0); pointer-events: none; }
-  .pill { pointer-events: auto; height: 38px; min-width: 38px; padding: 0 13px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); cursor: var(--cur-go); font-size: 11.5px; letter-spacing: 0.14em;
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: transform 0.26s cubic-bezier(0.3, 1.7, 0.5, 1), background 0.15s; }
-  .pill:hover { background: rgba(22, 50, 92, 0.85); transform: translateY(-1px); } .pill:active { transform: scale(0.94); transition-duration: 0.05s; }
-
-  /* ---- the map of the flight: top right, under the buttons (drawn by js/fly/minimap.js). --m is the side of the map. */
-  #hud { --m: clamp(150px, 23vmin, 220px); }
-  #mini { position: absolute; top: calc(58px + var(--st)); right: calc(14px + var(--sr)); box-sizing: content-box; width: var(--m); border-radius: 12px; overflow: hidden; background: rgba(8, 19, 38, 0.8); border: 1px solid var(--line);
-    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.34); text-shadow: none; pointer-events: auto; cursor: var(--cur-go); transform-origin: 100% 0; transition: transform 0.26s cubic-bezier(0.3, 1.7, 0.5, 1), border-color 0.15s; }
-  #mini:hover { border-color: rgba(206, 228, 255, 0.3); } #mini:active { transform: scale(0.972); transition-duration: 0.05s; }
-  #mini.off { pointer-events: none; } #mini.hide { display: none; }
-  #miniCv { display: block; width: var(--m); height: var(--m); background: #0a1c33; }
-  #mini::after { content: ""; position: absolute; left: 0; top: 0; width: var(--m); height: var(--m); box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.5); pointer-events: none; }
-  #miniStats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; padding: 8px 10px 9px; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-  #mini.plain #miniStats { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  #miniStats span { display: block; font-size: 8px; letter-spacing: 0.14em; color: rgba(206, 228, 255, 0.62); white-space: nowrap; }
-  #miniStats b { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.25; white-space: nowrap; } #miniStats i { font-style: normal; }
-  #miniStats small { font-size: 9px; font-weight: 500; color: rgba(206, 228, 255, 0.7); margin-left: 3px; letter-spacing: 0.06em; }
-  /* a narrow window: the map sits under the place and weather lines, which then keep their width */
-  @media (max-width: 540px) and (min-height: 521px) { #mini { top: calc(94px + var(--st)); } #wx { max-width: 94vw; } }
-  /* a short window: a smaller map, with the distance and the time laid over its bottom edge */
-  @media (max-height: 520px) {
-    #hud { --m: clamp(84px, calc(var(--app-h) * 0.26), 150px); }
-    #miniStats { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 4px; padding: 12px 6px 3px; background: linear-gradient(180deg, rgba(3, 9, 20, 0), rgba(3, 9, 20, 0.8)); backdrop-filter: none; -webkit-backdrop-filter: none; }
-    #miniStats span, #miniStats div:nth-child(n+3) { display: none; }
-    #miniStats b { font-size: 10.5px; } #miniStats small { font-size: 8px; margin-left: 2px; }
-    /* and on a phone held sideways it moves in, clear of MENU and the power lever, and as far up beside MENU as it
-       must to stay clear of the VIEW button under it (whose top is 220px above the bottom edge) */
-    body.touch #hud { --m: clamp(60px, calc(var(--app-h) * 0.21), 96px); }
-    body.touch #mini { top: calc(clamp(12px, calc(var(--app-h) - 230px - var(--m) - var(--sb) - var(--st)), 56px) + var(--st)); right: calc(92px + var(--sr)); }
-    body.touch #wx { max-width: max(150px, calc(100vw - 2 * (var(--m) + 104px + var(--sr)))); }
-  }
-
-  /* a site menu button (johngresh.org adds one): in the top row while flying, in the corner on the title, away during the film */
-  #top #jg-site { pointer-events: auto; } #top #jg-site-btn { height: 38px; }
-  body.film #jg-site { display: none; }
-
-  /* ---- touch controls (made by input.js) */
-  #touch { opacity: var(--hud, 0); }
-  .t-stick { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 1.5px solid rgba(206, 228, 255, 0.34); background: rgba(6, 15, 31, 0.22); opacity: 0.42; transition: opacity 0.18s; left: calc(112px + var(--sl)); top: calc(100% - 176px - var(--sb)); }
-  .t-stick.on { opacity: 1; }
-  .t-stick i { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: rgba(206, 228, 255, 0.86); box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45); }
-  .t-thr { position: absolute; right: calc(16px + var(--sr)); bottom: calc(118px + var(--sb)); width: 52px; height: min(46%, 230px); border-radius: 26px; border: 1.5px solid rgba(206, 228, 255, 0.30); background: rgba(6, 15, 31, 0.30); pointer-events: auto; touch-action: none; }
-  .t-thr b { position: absolute; left: 4px; right: 4px; bottom: 4px; border-radius: 22px; background: rgba(108, 184, 255, 0.34); }
-  .t-thr i { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 44px; border-radius: 22px; background: rgba(206, 228, 255, 0.9); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); transition: box-shadow 0.15s; }
-  .t-thr.held i { box-shadow: 0 0 0 5px rgba(108, 184, 255, 0.45), 0 3px 12px rgba(0, 0, 0, 0.5); }
-  .t-thr span { position: absolute; left: 0; right: 0; top: -20px; text-align: center; font-size: 10px; letter-spacing: 0.2em; color: rgba(206, 228, 255, 0.75); }
-  .t-btn { position: absolute; pointer-events: auto; touch-action: none; height: 46px; min-width: 76px; padding: 0 14px; border-radius: 23px; display: flex; align-items: center; justify-content: center; border: 1.5px solid rgba(206, 228, 255, 0.32); background: rgba(6, 15, 31, 0.34);
-    font-size: 11px; letter-spacing: 0.18em; transition: transform 0.24s cubic-bezier(0.3, 1.8, 0.5, 1), background 0.12s; }
-  .t-btn.held { transform: scale(0.92); background: rgba(108, 184, 255, 0.42); transition-duration: 0.04s; }
-  .t-brake { right: calc(84px + var(--sr)); bottom: calc(118px + var(--sb)); } .t-view { right: calc(84px + var(--sr)); bottom: calc(174px + var(--sb)); } .t-flap { right: calc(84px + var(--sr)); bottom: calc(230px + var(--sb)); } .t-gear { right:calc(168px + var(--sr)); bottom:calc(118px + var(--sb)); }
-  .t-gear.manual { background:#59360bc9; border-color:#ffd290; color:#ffdb9c; }
-  .t-flap.none,.t-gear.none { display: none; }
-  @media(max-width:500px) and (min-height:560px) { .t-gear { right:calc(84px + var(--sr)); bottom:calc(286px + var(--sb)); } }
-  @media(max-height:360px) { .t-flap { right:calc(168px + var(--sr)); bottom:calc(174px + var(--sb)); } }
-  body.touch #bView { display: none; } body.touch #gSpd { left: calc(20px + var(--sl)); bottom: calc(14px + var(--sb)); } body.touch #gAlt { bottom: calc(14px + var(--sb)); }
-  body.touch #hint { bottom: auto; top: calc(78px + var(--st)); } body.touch .gauge b { font-size: clamp(24px, 5vw, 34px); } body.touch #gAlt { right: calc(22px + var(--sr)); } body.touch #credit { display: none; }
-
-  /* ---- menu */
-  #menu { display: none; align-items: center; justify-content: center; background: rgba(2, 6, 15, 0.52); pointer-events: auto; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  #menu.on { display: flex; }
-  #card { width: min(560px, calc(100% - 28px)); max-height: calc(var(--app-h) - 28px); overflow-y: auto; overscroll-behavior: contain; background: rgba(8, 20, 40, 0.94); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px 18px; }
-  /* on a wide screen the card is two columns, so nothing has to scroll */
-  @media (min-width: 1000px) and (min-height: 560px) { #card { width: min(1060px, calc(100% - 48px)); padding: 24px 28px 20px; } #cols { columns: 2; column-gap: 36px; } #cols .sec { break-inside: avoid; } #cols h3 { margin-top: 18px; } }
-  #cols { margin-top: 16px; } #cols .sec:first-child h3 { margin-top: 0; }
-  /* scroll bars, where a small screen still needs one: slim, dark, no arrows */
-  #card, #gCard, #gHits { scrollbar-width: thin; scrollbar-color: rgba(206, 228, 255, 0.22) transparent; }
-  @supports selector(::-webkit-scrollbar) { #card, #gCard, #gHits { scrollbar-width: auto; scrollbar-color: auto; } }
-  #card::-webkit-scrollbar, #gCard::-webkit-scrollbar, #gHits::-webkit-scrollbar { width: 10px; height: 10px; }
-  #card::-webkit-scrollbar-track, #gCard::-webkit-scrollbar-track, #gHits::-webkit-scrollbar-track { background: transparent; margin: 12px 0; }
-  #card::-webkit-scrollbar-thumb, #gCard::-webkit-scrollbar-thumb, #gHits::-webkit-scrollbar-thumb { background: rgba(206, 228, 255, 0.20); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
-  #card::-webkit-scrollbar-thumb:hover, #gCard::-webkit-scrollbar-thumb:hover, #gHits::-webkit-scrollbar-thumb:hover { background: rgba(206, 228, 255, 0.36); border: 3px solid transparent; background-clip: padding-box; }
-  #card::-webkit-scrollbar-button, #gCard::-webkit-scrollbar-button, #gHits::-webkit-scrollbar-button, #card::-webkit-scrollbar-corner { display: none; width: 0; height: 0; }
-  #card h2 { margin: 0 0 14px; font-size: 18px; letter-spacing: 0.2em; font-weight: 600; }
-  #card h3 { margin: 16px 0 8px; font-size: 10.5px; letter-spacing: 0.24em; color: var(--dim); font-weight: 600; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .opt { padding: 8px 14px; border-radius: 9px; border: 1px solid var(--line); background: rgba(206, 228, 255, 0.05); cursor: var(--cur-go); font-size: 13px; transition: transform 0.24s cubic-bezier(0.3, 1.7, 0.5, 1), background 0.12s; }
-  .opt:hover { background: rgba(206, 228, 255, 0.12); } .opt:active { transform: scale(0.95); transition-duration: 0.05s; }
-  .opt.on { background: rgba(108, 184, 255, 0.2); border-color: rgba(108, 184, 255, 0.7); color: #cfe7ff; }
-  .padfocus { outline: 2px solid var(--hot); outline-offset: 3px; }          /* where a controller's cross is */
-  .opt.main { background: var(--hot); color: #041427; border-color: var(--hot); font-weight: 600; letter-spacing: 0.1em; padding: 10px 22px; }
-  #mWhere { margin-top: 8px !important; } #hour { flex: 1; min-width: 150px; accent-color: var(--hot); } #hourOut { width: 46px; font-variant-numeric: tabular-nums; }
-  #card p { margin: 6px 0 0; color: var(--dim); font-size: 12px; } #card a { color: var(--hot); } #card kbd { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
-
-  #warn { position: absolute; display: none; cursor: var(--cur-go); pointer-events: auto; left: 50%; top: 14px; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255, 138, 106, 0.6); background: rgba(60, 20, 12, 0.9); font-size: 13px; z-index: 5; }
-  #warn b { color: #ffb39c; }
-  #credit { position: absolute; left: calc(26px + var(--sl)); right: calc(26px + var(--sr)); bottom: calc(4px + var(--sb)); color: rgba(206, 228, 255, 0.5); font-size: 9.5px; text-align: center; pointer-events: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #credit a, #gCredit a, #mCredit a { color: inherit; }
-  #turn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(80vmin, 320px); padding: 14px 18px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: center; display: none; }
-  @media (orientation: portrait) and (pointer: coarse) { body.flying #turn { display: block; } }
-  #fail { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 30px; text-align: center; font-size: 15px; background: rgba(5, 11, 23, 0.9); pointer-events: auto; }
-  .again { pointer-events: auto; cursor: var(--cur-go); padding: 9px 18px; border-radius: 999px; border: 1px solid rgba(206, 228, 255, 0.5); background: rgba(6, 14, 29, 0.6); letter-spacing: 0.12em; font-size: 12px; }
-  /* The title's picture is here before any of the program is: a still of the aircraft in its hangar, taken from the
-     real thing. The moving one fades in over it as soon as it has drawn. */
-  #poster { position: absolute; inset: 0; background: #050b16 center / cover no-repeat; background-image: url(./assets/title/wide-tiny.jpg?v=pu46); transition: opacity 0.7s; }
-  #poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.35s; }
-  #poster img.in { opacity: 1; }
-  @media (max-aspect-ratio: 6/5) { #poster { background-image: url(./assets/title/tall-tiny.jpg?v=pu46); } }
-  body.live #poster { opacity: 0; pointer-events: none; }
-  @media (prefers-reduced-motion: reduce) { .pill, .opt, #start, .t-btn { transition: none; } }
-
-  /* ---- blue, from very dark to very light: the cursor, and the few places a flat colour became a run of blues */
-  html, body { cursor: var(--cur); }
-  a, button, [role=button], label, summary, input[type=range], select { cursor: var(--cur-go); }
-  #start.ready, #gGo button.main, .opt.main { background: linear-gradient(180deg, #cfe9ff 0%, #7cc0ff 55%, #58a9f7 100%); border-color: #a8d6ff; color: #041427; }
-  #start.ready:hover, #gGo button.main:hover, .opt.main:hover { background: linear-gradient(180deg, #e4f3ff 0%, #96ceff 55%, #6cb8ff 100%); }
-  #card, #gCard { background: linear-gradient(180deg, rgba(11, 27, 54, 0.95) 0%, rgba(5, 13, 28, 0.96) 100%); box-shadow: 0 18px 60px rgba(0, 6, 20, 0.55), inset 0 1px 0 rgba(170, 210, 255, 0.10); }
-  #card h2, #gHead h2, #title h1 { color: #f1f8ff; } #card h3 { color: #7fb4ea; }
-  #title h1 span { color: #cfe4fb; text-shadow: 0 1px 10px rgba(2, 10, 26, 0.8); }
-  #ctl { border-color: rgba(150, 200, 255, 0.55); background: radial-gradient(circle at 50% 50%, rgba(20, 60, 120, 0.30), rgba(4, 14, 32, 0.34)); }
-  #ctl::before { background: rgba(150, 200, 255, 0.55); } #ctl i { background: radial-gradient(circle at 35% 30%, #ffffff, #a6d5ff 60%, #5aa9f5); box-shadow: 0 1px 6px rgba(0, 8, 24, 0.7), 0 0 0 1px rgba(4, 20, 43, 0.55); }
-  .t-stick i, .t-thr i { background: radial-gradient(circle at 35% 30%, #ffffff, #b4dbff 62%, #6cb8ff); }
-  #pwr u, #diveBar u { background: linear-gradient(90deg, #2f7fe0, #8fd0ff); }
-  /* The title belongs to the aircraft. Place the identity and controls in the negative space below its wing. */
-  #title { padding: 0 calc(5vw + var(--sl)) calc(5.7vh + var(--sb));
-    background: linear-gradient(0deg,rgba(3,10,18,.94),rgba(4,11,19,.62) 19%,transparent 48%),
-      radial-gradient(ellipse at 0 100%,rgba(3,10,20,.79),transparent 58%),linear-gradient(180deg,rgba(4,10,17,.6),transparent 22%); }
-  #brand { display:flex; gap:15px; align-items:center; position:absolute; left:calc(5vw + var(--sl)); top:calc(4.6vh + var(--st)); color:#fdfbf7; }
-  #brand svg { width:42px; height:auto; }
-  #brand h1 { font-size:clamp(15px,1.32vw,23px); font-weight:650; letter-spacing:.245em; color:#fff; }
-  #launch { width:max-content; max-width:100%; }
-  #designation { color:#e6eefa; display:flex; align-items:center; gap:14px; letter-spacing:.24em; font-size:12px; font-weight:600; text-shadow:0 2px 6px #061522; }
-  #designation:before { content:""; width:28px; height:2px; background:#ffbd6a; }
-  #designation em { width:4px; height:4px; border-radius:50%; background:#ffbd6a; }
-  #aircraftName { font-size:clamp(43px,min(6.4vw,8.4vh),108px); font-weight:600; letter-spacing:-.048em; line-height:1.1; margin:.12em 0; color:#fff; text-shadow:0 3px 23px #05080f66; }
-  #launch p { line-height:1.5; margin:0 0 2.25vh 1px; max-width:580px; color:#e5edf4; font-size:clamp(14px,1.07vw,17px); text-shadow:0 2px 6px #030b19; }
-  #tPlanes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:min(100%,480px); gap:9px; margin-bottom:16px; }
-  #tPlanes .chip { background:rgba(13,23,35,.54); padding:10px 15px; border-radius:9px; border-color:#d2e5fe4a; }
-  #tPlanes .chip.on { background:rgba(149,110,61,.26); border-color:#ffc274; box-shadow:0 0 0 1px #fdb45624 inset; }
-  #tPlanes .chip b { font-size:14px; font-weight:600; letter-spacing:.01em; color:#f7fbff; }
-  #tPlanes .chip.on b { color:#ffcc8c; }
-  #tPlanes .chip i { color:#c0ced9; }
-  #tPlanes .chip:hover { border-color:white; }
-  #launch .starts { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  #launch #start, #launch #start2 { border-radius:9px; font:600 14px/1.1 "Segoe UI",system-ui,sans-serif; letter-spacing:.02em; display:inline-flex; align-items:center; gap:11px; justify-content:center; min-width:0; height:48px; padding:0 22px; }
-  #launch #start { min-width:172px; }
-  #launch #start.ready { background:#ffbe6d; color:#151819; border-color:#ffd699; }
-  #launch #start.ready:hover { background:#ffcd8b; }
-  #launch #start2 { background:#0a131caf; }
-  #launch #start2:disabled, #launch #inspectPu:disabled { opacity:.58; cursor:progress; transform:none; text-decoration:none; }
-  #inspectPu { background:none; color:#dae6f2; font-weight:500; border:0; padding:10px 8px; letter-spacing:.01em; cursor:var(--cur-go); pointer-events:auto; }
-  #inspectPu:hover { color:white; text-decoration:underline; }
-  #inspectPu[hidden] { display:none; }
-  #launch small { color:#b9c7d5; margin:13px 0 0 2px; }
-  #filmChoice { display:flex; align-items:center; gap:8px; color:#c8daf0; cursor:pointer; margin:0 0 13px; font-size:13px; }
-  #filmChoice[hidden],#gHangar[hidden] { display:none; }
-  #filmChoice input { accent-color:#ffc575; width:16px; height:16px; }
-  #gHangar { position:absolute; pointer-events:auto; top:calc(13px + var(--st)); right:calc(70px + var(--sr)); }
-  #gCard #gPlanes { display:flex; gap:5px; }
-  #gCard .chip { padding:8px 10px; flex:1 0 auto; text-align:center; }
-  #gCard .chip b { font-size:13px; letter-spacing:0; }
-  #inspection { margin:0; padding:0; width:100vw; max-width:none; height:var(--app-h); max-height:none; border:0; background:#101c28; color:#d3e1f1; pointer-events:auto; }
-  #inspection>div { height:calc(46px + var(--st)); display:flex; align-items:center; justify-content:space-between; padding:var(--st) calc(20px + var(--sr)) 0 calc(12px + var(--sl)); font-size:11px; letter-spacing:.17em; }
-  #inspection button { background:transparent; padding:7px 12px; cursor:pointer; color:white; border:1px solid #ffffff42; border-radius:5px; }
-  #inspection iframe { display:block; border:0; width:100%; height:calc(100% - 46px - var(--st)); }
-  #filmCaption { opacity:0; position:absolute; bottom:calc(13.7% + var(--sb)); left:6%; z-index:7; display:grid; gap:6px; color:#fff; text-shadow:0 1px 6px #000; pointer-events:none; }
-  #filmCaption span { color:#ffca8b; font-size:clamp(10px, .8vw, 13px); font-weight:600; letter-spacing:.23em; }
-  #filmCaption strong { font-size:clamp(20px,2.2vw,42px); font-weight:500; letter-spacing:-.02em; }
-  @media (max-width:650px) {
-    #launch { width:100%; }
-    #launch .starts { display:grid; grid-template-columns:1fr 1.1fr; gap:7px; }
-    #tPlanes { width:100%; gap:6px; margin-bottom:10px; }
-    #tPlanes .chip { padding:9px 7px; text-align:center; }
-    #tPlanes .chip b { font-size:clamp(11.5px,3.45vw,14px); }
-    #tPlanes .chip i { font-size:10.5px; }
-    #launch #start,#launch #start2 { height:44px; font-size:clamp(11px,3.32vw,14px); gap:6px; padding:0 6px; min-width:0; }
-    #launch #start2 svg { width:15px; }
-    #title { padding-bottom:calc(3.5vh + var(--sb)); }
-    #inspectPu { grid-column:1/-1; text-align:left; padding:5px 0; }
-    #launch small { margin-top:4px; font-size:11px; }
-    #brand { gap:10px; }
-    #brand svg { width:32px; }
-    #inspection span { display:none; }
-    #gCard #gPlanes .chip { padding:8px 4px; }
-    #gCard #gPlanes .chip b { font-size:12px; }
-  }
-  @media (max-height:690px) {
-    #title { padding-bottom:calc(3vh + var(--sb)); }
-    #launch p { margin-bottom:10px; font-size:13px; }
-    #launch h2 { font-size:clamp(30px,7vh,43px); }
-    #tPlanes { margin-bottom:9px; max-width:424px; }
-    #tPlanes .chip { padding:7px 9px; }
-    #launch small { margin-top:7px; }
-  }
-  @media (max-height:540px) {
-    #launch p, #tPlanes .chip i, #launch small, #designation { display:none; }
-    #launch h2 { margin-bottom:10px; }
-    #brand { top:calc(12px + var(--st)); }
-    #brand h1 { font-size:13px; }
-    #brand svg { width:29px; }
-    #launch #start, #launch #start2 { height:38px; padding:0 13px; font-size:13px; }
-    #launch #start { min-width:134px; }
-    #tPlanes { max-width:343px; }
-    #tPlanes .chip { padding:6px 10px; text-align:center; }
-    #tPlanes .chip b { font-size:12px; }
-    #launch .starts { display:flex; flex-wrap:nowrap; }
-    #inspectPu { white-space:nowrap; }
-  }
-  /* The subtitle sits in the lower matte, clear of the compressor, landing gear and skip control. */
-  #filmCaption { left:4.5%; right:calc(91px + var(--sr)); bottom:max(var(--sb),5.7vh); transform:translateY(50%); display:flex; align-items:center; flex-wrap:wrap; gap:4px 18px; }
-  #filmCaption strong { font-size:clamp(15px,1.67vw,28px); line-height:1.1; }
-  #filmCaption span { font-size:clamp(10px,.77vw,14px); letter-spacing:.18em; }
-  #filmCaption span::after { content:""; display:inline-block; width:33px; height:1px; margin:0 0 .35em 16px; background:#ffd29c75; }
-  @media (max-width:720px) {
-    #filmCaption { align-items:flex-start; flex-direction:column; }
-    #filmCaption span::after { display:none; }
-    #filmCaption span { font-size:9px; }
-    #filmCaption strong { font-size:clamp(13px,3.68vw,17px); }
-    #gBack, #gHangar { letter-spacing:.06em; padding:10px; font-size:11px; }
-    #gCard #gPlanes .chip { min-width:0; flex:1 1 0; }
-    #gHead h2 { font-size:clamp(17px,5vw,25px); }
-    #gCard #gPlanes .chip b { font-size:clamp(10px,3.35vw,12px); white-space:nowrap; }
-  }
-  @media(max-height:520px) {
-    #gCard { top:calc(60px + var(--st)); max-height:none; }
-    #gCard #gPlanes .chip { padding:7px 3px; }
-    #gCard #gPlanes .chip b { font-size:clamp(10px,1.82vw,12px); }
-    #skip { bottom:calc(.6vh + var(--sb)); padding:8px; }
-    #filmCaption { display:flex; flex-direction:row; align-items:center; gap:5px 12px; }
-    #filmCaption span::after{ display:none; }
-    #filmCaption strong { font-size:14px; }
-    #filmCaption span { font-size:9px; }
-    #filmChoice { font-size:11px; gap:6px; }
-    #gFind { width:min(236px,42vw); }
-  }
-  @media (max-width:522px) and (max-height:540px) {
-    #launch .starts { display:grid; grid-template-columns:1fr 1.1fr; }
-    #launch #start,#launch #start2 { min-width:0; padding:0 4px; font-size:12px; }
-    #inspectPu { padding:3px 0; font-size:12px; }
-    #launch h2 { font-size:27px; margin:0 0 6px; }
-    #tPlanes .chip { padding:6px 3px; }
-    #filmCaption span { display:none; }
-    #gCard { width:90vw; }
-  }
-  @media (max-aspect-ratio:4/5) {
-    #title { background:linear-gradient(0deg,rgba(3,10,18,.96),rgba(3,10,18,.74) 33%,transparent 56%),linear-gradient(180deg,#04101d8f,transparent 20%); }
-  }
-  @media (prefers-reduced-motion:reduce) { #title *, #title { transition:none!important; } }
-</style>
-<link rel="preload" as="image" href="./assets/title/wide.jpg?v=pu46" media="(min-aspect-ratio: 6/5)">
-<link rel="preload" as="image" href="./assets/title/tall.jpg?v=pu46" media="(max-aspect-ratio: 6/5)">
-<script type="importmap">
-{
-  "imports": {
-    "./js/fly/jet.js": "./js/fly/jet.js?v=fleet50",
-    "three": "./vendor/three.module.js",
-    "three/addons/": "./vendor/addons/",
-    "./js/lab/accessories.js": "./js/lab/accessories.js?v=fleet50",
-    "./js/lab/aircraft.js": "./js/lab/aircraft.js?v=fairing52",
-    "./js/lab/panel.js": "./js/lab/panel.js?v=fairing52",
-    "./js/lab/canopy.js": "./js/lab/canopy.js?v=fleet50",
-    "./js/lab/cells.js": "./js/lab/cells.js?v=fleet50",
-    "./js/lab/cinema.js": "./js/lab/cinema.js?v=fairing52",
-    "./js/lab/engraving.js": "./js/lab/engraving.js?v=fleet50",
-    "./js/lab/fixtures.js": "./js/lab/fixtures.js?v=fleet50",
-    "./js/lab/frame.js": "./js/lab/frame.js?v=pivot51",
-    "./js/lab/heat.js": "./js/lab/heat.js?v=fleet50",
-    "./js/lab/installation.js": "./js/lab/installation.js?v=pivot51",
-    "./js/lab/pivot-mount.js": "./js/lab/pivot-mount.js?v=fairing52",
-    "./js/lab/labels.js": "./js/lab/labels.js?v=fairing52",
-    "./js/lab/camera.js": "./js/lab/camera.js?v=fairing52",
-    "./js/lab/lod.js": "./js/lab/lod.js?v=fleet50",
-    "./js/lab/metal.js": "./js/lab/metal.js?v=fleet50",
-    "./js/lab/plant.js": "./js/lab/plant.js?v=50",
-    "./js/lab/reduction.js": "./js/lab/reduction.js?v=fleet50",
-    "./js/lab/rotating-group.js": "./js/lab/rotating-group.js?v=fleet50",
-    "./js/lab/studio.js": "./js/lab/studio.js?v=fleet50",
-    "./js/lab/surface-field.js": "./js/lab/surface-field.js?v=fleet50",
-    "./js/lab/turbines.js": "./js/lab/turbines.js?v=fleet50",
-    "./js/lab/viewer.js": "./js/lab/viewer.js?v=fairing52",
-    "./js/fly/ad1.js": "./js/fly/ad1.js?v=fleet50",
-    "./js/fly/film.js": "./js/fly/film.js?v=fleet50",
-    "./js/fly/finish.js": "./js/fly/finish.js?v=fleet50",
-    "./js/fly/flight.js": "./js/fly/flight.js?v=fleet50",
-    "./js/fly/inlet.js": "./js/fly/inlet.js?v=fleet50",
-    "./js/fly/pulqui.js": "./js/fly/pulqui.js?v=pu50",
-    "./js/fly/sound.js": "./js/fly/sound.js?v=fleet50",
-    "./js/fly/optics.js": "./js/fly/optics.js?v=fleet50",
-    "./js/fly/wake.js": "./js/fly/wake.js?v=fleet50",
-    "./js/atmo.js": "./js/atmo.js?v=fleet50",
-    "./js/lab/air-lines.js": "./js/lab/air-lines.js?v=fleet50",
-    "./js/lab/cabin.js": "./js/lab/cabin.js?v=fleet50",
-    "./js/fly/pilot.js": "./js/fly/pilot.js?v=fleet50"
-  }
-}
-</script>
-<!-- the two big files of the 3D library are asked for at once, not when the program gets round to them -->
-<link rel="modulepreload" href="./vendor/three.module.js">
-<link rel="modulepreload" href="./vendor/three.core.js">
-<link rel="modulepreload" href="./js/app.js?v=fairing52">
-<link rel="modulepreload" href="./js/fly/pulqui.js?v=pu50">
-<link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.json?v=4">
-<link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.json?v=5">
-<link rel="preload" as="fetch" crossorigin href="./assets/pulqui/pulqui-lo.bin.gz?v=3">
-<link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.bin.gz?v=4">
-<link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.bin.gz?v=5">
-<link rel="stylesheet" href="./js/fly/deck.css?v=pu35">
-<meta property="og:title" content="World Flight">
-<meta property="og:description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. Cut through each airframe, run its engines and operate the cockpit controls.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>John Gresh · Projects</title>
+<meta name="description" content="Games, websites and client work by John Gresh in Winston-Salem, NC. Newest first.">
+<meta name="theme-color" content="#1c1d20">
+<meta property="og:title" content="John Gresh · Projects">
+<meta property="og:description" content="Games, websites and client work, newest first.">
 <meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp?v=pu46">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a2c30'/%3E%3Cg fill='%23e9ebee'%3E%3Crect x='7' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='7' y='17.5' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='17.5' width='7.5' height='7.5' rx='2' fill='%23ffb44f'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="preload" as="image" href="assets/home/world-hero.webp?v=pu46" fetchpriority="high">
+<style>
+/* One committed look: a graphite console menu. Grey does the work; amber marks only what is new or playable. */
+:root {
+  --bg: #1c1d20;
+  --bg-raise: #232428;
+  --card: #26282c;
+  --card-hi: #2e3035;
+  --line: rgba(255, 255, 255, .075);
+  --line-hi: rgba(255, 255, 255, .2);
+  --text: #eceef1;
+  --muted: #a3a7ae;
+  --faint: #73777f;
+  --glass: rgba(22, 23, 26, .72);
+  --amber: #ffb44f;
+  --k-game: #ffb44f;
+  --k-client: #a9c29f;
+  --k-template: #9fb4cc;
+  --k-app: #bcaee6;
+  --font: "Archivo", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --gut: max(16px, env(safe-area-inset-left, 0px));
+  --gut-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); scroll-padding-top: 84px; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+  font: 400 15px/1.5 var(--font); font-stretch: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; display: block; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid #f4f5f7; outline-offset: 3px; }
+.wrap { width: 100%; max-width: 1360px; margin: 0 auto; padding-left: var(--gut); padding-right: var(--gut-r); }
+
+/* Top bar */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: rgba(28, 29, 32, .9); z-index: 30; }
+.bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+  background: rgba(28, 29, 32, .8); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--line);
+}
+.bar .wrap { display: flex; align-items: center; gap: 20px; padding-block: 12px; }
+.brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; }
+.brand .mark { width: 34px; height: 34px; border-radius: 9px; background: #2c2e33; border: 1px solid var(--line-hi); display: grid; place-items: center; flex: none; }
+.brand .mark svg { width: 18px; height: 18px; }
+.brand b { display: block; font: 700 16px/1.1 var(--font); font-stretch: 112%; letter-spacing: .01em; }
+.brand small { display: block; font: 500 11px/1.3 var(--mono); color: var(--faint); letter-spacing: .04em; text-transform: uppercase; margin-top: 2px; white-space: nowrap; }
+.tabs { display: flex; gap: 4px; padding: 4px; margin-left: auto; border-radius: 999px; background: var(--bg-raise); border: 1px solid var(--line); }
+.tabs button {
+  font: 600 13.5px/1 var(--font); color: var(--muted); background: none; border: 0; cursor: pointer;
+  padding: 9px 15px; border-radius: 999px; transition: background .2s, color .2s;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-pressed="true"] { background: #3a3d43; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+.tabs .n { font: 500 11px var(--mono); color: var(--faint); margin-left: 5px; }
+.tabs button[aria-pressed="true"] .n { color: var(--muted); }
+.play {
+  display: inline-flex; align-items: center; gap: 9px; flex: none; text-decoration: none;
+  font: 600 13.5px/1 var(--font); padding: 10px 16px 10px 12px; border-radius: 999px;
+  background: #eceef1; color: #17181a; transition: background .2s, transform .2s;
+}
+.play:hover { background: #fff; transform: translateY(-1px); }
+.play i { width: 20px; height: 20px; border-radius: 50%; background: #17181a; display: grid; place-items: center; }
+.play i svg { width: 8px; height: 8px; margin-left: 1px; }
+
+/* Featured game */
+.hero { position: relative; isolation: isolate; padding-top: 28px; }
+.glow { position: absolute; inset: 0 -8% -30%; z-index: -1; pointer-events: none; overflow: hidden; opacity: .32; }
+.glow img { width: 100%; height: 100%; object-fit: cover; filter: blur(70px) saturate(1.3); transform: scale(1.1); }
+.glow::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(28, 29, 32, 0) 40%, var(--bg) 92%); }
+.feature {
+  position: relative; display: block; text-decoration: none; border-radius: 22px; overflow: hidden;
+  border: 1px solid var(--line-hi); background: #2a2c30; aspect-ratio: 16 / 7.2;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.feature img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
+.feature:hover img { transform: scale(1.025); }
+.feature::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(16, 17, 19, .88) 0%, rgba(16, 17, 19, .55) 34%, rgba(16, 17, 19, 0) 62%), linear-gradient(0deg, rgba(16, 17, 19, .55) 0%, rgba(16, 17, 19, 0) 40%); }
+.feature .copy { position: absolute; z-index: 1; left: clamp(22px, 4vw, 52px); bottom: clamp(22px, 4vw, 48px); max-width: 470px; display: grid; gap: 14px; }
+.eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.feature h1 { margin: 0; font: 800 clamp(38px, 5.6vw, 76px)/.92 var(--font); font-stretch: 116%; letter-spacing: -.015em; text-wrap: balance; color: #fff; }
+.feature p { margin: 0; font-size: 16.5px; line-height: 1.5; color: #d7dade; text-wrap: pretty; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 4px; }
+.btn { display: inline-flex; align-items: center; gap: 10px; font: 700 15px/1 var(--font); padding: 13px 22px 13px 16px; border-radius: 999px; background: var(--amber); color: #1a1408; box-shadow: 0 8px 24px rgba(255, 180, 79, .25); }
+.btn i { width: 22px; height: 22px; border-radius: 50%; background: #1a1408; display: grid; place-items: center; }
+.btn i svg { width: 9px; height: 9px; margin-left: 1px; }
+.feature:hover .btn { background: #ffc06a; }
+.actions small { font: 500 11.5px/1.4 var(--mono); color: #b9bdc3; letter-spacing: .02em; }
+
+/* Labels */
+/* the word itself carries the kind's colour */
+.tag {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
+  font: 600 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #e3e5e8;
+  background: var(--glass); border: 1px solid rgba(255, 255, 255, .12); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.tag[data-k="game"] { color: var(--k-game); }
+.tag[data-k="client"] { color: var(--k-client); }
+.tag[data-k="template"] { color: var(--k-template); }
+.tag[data-k="app"] { color: var(--k-app); }
+.new { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; font: 700 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; background: var(--amber); color: #1a1408; }
+.when { font: 500 11.5px/1 var(--mono); color: #c9ccd1; letter-spacing: .04em; }
+
+/* Sections */
+main { padding-bottom: 56px; overflow-x: clip; }
+.section { position: relative; padding-top: 54px; }  /* positioned so it paints above the hero's glow */
+.head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding-bottom: 18px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+.head h2 { margin: 0; font: 750 28px/1 var(--font); font-stretch: 112%; letter-spacing: -.005em; }
+.head .meta { font: 500 12px var(--mono); color: var(--faint); letter-spacing: .04em; }
+.head .meta b { color: var(--muted); font-weight: 500; }
+.group + .group { margin-top: 40px; }
+.ghead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; margin-bottom: 16px; }
+.ghead h3 { margin: 0; font: 650 18px/1.2 var(--font); font-stretch: 106%; display: flex; align-items: center; gap: 10px; }
+.ghead p { margin: 4px 0 0; color: var(--muted); font-size: 14px; max-width: 64ch; }
+.ghead a.out { font: 500 12px var(--mono); color: var(--muted); text-decoration: none; letter-spacing: .02em; white-space: nowrap; }
+.ghead a.out:hover { color: var(--text); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 18px; }
+.card {
+  position: relative; display: flex; flex-direction: column; text-decoration: none; min-width: 0;
+  padding: 8px; border-radius: 18px; background: var(--card); border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+  transition: transform .25s cubic-bezier(.2, .7, .2, 1), background .25s, border-color .25s, box-shadow .25s;
+}
+.card:hover { transform: translateY(-3px); background: var(--card-hi); border-color: var(--line-hi); box-shadow: 0 18px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .06); }
+.shot { position: relative; aspect-ratio: 16 / 10; border-radius: 11px; overflow: hidden; background: #303237; }
+.shot img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
+.card:hover .shot img { transform: scale(1.04); }
+.shot .tags { position: absolute; left: 9px; top: 9px; display: flex; gap: 6px; }
+.body { display: flex; flex-direction: column; gap: 6px; padding: 13px 8px 6px; flex: 1; }
+.body .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.body h4 { margin: 0; font: 650 17px/1.25 var(--font); font-stretch: 104%; min-width: 0; }
+.body h4 small { display: block; font: 500 12px/1.3 var(--font); color: var(--faint); font-stretch: 100%; margin-top: 2px; }
+.body time { font: 500 11px var(--mono); color: var(--faint); letter-spacing: .04em; white-space: nowrap; flex: none; }
+.body p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.go { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 7px; font: 500 11.5px var(--mono); color: var(--faint); letter-spacing: .03em; transition: color .2s; }
+.card:hover .go { color: var(--text); }
+.grid.wide { grid-template-columns: 1fr; }
+.grid.wide .card { flex-direction: row; align-items: stretch; gap: 10px; }
+.grid.wide .shot { flex: 0 0 min(46%, 560px); }
+.grid.wide .body { padding: 14px 16px 10px; justify-content: center; }
+.grid.wide .body h4 { font-size: 21px; }
+.grid.wide .body p { font-size: 15px; max-width: 52ch; }
+.grid.wide .go { margin-top: 6px; }
+.go svg { width: 12px; height: 12px; flex: none; }
+
+/* Footer */
+footer { border-top: 1px solid var(--line); }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding-block: 26px calc(26px + env(safe-area-inset-bottom, 0px)); color: var(--faint); font-size: 13.5px; }
+footer p { margin: 0; max-width: 62ch; }
+footer a { color: var(--muted); }
+footer a:hover { color: var(--text); }
+
+[hidden] { display: none !important; }
+
+@media (max-width: 860px) {
+  .bar .wrap { flex-wrap: wrap; gap: 10px 14px; }
+  .tabs { order: 3; margin-left: 0; width: 100%; }
+  .tabs button { flex: 1; }
+  .play { margin-left: auto; }
+  html { scroll-padding-top: 130px; }
+}
+@media (max-width: 700px) {
+  .hero { padding-top: 18px; }
+  .feature { aspect-ratio: auto; display: flex; flex-direction: column; border-radius: 18px; }
+  .feature img { position: relative; aspect-ratio: 16 / 10; height: auto; object-position: 50% 60%; }
+  .feature::after { display: none; }
+  .feature .copy { position: relative; left: 0; bottom: 0; max-width: none; padding: 18px 18px 20px; gap: 12px; }
+  .feature p { font-size: 15px; color: var(--muted); }
+  .section { padding-top: 40px; }
+  .head h2 { font-size: 24px; }
+  .grid { grid-template-columns: 1fr; gap: 14px; }
+  .grid.wide .card { flex-direction: column; }
+  .grid.wide .shot { flex: none; }
+  .grid.wide .body { padding: 13px 8px 6px; }
+  .grid.wide .body h4 { font-size: 17px; }
+}
+@media (max-width: 420px) {
+  .play .lbl-long { display: none; }
+  .brand small { display: none; }
+}
+@media (min-width: 701px) { .play .lbl-short { display: none; } }
+@media (max-width: 700px) { .play .lbl-short { display: inline; } .play .lbl-long { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .card, .shot img, .feature img, .play { transition: none; }
+  .card:hover { transform: none; }
+}
+</style>
 </head>
 <body>
-<div id="app">
-  <div id="view"></div>
-  <div id="poster"><img id="posterImg" alt="" decoding="async"></div>
-  <div id="bars" class="layer"><i></i><i></i></div>
-
-  <div id="hud" class="layer">
-    <div id="compass"><div id="tape"></div></div>
-    <div id="where"></div>
-    <div id="fps"><b id="fpsN">0</b>FPS</div>
-    <div id="wx"></div>
-    <div id="alert">STALL</div>
-    <div id="gSpd" class="gauge"><label>SPEED</label><b><span id="spd">0</span><small id="spdU">km/h</small></b><div id="pwr"><i></i><u></u></div><span id="pwrT">Power 60%</span><span id="pwrK"></span></div>
-    <div id="gAlt" class="gauge"><label>HEIGHT</label><b><span id="alt">0</span><small id="altU">m</small></b><span id="vs">level</span></div>
-    <div id="ctl" title="Where the stick is"><i></i></div>
-    <div id="mini" class="off" title="Map. Click, or press M, to show more or less.">
-      <canvas id="miniCv" width="200" height="200"></canvas>
-      <div id="miniStats">
-        <div><span>FLOWN</span><b><i id="msDist">0.0</i><small id="msDistU">km</small></b></div>
-        <div><span>AIR TIME</span><b><i id="msTime">0:00</i></b></div>
-        <div><span>TOP SPEED</span><b><i id="msTop">0</i><small id="msTopU">km/h</small></b></div>
-        <div><span>HIGHEST</span><b><i id="msHigh">0</i><small id="msHighU">m</small></b></div>
-      </div>
-    </div>
-    <div id="hint"></div>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="John Gresh, all projects">
+      <span class="mark"><svg viewBox="0 0 16 16" aria-hidden="true"><g fill="#e9ebee"><rect x="1" y="1" width="5.5" height="5.5" rx="1.6"/><rect x="9.5" y="1" width="5.5" height="5.5" rx="1.6"/><rect x="1" y="9.5" width="5.5" height="5.5" rx="1.6"/><rect x="9.5" y="9.5" width="5.5" height="5.5" rx="1.6" fill="#ffb44f"/></g></svg></span>
+      <span><b>John Gresh</b><small>Games · Websites · Winston-Salem, NC</small></span>
+    </a>
+    <nav class="tabs" aria-label="Show">
+      <button type="button" data-f="all" aria-pressed="true">All<span class="n" id="nAll"></span></button>
+      <button type="button" data-f="games" aria-pressed="false">Games<span class="n" id="nGames"></span></button>
+      <button type="button" data-f="websites" aria-pressed="false">Websites<span class="n" id="nWeb"></span></button>
+    </nav>
+    <a class="play" href="games/world-flight/"><i><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0l8 4-8 4z" fill="#eceef1"/></svg></i><span class="lbl-long">Fly World Flight</span><span class="lbl-short">Fly</span></a>
   </div>
-  <div id="touch" class="layer"></div>
-  <div id="top" class="off"><button class="pill" id="bDeck" title="Operate the Pulqui cockpit (K)" hidden>PANEL</button><button class="pill" id="bView" title="Change view (C)">VIEW</button><button class="pill" id="bMenu" title="Menu (Esc)">MENU</button></div>
-  <div id="turn">Turn your phone sideways for a wider view.</div>
+</header>
 
-  <div id="title" class="layer">
-    <div id="brand">
-      <svg width="48" height="30" viewBox="0 0 48 30" fill="none" aria-hidden="true">
-        <path d="M1 6h15l8 14 8-14h15M5 11h8l11 18 11-18h8M24 2v14" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"/>
-      </svg>
-      <h1>WORLD FLIGHT</h1>
-    </div>
-    <article id="launch">
-      <div id="designation"><span id="airOrigin">ARGENTINA</span><em></em><span id="airYear">1950</span></div>
-      <h2 id="aircraftName">FMA Pulqui II</h2>
-      <p id="aircraftInfo">See inside the Nene II turbojet, then take the controls over Córdoba.</p>
-      <div class="pick" id="tPlanes" role="group" aria-label="Choose your aircraft">
-        <button class="chip on" data-p="pulqui" data-name="FMA Pulqui II" data-country="ARGENTINA" data-year="1950"><b>Pulqui II</b><i>Swept wing</i></button>
-        <button class="chip" data-p="ad1" data-name="NASA AD-1" data-country="UNITED STATES" data-year="1979" data-summary="See the oblique wing drive and twin turbojets, then fly over Edwards, California."><b>NASA AD-1</b><i>Oblique wing</i></button>
-        <button class="chip" data-p="katy" data-name="Payen Katy" data-country="FRANCE" data-year="1954" data-summary="Explore the wooden delta wing and Palas turbojet, then fly over Melun-Villaroche, France."><b>Payen Katy</b><i>Delta wing</i></button>
+<main>
+  <section class="hero wrap" id="featured" aria-label="Featured game">
+    <div class="glow" aria-hidden="true"><img src="assets/home/world-hero.webp?v=pu46" alt=""></div>
+    <a class="feature" href="games/world-flight/">
+      <img src="assets/home/world-hero.webp?v=pu46" width="1600" height="900" alt="The FMA Pulqui II in the World Flight hangar" fetchpriority="high">
+      <div class="copy">
+        <div class="eyebrow"><span class="tag" data-k="game">Game</span><span class="new" id="heroNew" hidden>New</span><span class="when" id="heroWhen"></span></div>
+        <h1>World Flight</h1>
+        <p>Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. Cut through each airframe, run its engines and operate the cockpit controls.</p>
+        <div class="actions">
+          <span class="btn"><i><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0l8 4-8 4z" fill="#ffb44f"/></svg></i>Play now</span>
+          <small>Runs in the browser · keyboard, mouse or touch</small>
+        </div>
       </div>
-      <div class="starts">
-        <button id="start" disabled><i></i><svg width="15" height="16" viewBox="0 0 15 16" fill="currentColor" aria-hidden="true"><path d="M2 1l12 7L2 15z"/></svg><b id="startT">LOADING</b></button>
-        <button id="start2" disabled><svg fill="none" stroke="currentColor" stroke-width="1.4" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><ellipse cx="10" cy="10" rx="4" ry="8.5"/><path d="M1.5 10h17"/></svg>Choose location</button>
-        <button id="inspectPu" disabled>Inspect Pulqui II <span aria-hidden="true">↗</span></button>
-      </div>
-      <small id="note" role="status"></small>
-    </article>
-  </div>
-  <dialog id="inspection" aria-label="Pulqui II interactive exhibition">
-    <div><button id="closeInspection">← &nbsp; Back to hangar</button><span>WORLD FLIGHT &nbsp; / &nbsp; PULQUI II</span></div>
-    <iframe title="Explore the Pulqui II and operate its cockpit" allow="fullscreen" loading="lazy"></iframe>
-  </dialog>
-  <div id="filmCaption" aria-hidden="true"><span></span><strong></strong></div>
-  <div id="globeUI" class="layer">
-    <div id="gHead"><h2>WHERE TO?</h2><p id="gTip">Drag the globe. Zoom in. Click anywhere.</p></div>
-    <div id="gFind"><input id="gQ" type="search" placeholder="Search a place, an address, an airport" autocomplete="off" spellcheck="false" aria-label="Search for a place"><div id="gHits"></div></div>
-    <div id="gIdeas"></div>
-    <div id="gCard">
-      <button id="gClose" aria-label="Close">×</button>
-      <h3 id="gName"></h3><p id="gSub"></p>
-      <div class="pick" id="gPlanes" role="group" aria-label="Aircraft"><button class="chip on" data-p="pulqui"><b>Pulqui II</b></button><button class="chip" data-p="ad1"><b>NASA AD-1</b></button><button class="chip" data-p="katy"><b>Payen Katy</b></button></div>
-      <label id="filmChoice"><input id="gCinema" type="checkbox" checked> Play <span id="filmSubject">Pulqui II</span> film before flight</label>
-      <div id="gGo"></div>
-    </div>
-    <button class="pill" id="gHangar">← HANGAR</button>
-    <button class="pill" id="gBack">BACK TO THE FLIGHT</button>
-    <div id="gCredit"></div>
-  </div>
-  <div id="dive" class="layer"><div><b id="diveName"></b><span id="diveNote"></span><i id="diveBar"><u></u></i></div></div>
-  <button id="skip">SKIP ▸</button>
-
-  <section id="deck" class="mark" hidden aria-label="Pulqui II cockpit controls">
-    <div id="deckHits"></div>
-    <header>
-      <div><b>FMA PULQUI II</b><small>Position held · Systems live</small></div>
-      <button id="deckCold">Cold start</button>
-      <button id="deckReset" title="Restore fuel, engine and electrical supply">Reset systems</button>
-      <button id="deckDone" title="Resume flying (K or Esc)">Resume flight</button>
-    </header>
-    <div id="deckMeter"><strong id="deckStatus"></strong><span id="deckRPM"></span><span id="deckElec"></span><span id="deckHyd"></span></div>
-    <div id="deckHint" role="status"></div>
-    <footer>
-      <nav aria-label="Cockpit view">
-        <button data-zone="left">Left</button>
-        <button data-zone="panel">Panel</button>
-        <button data-zone="right">Right</button>
-        <button data-zone="pedals">Pedals</button>
-      </nav>
-      <button id="deckMarks" title="Mark cockpit controls" aria-pressed="true">Guide</button>
-    </footer>
+    </a>
   </section>
-  <div id="menu" class="layer">
-    <div id="card">
-      <h2>PAUSED</h2>
-      <div class="row"><button class="opt main" id="mResume">RESUME</button><button class="opt" id="mDeck" hidden>Cockpit controls</button><button class="opt" id="mHangar">Hangar</button><button class="opt" id="mFilm">Replay intro</button><button class="opt" id="mSound">Sound on</button><button class="opt" id="mMusic">Music on</button></div>
-      <div id="cols">
-      <div class="sec">
-      <h3>AIRCRAFT</h3>
-      <div class="row" id="planes"><button class="opt on" data-p="pulqui">FMA Pulqui II</button><button class="opt" data-p="ad1">NASA AD-1 oblique wing</button><button class="opt" data-p="katy">Payen Katy</button></div>
-      </div>
-      <div class="sec">
-      <h3>WHERE</h3>
-      <div class="row" id="places"><button class="opt" id="mGlobe">The globe: fly somewhere else</button><button class="opt" id="mRunway">Nearest runway: take off</button><button class="opt" id="mAir">Back up in the air here</button></div>
-      <p id="mWhere"></p>
-      </div>
-      <div class="sec">
-      <h3>TIME OF DAY</h3>
-      <div class="row"><output id="hourOut">09:00</output><input id="hour" type="range" min="4.5" max="22" step="0.05" value="9" aria-label="Time of day">
-        <button class="opt" data-h="5.4">Dawn</button><button class="opt" data-h="12.75">Noon</button><button class="opt" data-h="17.8">Dusk</button><button class="opt" data-h="20.5">Night</button><button class="opt" id="hNow">Now: the sun where it really is</button></div>
-      </div>
-      <div class="sec">
-      <h3>WEATHER</h3>
-      <div class="row" id="wxOpts"></div>
-      <p id="wxSrc"></p>
-      </div>
-      <div class="sec">
-      <h3>HOW IT FLIES</h3>
-      <div class="row" id="assist"><button class="opt" data-a="easy">Easy: it holds the turn and the climb</button><button class="opt" data-a="real">Real: stick and rudder</button></div>
-      </div>
-      <div class="sec">
-      <h3>CONTROLS</h3>
-      <div class="row" id="resp"><button class="opt" data-r="gentle">Gentle</button><button class="opt" data-r="normal">Normal</button><button class="opt" data-r="sharp">Sharp</button></div>
-      <div class="row" style="margin-top:8px"><button class="opt" id="mMouse">Mouse looks around</button><button class="opt" id="mPad">Controller: none found</button><button class="opt" id="mInvert">Up = nose down</button><button class="opt" id="mUnits">km/h · metres</button><button class="opt" id="mMap">Map on</button><button class="opt" id="mFps" style="display:none">Frame rate shown</button></div>
-      <p id="keys"></p>
-      </div>
-      <div class="sec">
-      <h3>DETAIL</h3>
-      <div class="row" id="tiers"></div>
-      <p id="gfx"></p>
-      </div>
-      </div>
-<p id="mCredit" style="margin-top:14px"></p>
-    </div>
-  </div>
 
-  <div id="fade" class="layer"></div>
-  <div id="warn"></div>
-  <div id="credit"></div>
-  <div id="fail"></div>
-</div>
+  <section class="section wrap" id="games" aria-labelledby="gamesTitle">
+    <div class="head"><h2 id="gamesTitle">Games</h2><span class="meta"><b id="gamesCount"></b> · newest first</span></div>
+    <div class="grid" id="gamesGrid"></div>
+  </section>
+
+  <section class="section wrap" id="websites" aria-labelledby="webTitle">
+    <div class="head"><h2 id="webTitle">Websites</h2><span class="meta"><b id="webCount"></b> · newest first</span></div>
+    <div id="webGroups"></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>John Gresh builds websites, web apps and automation for small businesses in Winston-Salem, NC. My resume, contact form and Ask John chat are inside Sunset Mall and Gresh International.</p>
+    <p><a href="games/world-flight/">Play World Flight</a> · © <span id="yr">2026</span></p>
+  </div>
+</footer>
+
 <script>
-// The watchdog. It runs before any of the program has arrived, so the page can never sit on LOADING in silence:
-// it shows the still picture, says what is being waited for, and if a file fails or nothing moves it says so and
-// offers to load again.
-(function () {
-  var B = window.__boot = { t0: Date.now(), stage: 'program', done: false, failed: false, live: 0 };
-  var el = function (id) { return document.getElementById(id); };
-  var note = el('note'), img = el('posterImg');
-  // Selection is available even on a slow connection. The game takes
-  // over these handlers once it has all three aircraft.
-  var Q = new URLSearchParams(location.search), stored = 'pulqui';
-  try { stored = localStorage.getItem('world.aircraft3') || stored; } catch (e) {}
-  var choices = el('tPlanes').querySelectorAll('button'), summaries = el('aircraftInfo').textContent;
-  B.preview = function (name) {
-    var selection = choices[0];
-    choices.forEach(function (button) { if (button.dataset.p === name) selection = button; });
-    var data = selection.dataset, pulqui = data.p === 'pulqui', description = data.summary || summaries;
-    B.choice = data.p;
-    choices.forEach(function (button) {
-      button.classList.toggle('on', button === selection);
-      button.setAttribute('aria-pressed', String(button === selection));
-    });
-    {
-      var direct = Q.has('apt') || Q.has('lat');
-      var skip = Q.get('film') === '0' || (!Q.has('film') && matchMedia('(prefers-reduced-motion: reduce)').matches);
-      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : pulqui ? 'Córdoba' : data.p==='ad1'?'Edwards':'Melun-Villaroche') + '.';
-      else if (direct) description = 'See inside the '+(pulqui?'Nene II turbojet':data.p==='ad1'?'twin TRS 18 turbojets':'Palas turbojet')+', then fly from your chosen location.';
-    }
-    el('airOrigin').textContent = data.country; el('airYear').textContent = data.year;
-    el('aircraftName').textContent = data.name; el('aircraftInfo').textContent = description;
-    el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : 'Katy') + ' ';
-    el('inspectPu').hidden = false;
-    if (!el('start').disabled) el('startT').textContent = 'Start flight';
-  };
-  B.preview(Q.get('plane') || stored);
-  choices.forEach(function (button) {
-    button.onclick = function () {
-      B.preview(button.dataset.p);
-      try { localStorage.setItem('world.aircraft3', B.choice); } catch (e) {}
-    };
-  });
-  var tall = window.innerWidth / Math.max(window.innerHeight, 1) < 1.2;
-  img.onload = function () { img.className = 'in'; };
-  img.onerror = function () { img.style.display = 'none'; };
-  img.src = './assets/title/' + (tall ? 'tall' : 'wide') + '.jpg?v=pu46';
-  document.getElementById('start').style.setProperty('--load', '0.05');
-  function say(s) { if (!B.done && !B.failed) note.textContent = s; }
-  function again() { var url = new URL(location.href); url.searchParams.set("again", Date.now()); location.replace(url.href); }
-  B.again = again;
-  function offer(why) {
-    note.textContent = why + ' ';
-    var b = document.createElement('button'); b.className = 'again'; b.textContent = 'Load again'; b.onclick = again; note.appendChild(b);
-  }
-  say('Loading the program');
-  var quiet = 0, lastNote = '';
-  var timer = setInterval(function () {
-    if (B.done || B.failed) { clearInterval(timer); return; }
-    var s = (Date.now() - B.t0) / 1000;
-    if (note.textContent === lastNote) quiet++; else { quiet = 0; lastNote = note.textContent; }
-    if (B.stage === 'program' && s > 10 && s <= 30) say('Loading the program. A slow connection takes a little longer.');
-    // an offer, not a verdict: a very slow line may still get there, so the loading carries on underneath
-    if (!B.offered && ((B.stage === 'program' && s > 30) || quiet > 40)) { B.offered = true; offer(B.stage === 'program' ? 'Still loading the program after 30 seconds. It may yet arrive, or:' : 'Nothing has moved for 40 seconds.'); lastNote = note.textContent; quiet = 0; }
-  }, 1000);
-  window.addEventListener('error', function (e) {
-    var el = e.target;
-    if (el && el.tagName === 'SCRIPT' && !B.done) { B.failed = true; clearInterval(timer); offer('Part of the program did not arrive.'); }
-  }, true);
-})();
+/* Every project, one line each. Dates are the last real work on it; sections sort newest first. */
+const PROJECTS = [
+  { id: 'piedmont', kind: 'game', title: 'Piedmont Island', date: '2026-12-21', url: 'games/piedmont-island/', pinned: true,
+    text: 'Take a sports coupe or a hatchback through Uptown, follow the coast to the airport, or race the clock on the quarter mile.' },
+  { id: 'phantom', kind: 'game', title: 'Phantom GP', date: '2026-11-15', url: 'games/phantom-gp/',
+    text: 'A race round a full 7 km road circuit, built from survey data.' },
+  { id: 'world', kind: 'game', title: 'World Flight', date: '2026-11-27', url: 'games/world-flight/', featured: true,
+    text: 'Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. Cut through each airframe, run its engines and operate the cockpit controls.' },
+  { id: 'tokyo', kind: 'game', title: 'Tokyo Flight', date: '2026-11-22', url: 'games/tokyo-flight/',
+    text: 'Fly a small 1954 jet over every surveyed building in Tokyo, streamed from Japan’s national 3D city model. Start over Tokyo Bay or on the runway at Haneda.' },
+  { id: 'camp', kind: 'game', title: 'Camp Hollowpine', date: '2026-11-07', url: 'games/camp-hollowpine/',
+    text: 'Summer camp with a secret. Earn four badges, then go into the Hollow.' },
+  { id: 'lamplight', kind: 'game', title: 'Lamplight Cove', date: '2026-11-05', url: 'games/lamplight-cove/',
+    text: 'The lighthouse went dark this morning. Gather oil, a wick, a lens and a spark from the islanders before the night boat comes home.' },
+  { id: 'descent', kind: 'game', title: 'Descent: Evolve', date: '2026-10-03', url: 'games/descent/',
+    text: 'Start as a see-through fry on a coral reef and eat your way up ten forms to a great white. Or just dive from the lagoon to the abyss.' },
+  { id: 'airport', kind: 'game', title: 'Gresh International', date: '2026-06-30', url: 'airport.html',
+    text: 'A storm-lashed airport. Walk the terminal, then fly a jet, a P-51 Mustang or an F/A-18 off Runway 09.' },
+  { id: 'mall', kind: 'game', title: 'Sunset Mall', date: '2026-04-27', url: 'mall.html',
+    text: 'A pixel-art mall at dusk with a resume shop and an arcade. Its menu turns the whole site into eight other designs.' },
+
+  { id: 'boop-chooser', kind: 'client', group: 'boop', title: 'All seven directions', sub: 'Template chooser', date: '2026-07-09', url: 'https://booppillow.johngresh.org/',
+    text: 'The page that puts every Boop Pillow design side by side.' },
+  { id: 'boop-v7', kind: 'client', group: 'boop', title: 'Herbarium', sub: 'Template 7', date: '2026-07-06', order: 7, url: 'https://booppillow.johngresh.org/v7/',
+    text: 'A botanical field journal: the pillow mounted like a pressed specimen, hand-drawn leaves, numbered plates.' },
+  { id: 'boop-v6', kind: 'client', group: 'boop', title: 'Daybreak', sub: 'Template 6', date: '2026-07-06', order: 6, url: 'https://booppillow.johngresh.org/v6/',
+    text: 'Cream and sage from the brand’s own bedding photos, with their “Meet the Boop” poster pinned up.' },
+  { id: 'boop-v5', kind: 'client', group: 'boop', title: 'Nocturne', sub: 'Template 5', date: '2026-07-06', order: 5, url: 'https://booppillow.johngresh.org/v5/',
+    text: 'Midnight navy and moon gold, with a starfield hero for a sleep product.' },
+  { id: 'boop-v4', kind: 'client', group: 'boop', title: 'Atelier, with film', sub: 'Template 4', date: '2026-07-06', order: 4, url: 'https://booppillow.johngresh.org/v4/',
+    text: 'The champagne design with a 3D orbit film of the pillow in the hero.' },
+  { id: 'boop-v3', kind: 'client', group: 'boop', title: 'Atelier', sub: 'Template 3', date: '2026-07-06', order: 3, url: 'https://booppillow.johngresh.org/v3/',
+    text: 'Quiet luxury in ivory and champagne, built only from the client’s own photos and how-to video.' },
+  { id: 'boop-v2', kind: 'client', group: 'boop', title: 'Conversion', sub: 'Template 2', date: '2026-06-27', url: 'https://booppillow.johngresh.org/v2/',
+    text: 'A bold store: comparison table, review wall and a three-question fit finder.' },
+  { id: 'boop-v1', kind: 'client', group: 'boop', title: 'Boutique', sub: 'Template 1', date: '2026-06-24', url: 'https://booppillow.johngresh.org/v1/',
+    text: 'The first build, with an interactive 3D pillow you can spin and squish.' },
+
+  { id: 'biolab', kind: 'app', group: 'apps', title: 'W Firm Biology Lab', sub: 'Lab AI sign-in', date: '2026-06-05', url: 'biology-lab.html',
+    text: 'The front door to a teaching lab’s shared AI memory: guided tasks, a memory bank and recall.' },
+  { id: 'tpl-ivy', kind: 'template', group: 'more', title: 'Ivy', sub: 'Country club', date: '2026-04-20', url: 'mall.html?tpl=ivy',
+    text: 'The Greshwood Club: crests, lawn games and a members’ album.' },
+  { id: 'tpl-aurora', kind: 'template', group: 'more', title: 'Aurora', sub: 'Web studio', date: '2026-04-18', order: 8, url: 'mall.html?tpl=aurora',
+    text: 'Websites that actually ship. A bright studio landing page with fixed prices.' },
+  { id: 'tpl-noir', kind: 'template', group: 'more', title: 'Noir', sub: 'Luxury house', date: '2026-04-18', order: 7, url: 'mall.html?tpl=noir',
+    text: 'The House of Gresh: black-tie, by-inquiry design for a few clients a year.' },
+  { id: 'tpl-forge', kind: 'template', group: 'more', title: 'Forge', sub: 'Industrial shop', date: '2026-04-18', order: 6, url: 'mall.html?tpl=forge',
+    text: 'Built to last, wired to run. Safety orange for shops that can’t afford downtime.' },
+  { id: 'tpl-terra', kind: 'template', group: 'more', title: 'Terra', sub: 'Restaurant', date: '2026-04-18', order: 5, url: 'mall.html?tpl=terra',
+    text: 'A table for every story: menu, reservations and late-night plates.' },
+  { id: 'tpl-slate', kind: 'template', group: 'more', title: 'Slate', sub: 'Software studio', date: '2026-04-18', order: 4, url: 'mall.html?tpl=slate',
+    text: 'Quiet studio, shipped work. Web apps and internal tools for owner-run businesses.' },
+  { id: 'tpl-halo', kind: 'template', group: 'more', title: 'Halo', sub: 'Product launch', date: '2026-04-18', order: 3, url: 'mall.html?tpl=halo',
+    text: 'Websites that ship fast, in a crisp product-launch style.' },
+  { id: 'tpl-manor', kind: 'template', group: 'more', title: 'Manor', sub: 'Estates', date: '2026-04-18', order: 2, url: 'mall.html?tpl=manor',
+    text: 'Six estates, one unhurried way of making them ready.' }
+];
+
+const GROUPS = {
+  boop: { title: 'Boop Pillow', kind: 'client', href: 'https://booppillow.johngresh.org/', host: 'booppillow.johngresh.org',
+    text: 'Seven website directions for a real Winston-Salem pillow company, with Shopify checkout behind every one.' },
+  apps: { title: 'Web apps', kind: 'app', wide: true,
+    text: 'Working tools with sign-in and saved data, not just pages.' },
+  more: { title: 'Studio templates', kind: 'template',
+    text: 'Eight industry designs for my own studio. Each one is a skin you can switch to inside Sunset Mall.' }
+};
+const KIND = { game: 'Game', client: 'Client site', template: 'Template', app: 'Web app' };
+const NEW_DAYS = 21;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const day = d => new Date(d + 'T12:00:00');
+const month = d => day(d).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+const isNew = p => (Date.now() - day(p.date)) / 864e5 < NEW_DAYS;
+const newest = (a, b) => b.date.localeCompare(a.date) || (b.order || 0) - (a.order || 0);
+const external = url => /^https?:/.test(url);
+
+const ARROW = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4.5 3H9v4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const PLAY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.2l6.3 3.8-6.3 3.8z" fill="currentColor"/></svg>';
+const OPEN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h7.5M6.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function card(p) {
+  const ext = external(p.url);
+  const go = p.kind === 'game' ? PLAY + 'Play' : ext ? ARROW + new URL(p.url).host + (new URL(p.url).pathname.length > 1 ? new URL(p.url).pathname.replace(/\/$/, '') : '') : OPEN + 'Open';
+  return `<a class="card" href="${esc(p.url)}"${ext ? ' target="_blank" rel="noopener"' : ''}>
+    <div class="shot"><img src="assets/home/${p.id}.webp" width="960" height="600" loading="lazy" decoding="async" alt="">
+      <div class="tags"><span class="tag" data-k="${p.kind}">${KIND[p.kind]}</span>${isNew(p) ? '<span class="new">New</span>' : ''}</div></div>
+    <div class="body">
+      <div class="row"><h4>${esc(p.title)}${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</h4><time datetime="${p.date}">${month(p.date)}</time></div>
+      <p>${esc(p.text)}</p>
+      <div class="go">${go}</div>
+    </div>
+  </a>`;
+}
+
+function render() {
+  const games = PROJECTS.filter(p => p.kind === 'game').sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || newest(a, b));
+  const web = PROJECTS.filter(p => p.kind !== 'game').sort(newest);
+  const feat = games.find(p => p.featured);
+  $('heroWhen').textContent = month(feat.date);
+  $('heroNew').hidden = !isNew(feat);
+  $('gamesGrid').innerHTML = games.filter(p => !p.featured).map(card).join('');
+  $('gamesCount').textContent = games.length + ' games';
+  $('webCount').textContent = web.length + ' sites';
+  $('nAll').textContent = PROJECTS.length; $('nGames').textContent = games.length; $('nWeb').textContent = web.length;
+  // groups follow the date of their newest site
+  const order = [...new Set(web.map(p => p.group))];
+  $('webGroups').innerHTML = order.map(g => {
+    const G = GROUPS[g], items = web.filter(p => p.group === g);
+    const link = G.href ? `<a class="out" href="${G.href}" target="_blank" rel="noopener">${G.host} ↗</a>` : '';
+    return `<div class="group"><div class="ghead"><div><h3><span class="tag" data-k="${G.kind}">${KIND[G.kind]}</span>${esc(G.title)}</h3><p>${esc(G.text)}</p></div>${link}</div>
+      <div class="grid${G.wide ? ' wide' : ''}">${items.map(card).join('')}</div></div>`;
+  }).join('');
+}
+
+const VIEWS = { all: ['featured', 'games', 'websites'], games: ['featured', 'games'], websites: ['websites'] };
+function show(f, scroll) {
+  if (!VIEWS[f]) f = 'all';
+  for (const id of VIEWS.all) $(id).hidden = !VIEWS[f].includes(id);
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-pressed', b.dataset.f === f ? 'true' : 'false');
+  history.replaceState(null, '', f === 'all' ? location.pathname : '#' + f);
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+render();
+$('yr').textContent = new Date().getFullYear();
+for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => show(b.dataset.f, true));
+show(location.hash.slice(1), false);
+window.addEventListener('hashchange', () => show(location.hash.slice(1), true));
 </script>
-<script type="module" src="./js/app.js?v=fairing52"></script>
-<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>
 </body>
 </html>

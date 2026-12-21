@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copies the web games into the site and adds the site menu button to each.
 
-  index.html                  <- ../world-flight/site/index.html (the front page; it loads its files from games/world-flight/)
+  index.html                  project picker (maintained directly in this repository)
   games/world-flight/         <- ../world-flight/site (index.html, js, vendor, assets, data)
   games/phantom-gp/           <- ../phantom-gp (index.html, js, vendor, assets)
   games/tokyo-flight/         <- ../tokyo-3d/site (index.html, js, vendor, assets, data/tilesets.json)
@@ -22,18 +22,6 @@ ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0
         "%3Crect x='7' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='7' width='7.5' height='7.5' rx='2'/%3E"
         "%3Crect x='7' y='17.5' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='17.5' width='7.5' height='7.5' rx='2' fill='%23ffb44f'/%3E"
         "%3C/g%3E%3C/svg%3E")
-
-# Old links such as /?mall=1&tpl=aurora pointed at the pixel-game page, which is now mall.html.
-LEGACY = """<script>
-(function () {
-  var q = location.search;
-  if (!/[?&](mall|tpl|home|portfolio)=/.test(q)) return;
-  var m = /[?&]tpl=([a-z]+)/i.exec(q);
-  location.replace('mall.html' + (m ? '?tpl=' + m[1] : '') + location.hash);
-})();
-</script>
-"""
-
 
 def page(frag, title, desc, menu_src, head_extra='', dock=''):
     dock_attr = f' data-dock="{dock}"' if dock else ''
@@ -57,10 +45,7 @@ def write(path, text):
 
 
 def world(src):
-    # World Flight is the front page (since Dec 3 2026). Its files live in games/world-flight/; the root page is the same
-    # document with a <base> pointing there (the old-link redirect runs before the <base>, so it still resolves at the
-    # root). None of the world is stored: the page asks the map services itself, and the live weather through the route
-    # Tokyo Flight's Worker has at tokyo.johngresh.org.
+    # The picker lives at the root. Keep this rebuild inside the flight game.
     wf = os.path.join(src, 'world-flight', 'site')
     wdst = os.path.join(ROOT, 'games', 'world-flight')
     for d in ('js', 'vendor', 'assets', 'data'):
@@ -76,7 +61,6 @@ def world(src):
     assert '</body>' in html and '<meta charset="utf-8">' in html and '</head>' in html
     sub = html.replace('</head>', head + '</head>', 1).replace('</body>', menu + '</body>', 1)
     write(os.path.join(wdst, 'index.html'), sub)
-    write(os.path.join(ROOT, 'index.html'), sub.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LEGACY + '<base href="games/world-flight/">', 1))
 
 
 def phantom(src):

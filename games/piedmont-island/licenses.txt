@@ -1,0 +1,107 @@
+Piedmont Island • Free Drive
+
+The Veltra VX-01 and Wren are adaptations of the supplied local driving projects.
+Island design inspired by Charlotte and Concord, North Carolina.
+
+Three.js runtime and add-ons
+https://threejs.org/
+
+EZ-Tree leaf textures by Daniel Greenheck (ash, oak and pine)
+https://github.com/dgreenheck/ez-tree
+
+Poly Haven material scans and skies, CC0
+https://polyhaven.com/license
+https://polyhaven.com/a/ followed by the asset identifiers below
+
+asphalt_02, asphalt_04, asphalt_track, brick_pavement_03,
+aerial_asphalt_01, asphalt_pit_lane, worn_asphalt, chipped_concrete, concrete_pavers_02,
+brushed_concrete, cliff_side, coast_sand_02, concrete_pavement,
+concrete_wall_004, corrugated_iron_02, factory_brick, forrest_ground_01,
+grass_ground, gravel_floor, gravel_road, grey_roof_tiles, leafy_grass,
+pine_bark, plastered_wall, red_bricks_02, road_damaged, rock_face_03,
+wood_planks_grey, kloofendal_38d_partly_cloudy_puresky,
+qwantani_late_afternoon_puresky, kloppenheim_06_puresky,
+comfy_cafe, warm_restaurant, entrance_hall, gear_store,
+art_studio, decor_shop, phone_shop, autoshop_01,
+witsand_woolshop, rostock_laage_airport, poly_haven_studio, billiard_hall,
+newman_lobby, cinema_lobby, hangar_interior, skylit_garage, jolcham_oak_bark_01, mossy_rock,
+gravel_ground_01, withered_grass, wood_planks_dirt, farm_furrows,
+forest_leaves_03, grass_path_3, leaf_scattered_gravel,
+island_tree_01, fir_tree_01, jacaranda_tree, grass_bermuda_01,
+grass_medium_02, fern_02, flower_gazania, dandelion_01,
+flower_empodium, weed_plant_02, unfinished_office_night, newman_cafeteria,
+wooden_lounge, dancing_hall, hotel_room, reading_room, church_meeting_room,
+lythwood_lounge, photo_studio_loft_hall, glasshouse_interior, crossfit_gym,
+modern_buildings, modern_buildings_night.
+
+The garage, map and loading images come from the island renderer.
+
+
+MIT License
+
+Copyright (c) 2024 Daniel Greenheck
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+meshoptimizer 1.1 (simplifier, supplied with Three.js)
+The MIT License
+
+Copyright (C) 2016-2026, by Arseny Kapoulkine (arseny.kapoulkine@gmail.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

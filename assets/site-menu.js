@@ -1,6 +1,6 @@
 /* Site menu: a small grey button that sits in a corner of any game page and opens a
-   menu pointing back to the home picker (home.html). Self-contained: it injects its own
-   styles and markup, and finds home.html relative to this script's own URL, so the same
+   menu pointing back to the root project picker. Self-contained: it injects its own
+   styles and markup, and finds the picker relative to this script's own URL, so the same
    tag works from the site root and from games/<name>/.
 
    <script src="assets/site-menu.js" data-corner="tr" defer></script>
@@ -13,7 +13,7 @@
   var me = document.currentScript;
   var corner = (me && me.getAttribute('data-corner')) || 'tr';
   var dockSel = me && me.getAttribute('data-dock');
-  var home = new URL('../home.html', me ? me.src : location.href).href;
+  var home = new URL(location.protocol === 'file:' ? '../index.html' : '../', me ? me.src : location.href).href;
   var v = corner.charAt(0) === 'b' ? 'bottom' : 'top';
   var h = corner.charAt(1) === 'l' ? 'left' : 'right';
 

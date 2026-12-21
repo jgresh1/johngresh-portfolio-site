@@ -78,7 +78,29 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:21px
 #fault{position:absolute;top:-4%;font-size:.054em;letter-spacing:.06em;color:#fff0d8;background:#c54c1cdb;padding:6px 10px;border-radius:7px;left:50%;transform:translateX(-50%);white-space:nowrap}
 #tips,#droneHint{display:flex;align-items:center;justify-content:center;gap:20px;position:absolute;bottom:var(--margin);left:50%;transform:translateX(-50%);padding:11px 17px;font-size:13px;font-weight:500;white-space:nowrap}
 #tips span{display:flex;gap:7px;align-items:center}
-#fps{position:absolute;right:var(--margin);top:calc(var(--margin) + 55px);font:12px var(--din);text-align:right}
+#fps{position:absolute;right:var(--margin);top:calc(var(--margin) * .83 + 48px);padding:5px 9px;border-radius:7px;background:#09131de6;border:1px solid #ffffff29;font:650 12px/16px var(--din);font-variant-numeric:tabular-nums;text-shadow:none;text-align:center;white-space:nowrap;color:#ffca6e}
+#fps:empty::before{content:"– FPS"}
+#stats[aria-checked="true"]{background:#ffb64321;border-color:#ffb64377;color:#ffcb73}
+#stats::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.46}
+#stats[aria-checked="true"]::before{opacity:1}
+#navbutton{position:relative}
+#goalMark{position:absolute;inset:0;pointer-events:none}
+#goalMark svg{display:block}
+#miniArea #navDistance{bottom:-13px;padding:4px 10px;font-size:14px;line-height:17px}
+@media(pointer:coarse){
+ #hud #fps{top:calc(var(--space-top) + 90px);right:var(--space-right);padding:4px 7px}
+ #miniArea #navDistance{bottom:-18px;padding:3px 8px;font-size:13px}
+}
+@media(pointer:coarse) and (max-width:620px){
+ #hud:has(#timer:not([hidden])) #fps{top:calc(var(--space-top) + 170px)}
+ #hud:has(#timer:not([hidden])):has(#routeHud:not([hidden])) #fps{top:calc(var(--space-top) + 50px)}
+}
+@media(pointer:coarse) and (max-height:485px){
+ #hud #fps{top:calc(var(--space-top) + 49px);right:calc(var(--space-right) + 81px)}
+}
+@media(pointer:coarse) and (max-height:485px) and (max-width:620px){
+ #hud:has(#timer:not([hidden])) #fps{top:calc(var(--space-top) + 49px);right:var(--space-right)}
+}
 #touch{display:none}
 #overlay{z-index:4;background:#081017aa;backdrop-filter:blur(13px);display:grid;place-items:center;pointer-events:auto;touch-action:auto}
 #overlay h2{font:600 clamp(24px,2.35vw,37px)/1.15 var(--din);letter-spacing:-.02em}
@@ -479,6 +501,78 @@ select option{color:white;background:#212d32}
  #hud:has(#timer:not([hidden])) #touchTools{top:calc(var(--space-top) + 126px)}
  #routeHud:not([hidden])~#timer{top:calc(var(--space-top) + 118px)}
 }
+
+/* Contextual actions and walking controls share the driving HUD safe areas. */
+#stepOut,#returnDrive,#fieldUse,#walkHelp,#localCard,#scopeLens>div{
+ position:absolute;background:linear-gradient(125deg,#14212df2,#08151df2);color:#f6f6ef;border:1px solid #ffffff3d;
+ border-radius:12px;box-shadow:0 5px 23px #03121f33;font-family:var(--din);font-weight:600;letter-spacing:.012em
+}
+#stepOut,#returnDrive,#fieldUse{gap:10px;line-height:1;height:42px}
+#stepOut{right:var(--margin);bottom:calc(var(--margin) + var(--dial)*.85)}
+#stepOut svg,#returnDrive svg{color:var(--amber)}
+#stepOut kbd{order:2}#hud #stepOut:hover,#hud #returnDrive:hover{background:#21323e}
+#hud.walking #dial,#hud.walking #tips,#hud.walking #touch,#hud.walking #touchTools,#hud.walking #limit,#hud.walking #timer{display:none}
+#returnDrive{right:var(--margin);bottom:var(--margin)}
+#fieldUse{background:linear-gradient(110deg,#ffcb6b,#ffb642);border-color:#ffda93;color:#15222a;bottom:calc(var(--margin) + 61px);left:50%;transform:translateX(-50%);padding:0 16px;font-size:15px;max-width:75vw}
+#fieldUse:hover{background:#ffce76}#fieldUse:active{transform:translateX(-50%) scale(.97)}
+#fieldUse kbd{color:#ffca68;border:0;background:#18242e;text-shadow:none;padding:6px 8px}
+#walkHelp{bottom:var(--margin);left:50%;transform:translateX(-50%);white-space:pre;font-size:13px;padding:11px 16px;color:#e1e8ec}
+#walkMarker{position:absolute;width:13px;height:13px;border:2px solid #ffda87;box-shadow:0 1px 7px #021015;background:#13202bde;border-radius:3px;transform:translate(-50%,-50%) rotate(45deg)}
+#walkMarker:after{content:"";position:absolute;inset:2px;border-radius:1px;background:#ffbd54}
+#walkTouch,.talking #walkHelp,.talking #returnDrive{display:none}
+#localCard{pointer-events:auto;left:50%;transform:translateX(-50%);bottom:var(--margin);width:min(512px,94vw);padding:20px 22px 18px;text-shadow:none;z-index:8;border-radius:18px;text-align:left}
+#localType{font-size:11px;color:#ffbf51;text-transform:uppercase;letter-spacing:.15em}
+#localName{font-size:23px;line-height:1.16;margin:5px 23px 6px 0;letter-spacing:-.023em}
+#localWords{font:400 15px/1.43 var(--font);color:#e2e9eb;margin:0 0 15px;max-width:47ch}
+#localChoices{display:flex;gap:7px;flex-wrap:wrap}
+#localChoices button{flex:1 0 auto;gap:7px;background:#ffffff12;border-color:#ffffff2b;height:38px;font-size:13px;padding:0 10px;white-space:normal}
+#localChoices button:first-child{background:#ffbd51;color:#141c24}
+#localChoices button:hover{background:#ffffff30}
+#localChoices button:first-child:hover{background:#ffd88f}
+#localChoices kbd{padding:3px 6px;font-size:11px;background:#07162173;color:#fff;border:none}
+#endChat{position:absolute;top:10px;right:10px;padding:0;width:36px;height:36px}
+#scopeLens{position:absolute;inset:0;overflow:hidden;background:radial-gradient(circle at center,#02070a00 0 41vmin,#06101582 45vmin,#080e12fc 46vmin)}
+#scopeLens:after,#scopeLens:before{content:"";position:absolute;left:50%;top:50%;background:#16181abe;transform:translate(-50%,-50%);width:1px;height:32px}
+#scopeLens:after{width:32px;height:1px}
+#scopeLens>div{display:flex;align-items:center;top:16%;left:50%;transform:translateX(-50%);font-size:13px}
+#scopeLens button{font-size:21px}
+@media(max-width:940px){#walkHelp{display:none}#fieldUse{bottom:calc(var(--margin) + 51px)}#localCard{max-width:66vw}}
+@media(pointer:coarse){
+ #hud #stepOut,#fieldUse,#returnDrive{height:40px;gap:6px;font-size:13px;padding:0 12px;touch-action:manipulation}
+ #hud #stepOut{left:50%;bottom:calc(var(--space-bottom) + var(--rise) * 1.18 + 14px);right:auto;transform:translateX(-50%);border-radius:13px}
+ #walkHelp,#stepOut kbd,#walkMode kbd{display:none}
+ #walkTouch{display:contents}
+ #walkTouch button{position:absolute;bottom:var(--space-bottom);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:#0a151cbf;border:1px solid #ffffff57;touch-action:none;box-shadow:0 3px 16px #08162822}
+ #hud #walkMove{left:var(--space-left);width:clamp(92px,22vmin,133px);height:auto;aspect-ratio:1;padding:0;border-radius:50%;background:#08162170}
+ #walkMove span{display:block;width:43%;height:43%;background:linear-gradient(145deg,#ffffffb8,#d0e0e580);border:1px solid #ffffffe8;border-radius:50%;box-shadow:0 2px 8px #07152371}
+ #walkJump,#walkRun{border-radius:50%;width:var(--tap);height:var(--tap);font-size:12px}
+ #walkJump{right:calc(var(--space-right) + var(--tap) + 7px)}#walkRun{right:var(--space-right)}
+ #walkTouch .pressed{background:#ffbe52;color:#15202a}
+ .resting #walkTouch,.talking #walkTouch{display:none}
+ #returnDrive{right:var(--space-right);bottom:calc(var(--space-bottom) + var(--tap) + 68px);height:35px;max-width:45vw;background:#0b1720bc}
+ #returnDrive svg{width:17px}
+ #parkedRange{text-overflow:ellipsis;overflow:hidden}
+ #fieldUse{right:var(--space-right);left:auto;bottom:calc(var(--space-bottom) + var(--tap) + 13px);transform:none;max-width:61vw}
+ #fieldUse:active{transform:scale(.97)}
+ #hud.walking #miniArea{bottom:calc(var(--space-bottom) + clamp(92px,22vmin,133px) + 13px)}
+ #localCard{bottom:var(--space-bottom);width:min(452px,94%);max-width:94%;padding:14px 15px 13px}
+ #localName{font-size:20px}#localWords{font-size:14px;margin-bottom:12px}
+ #localChoices{gap:5px}#localChoices button{font-size:12px;padding:0 9px}
+ #hud:has(.talking) #miniArea{opacity:0;visibility:hidden}
+ #scopeLens>div{top:22%}
+}
+@media(max-height:455px){
+ #localCard{width:min(560px,94vw);padding:11px 16px;bottom:var(--space-bottom,9px);max-height:66vh;overflow:auto}
+ #localName{font-size:17px;margin:2px 0 3px}#localWords{font-size:13px;line-height:1.27;max-width:100%;margin-bottom:9px}
+ #localChoices button{height:34px}
+ #walkHelp{display:none}
+}
+@media(max-height:455px) and (pointer:coarse){
+ #returnDrive{bottom:var(--space-bottom);right:calc(var(--space-right) + var(--tap) * 2 + 22px);height:36px}
+ #hud #stepOut{bottom:var(--space-bottom)}
+ #hud #walkMove{width:84px}#hud.walking #miniArea{bottom:calc(var(--space-bottom) + 94px)}
+}
+@media(max-width:370px) and (pointer:coarse){#hud #stepOut{padding:0 9px;font-size:12px}#stepOut svg{display:none}}
 #scenic{background-image:url(assets/cover.jpg)}
 .pickerLink{color:#f8f8f6;text-decoration:none;border-radius:10px;background:#182125c4;border:1px solid #ffffff30;padding:12px 17px;font:600 14px system-ui}
 #loader .pickerLink{position:absolute;top:max(20px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right))}
@@ -507,7 +601,7 @@ select option{color:white;background:#212d32}
  <h1>Piedmont<br><em>Island</em></h1>
  <div class="intake"><p id="stage">Preparing your drive</p><strong id="percent">0%</strong></div>
  <div class="track"><div id="meter"></div></div>
- <div id="loadKeys"><span><kbd>WASD</kbd> Drive</span><span><kbd>M</kbd> Map</span><span><kbd>V</kbd> Switch cars</span><span><kbd>C</kbd> View</span></div>
+ <div id="loadKeys"><span><kbd>WASD</kbd> Drive</span><span><kbd>M</kbd> Map</span><span><kbd>E</kbd> Get out</span><span><kbd>V</kbd> Switch cars</span><span><kbd>C</kbd> View</span></div>
  <div id="relaunch" hidden><button id="retry">Retry in Performance mode</button></div>
  </div>
 </div>
@@ -525,7 +619,24 @@ select option{color:white;background:#212d32}
  <div id="routeHud" hidden><span id="turnIcon"></span><div><strong id="until"></strong><small id="turnName"></small></div><button id="cancelRoute" aria-label="End route" data-icon="close"></button></div>
  <div id="timer" hidden><div id="tree"></div><div><small id="timerhead"></small><strong id="timervalue"></strong><div id="raceSplits" hidden></div><span id="timernote"></span></div></div>
  <div id="miniArea">
-  <button id="navbutton" title="Open island map (M)" aria-label="Open island map"><canvas id="mini" width="456" height="456"></canvas></button>
+  <button id="navbutton" title="Open island map (M)" aria-label="Open island map"><canvas id="mini" width="456" height="456"></canvas>
+   <span id="goalMark" hidden aria-hidden="true">
+    <svg viewBox="-228 -228 456 456" width="100%" height="100%" fill="#ffbc3f" stroke="#18212a" stroke-linejoin="round" stroke-linecap="round">
+     <g id="goalArrow">
+      <path d="M0-24 21 15 0 7-21 15Z" stroke-width="8"/>
+      <path d="M0-24 21 15 0 7-21 15Z" stroke="#ffefb8" stroke-width="2.8"/>
+     </g>
+     <g id="goalPin">
+      <path id="goalStem" fill="none" stroke="#ffcf62" stroke-width="5"/>
+      <g id="goalFlag">
+       <path d="M0 0C-4-6-21-21-21-34A21 21 0 1 1 21-34C21-21 4-6 0 0Z" stroke-width="6"/>
+       <circle cy="-34" r="8" fill="#1b242b" stroke="none"/>
+      </g>
+      <circle id="goalPoint" r="6" fill="#ffce60" stroke-width="3"/>
+     </g>
+    </svg>
+   </span>
+  </button>
   <div id="navDistance"></div>
  </div>
  <div id="dial">
@@ -534,6 +645,24 @@ select option{color:white;background:#212d32}
   <div id="gear">1</div>
   <div id="tire"><i></i><span id="surface">Asphalt</span></div>
   <div id="fault" hidden></div>
+ </div>
+ <button id="stepOut" data-icon="walk" aria-label="Get out of the car" title="Get out (E)" hidden><kbd>E</kbd>Get out</button>
+ <div id="walkMode" hidden>
+  <div id="scopeLens" hidden><div><button aria-label="Zoom out" data-zoom="310">−</button><strong id="scopeZoom"></strong><button aria-label="Zoom in" data-zoom="-310">+</button></div></div>
+  <div id="walkMarker" hidden aria-hidden="true"></div>
+  <button id="returnDrive" data-icon="car" title="Return to your car (R)" aria-label="Return to your car"><span id="parkedRange"></span><kbd>R</kbd></button>
+  <div id="walkHelp"></div>
+  <div id="walkTouch">
+   <button id="walkMove" aria-label="Move" title="Drag to walk"><span></span></button>
+   <button id="walkRun" data-hold="ShiftLeft">Run</button>
+   <button id="walkJump" data-hold="Space">Jump</button>
+  </div>
+  <button id="fieldUse" hidden><kbd>E</kbd><span id="useLabel"></span></button>
+  <section id="localCard" hidden aria-label="Interaction">
+   <button id="endChat" data-icon="close" aria-label="Close interaction" title="Close (Esc)"></button>
+   <div aria-live="polite"><small id="localType"></small><h3 id="localName"></h3><p id="localWords"></p></div>
+   <div id="localChoices"></div>
+  </section>
  </div>
  <div id="tips"></div>
  <div id="fps" hidden></div>
@@ -642,10 +771,10 @@ select option{color:white;background:#212d32}
     <div class="row"><label for="api">Renderer</label><select id="api"><option value="auto">Auto</option><option value="gl">WebGL2</option></select></div>
     <div class="row"><label for="renderScale">Render scale</label><select id="renderScale"><option value="1">100%</option><option value="0.85">85%</option><option value="0.7">70%</option><option value="0.55">55%</option></select></div>
     <div id="requires" hidden><button class="accent" id="reload">Apply &amp; reload</button></div>
+    <div class="row"><label for="stats">FPS counter</label><button id="stats" role="switch" aria-checked="false">Off</button></div>
     <div class="row"><label for="measure">Speed &amp; distance</label><button id="measure">MPH</button></div>
     <div class="row"><label for="sound">Engine &amp; road audio</label><button id="sound">On</button></div>
     <div class="row"><label for="traffic">Local traffic</label><button id="traffic">On</button></div>
-    <div class="row"><label for="stats">Performance display</label><button id="stats">Off</button></div>
    </div>
    <div>
     <h4>Controls</h4><div id="help"></div>
@@ -668,6 +797,8 @@ select option{color:white;background:#212d32}
  if(!['auto','eco','tour','high','ultra'].includes(profile))profile='auto';
  window.islandBackend=q.get('api')||backend;
  window.islandWeb=true;
+ // Keep the shader and the streamed sector format together on a warm reload.
+ window.islandBuild='?v=310';
  window.islandSelection=profile;
  window.islandStreaming=profile==='auto'||profile==='eco';
  window.islandSmall=profile==='eco'||navigator.hardwareConcurrency<=4||navigator.deviceMemory<=4||matchMedia('(pointer:coarse)').matches;
@@ -685,7 +816,7 @@ select option{color:white;background:#212d32}
   e.preventDefault();recover();$('stage').textContent='Graphics paused. Restart in Performance mode.'
  });
  const app=document.createElement('script');
- app.src=window.islandStreaming?'drive.js':'detailed.js';app.onerror=recover;
+ app.src=(window.islandStreaming?'drive.js':'detailed.js')+window.islandBuild;app.onerror=recover;
  document.body.appendChild(app)
 })()
 </script>

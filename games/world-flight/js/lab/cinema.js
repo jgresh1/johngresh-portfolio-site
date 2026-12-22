@@ -1,4 +1,4 @@
-// Short, real-time studio inserts for the two experimental jets. All lengths
+// Short, real-time studio inserts for the aircraft. All lengths
 // are in the inspection models' own coordinates, with +X pointing aft.
 // Scene, jet and starter belong to the film. The renderer and the lens are
 // borrowed only for a synchronous draw, never across an await.
@@ -79,7 +79,8 @@ function release(scene,mats){
 }
 
 export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,lite,software}){
-  const ad=id==='ad1',p=new JetPlant(id),run=action(p,T);
+  const bird=id==='sr71'?(await import('../sr/movie.js')).blackbirdCut(T):null;
+  const ad=id==='ad1',p=bird?.p||new JetPlant(id),run=bird?.run||action(p,T);
   const due=performance.now()+930;
   while(!lite&&!signal.aborted&&source().lod==='lo'&&performance.now()<due)
     await new Promise(resolve=>setTimeout(resolve,36));
@@ -95,13 +96,13 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
   sun.shadow.radius=1.53;
   const local=new THREE.PointLight(0xffe7ce,0,1,2);
   scene.add(sun,sun.target,rim,fill,local);
-  const mats=palette(lite);
+  let mats=bird?{}:palette(lite);
   const st={renderer:r,scene,cam,sun,local,lite,software,source:source()};
   const plume={nozzle:new THREE.Vector4(),axis:vec(),origin:vec(),time:0,level:0};
   const lens={scene,camera:cam,exhibit:true,plume};
   const sweep=hangar.sweep.clone();
   sweep.visible=true;sweep.frustumCulled=false;scene.add(sweep);
-  const v={mode:'cutaway',pilot:false,edges:false,station:'panel',bay:'',gear:0,
+  const v=bird?.v||{mode:'cutaway',pilot:false,edges:false,station:'panel',bay:'',gear:0,
     stroke:0,uncover:true,flow:false,unit:0,spread:0,axis:'',section:0,trace:'',openEngine:true};
   let disposed=false,ready=false,cacheShadow='',air,cheap;
   function dispose(){
@@ -144,6 +145,7 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
   function pose(name,k,t){
     const e=p.engines[0],u=.39*k+.61*smooth(k);
     const portrait=1-smooth(hangar.camera.aspect,.53,1.18);
+    if(bird)return bird.pose(name,k,t,{air,cam,poseCamera,frameShadow,changed:cacheShadow!==name,portrait,take,sun,ray,plume,local});
     v.travel=run(t);
     const motor=air.parts.engines[0],{x,y,z}=motor.root.position,{L,R}=motor;
     v.mode='engine';v.bay='';v.spread=0;v.explode=false;v.bare=false;
@@ -209,13 +211,15 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
   }
   function usingStudio(exposure,fn){
     const sm=r.shadowMap,save=[r.toneMapping,r.toneMappingExposure,sm.enabled,sm.autoUpdate,sm.needsUpdate];
-    const dst=r.getRenderTarget();
+    const dst=r.getRenderTarget(),clipped=r.localClippingEnabled;
     try{
+      if(bird)r.localClippingEnabled=true;
       r.toneMapping=THREE.ACESFilmicToneMapping;
       r.toneMappingExposure=exposure;
       sm.enabled=!software;sm.autoUpdate=false;sm.needsUpdate=!software&&sun.shadow.needsUpdate;
       cheap?.();return fn();
     }finally{
+      r.localClippingEnabled=clipped;
       if(r.getRenderTarget()!==dst)r.setRenderTarget(dst);
       [r.toneMapping,r.toneMappingExposure,sm.enabled,sm.autoUpdate,sm.needsUpdate]=save;
     }
@@ -227,7 +231,8 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
     });
   }
   try{
-    air=await loadAircraft(st,p,mats);
+    air=bird?await bird.load(st,signal):await loadAircraft(st,p,mats);
+    if(bird)mats=air.m;
     await lighting;
     if(signal.aborted){dispose();return}
     if(software)cheap=economyLighting(scene,local);

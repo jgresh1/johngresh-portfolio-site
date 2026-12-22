@@ -136,6 +136,26 @@ float apFbm( vec2 p ) {
   for ( int i = 0; i < 4; i ++ ) { s += a * apNoise( p ); p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 7.3; a *= 0.5; }
   return s;
 }
+// At stratospheric heights the horizon dips below the local tangent.
+// Use the same limb for empty sky and for the far side of the terrain so
+// a change in streaming range cannot expose the edge of a distant tile.
+float apHigh( ) { return smoothstep(5100.,24800.,uCamAlt); }
+float apLimb( vec3 d ) {
+  vec3 up=normalize(cameraPosition+vec3(0.,6371000.,0.));
+  return dot(d,up)+sqrt(max(0.,uCamAlt)*.00000031392246);
+}
+vec3 apStratosphere( vec3 ray, float limb ) {
+  float h=max(limb,0.);
+  float thin=exp(-13.8*h);
+  float viewSun=max(0.,dot(ray,uSunDir));
+  float grazing=(.78+.21*viewSun*viewSun);
+  vec3 blue=uZenith*vec3(.044,.065,.086)*grazing;
+  vec3 band=uZenith*vec3(.579,.874,1.05)*exp(-7.45*h)*grazing;
+  vec3 dust=uHorizon*(.66+.18*pow(viewSun,4.))*exp(-32.*h);
+  vec3 nearSide=mix(uHorizon*vec3(.30,.39,.53),uHorizon*vec3(.45,.68,.95),smoothstep(-.10,.0,limb));
+  vec3 atmosphere=mix(nearSide,blue+band+dust,smoothstep(-.049,.016,limb));
+  return atmosphere+.132*uSunCol*pow(viewSun,15.)*(.22+.56*thin);
+}
 vec3 apSky( vec3 d ) {
   float h = max( d.y, 0.0 );
   float t = pow( 1.0 - h, 4.5 );
@@ -184,7 +204,19 @@ vec3 apHazed( vec3 col, vec3 wp ) {
   float od = apLayer( uHaze, uHazeH, dist, a1 ) + apLayer( uFog.x, uFog.y, dist, a1 );
   float f = 1.0 - exp( - od );
   vec3 air = apSky( normalize( vec3( ray.x, abs( ray.y ) * 0.3 + 0.02, ray.z ) ) );
-  return apClouded( mix( col, air * 0.92, f ), dist );
+  vec3 regular=mix(col,air*.92,f);
+  if(uCamAlt>5100.){
+    float limb=apLimb(ray),h=apHigh();
+    float taper=smoothstep(32000.,133000.,dist);
+    vec3 lower=apStratosphere(ray,limb);
+    // Blue scatter through the air column, strongest near the horizon.
+    float path=1.-exp(-1.24e-5*dist);
+    vec3 ground=mix(col,lower,clamp(.62*path+.061,0.,1.));
+    float meet=max(taper,smoothstep(-.181,-.006,limb));
+    vec3 high=mix(mix(ground,regular,.17),lower,meet);
+    regular=mix(regular,high,h*smoothstep(5.,8300.,dist));
+  }
+  return apClouded(regular,dist);
 }
 // how much of the sun reaches a point through the clouds above it
 float apCloudShade( vec3 wp ) {
@@ -463,6 +495,7 @@ export function makeSky() {
       void main() {
         vec3 d = normalize( vDir );
         vec3 col = apSky( d );
+        if(uCamAlt>5100.)col=mix(col,apStratosphere(d,apLimb(d)),apHigh());
         float mu = dot( d, uSunDir );
         float day = 1.0 - uNight;
         // sun disc and stars
@@ -472,14 +505,14 @@ export function makeSky() {
         vec3 sd = d * 420.0; vec3 cell = floor( sd );
         float st = step( 0.9965, apHash3( cell ) ) * smoothstep( 0.45, 0.0, length( fract( sd ) - 0.5 ) );
         col += vec3( 0.9, 0.95, 1.0 ) * st * 0.5 * smoothstep( 0.6, 1.0, uNight ) * smoothstep( 0.0, 0.25, d.y );
-        col = mix( col, uHorizon * 0.5, smoothstep( 0.0, -0.25, d.y ) );
+        col = mix( col, uHorizon * 0.5, (1.-apHigh())*(1.-smoothstep(-.25,0.,d.y)) );
         if ( uEnvSky > 0.5 ) {
           // The reflection map has no picture of the clouds to read, so they are painted on it flat: enough for the
           // light they send down and for what polished metal mirrors.
           if ( d.y > 0.012 ) {
             vec3 sunC = uSunCol * ( 1.0 * day * ( 1.0 - uGrey ) + 0.08 ) + uHorizon * 0.45;
             vec3 base = uZenith * 0.5 + uHorizon * 0.42;
-            float fade = smoothstep( 0.012, 0.16, d.y );
+            float fade = smoothstep( 0.012, 0.16, d.y )*(1.-apHigh());
             vec2 q = d.xz * ( 9000.0 / d.y );
             float ci = smoothstep( 1.0 - 0.6 * uEnvCloud.z, 1.25 - 0.6 * uEnvCloud.z, apFbm( q / vec2( 6200.0, 17000.0 ) + 4.0 ) + 0.25 ) * 0.5;
             col = mix( col, mix( uHorizon, sunC, 0.7 ), ci * fade );

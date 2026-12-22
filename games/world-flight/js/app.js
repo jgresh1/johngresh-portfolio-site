@@ -22,21 +22,25 @@ import { NET, SRC, creditsHtml, creditsText } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
 import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu50';
-import { Flight, SPEC, AD1, PULQUI } from './fly/flight.js?v=fleet50';
+import { blackbirdShadow, shadowOffset } from './sr/apron.js';
+import { BlackbirdJet, loadSR, SR_VIEW } from './sr/ship.js';
+import { Blackbird, sonic } from './sr/systems.js';
+import { blackbirdURL } from './sr/entry.js';
+import { Flight, SPEC, AD1, PULQUI, SR71 } from './fly/flight.js?v=blackbird61';
 import { JetPlant } from './lab/plant.js?v=50';
 import { loadAD1, AD1_VIEW } from './fly/ad1.js?v=fleet50';
 import { FINE } from './fly/finish.js';
-import { Effects, heatOf, topSpeed } from './fly/fx.js?v=fleet49';
-import { Rig } from './fly/chase.js?v=fleet49';
-import { directBeam } from './fly/lighting.js?v=pu36';
+import { Effects, heatOf, topSpeed } from './fly/fx.js?v=blackbird61';
+import { Rig } from './fly/chase.js?v=blackbird61';
+import { directBeam } from './fly/lighting.js?v=blackbird61';
 import { FlightDeck } from './fly/deck.js?v=pu46';
 import { Input, padNav } from './fly/input.js?v=pu33';
-import { Sound } from './fly/sound.js?v=fleet50';
-import { tireContact } from './fly/hall.js?v=pu33';
-import { Hangar } from './fly/hangar.js?v=pu33';
+import { Sound } from './fly/sound.js?v=blackbird61';
+import { tireContact } from './fly/hall.js?v=blackbird61';
+import { Hangar } from './fly/hangar.js?v=blackbird61';
 import { Optics } from './fly/optics.js?v=fleet50';
-import { Film, T as FILM } from './fly/film.js?v=fleet50';
-import { Arrival } from './fly/arrive.js?v=pu33';
+import { Film, T as FILM } from './fly/film.js?v=blackbird61';
+import { Arrival } from './fly/arrive.js?v=blackbird61';
 import { Roofs } from './fly/roofs.js';
 import { MiniMap } from './fly/minimap.js';
 
@@ -92,7 +96,7 @@ async function boot() {
   const credits = () => { for (const id of ['credit', 'gCredit', 'mCredit']) { $(id).innerHTML = creditsHtml(); $(id).title = creditsText(); } };
   credits();
 
-  /* ---------------------------------------------------------------- the hangar and the three aircraft: enough for the title */
+  /* ---------------------------------------------------------------- the hangar and the four aircraft: enough for the title */
   installCascades();
   let timeMode = Q.has('t') ? 'set' : store.get('time', 'live');
   const hourTag = Number(Q.get('t') ?? store.get('hour', 9.5));
@@ -126,18 +130,20 @@ async function boot() {
   let mode = 'title', stageLod = filmLod;                                   // what stands in the hangar: the film's models, unless the card cannot draw them smoothly (stageWatch)
   // Every device starts with the small models, so the title is up as soon as those are here. The
   // close-up model for the chosen aircraft arrives behind the title.
-  const got = { pulqui: 0, ad1: 0, katy: 0 }, tell = () => { const f = (got.pulqui + got.ad1 + got.katy) / 3; load(0.1 + 0.68 * f); note('Loading the aircraft ' + Math.round(Math.min(f, 1) * 100) + '%'); };
-  const adHolder = new Jet(), puHolder = new PulquiJet();
+  const got = { pulqui: 0, ad1: 0, katy: 0, sr71: 0 }, tell = () => { const f = (got.pulqui + got.ad1 + got.katy + got.sr71) / 4; load(0.1 + 0.68 * f); note('Loading the aircraft ' + Math.round(Math.min(f, 1) * 100) + '%'); };
+  const adHolder = new Jet(), puHolder = new PulquiJet(), srHolder = new BlackbirdJet();
   const [,, katyHolder] = await Promise.all([
     loadPulqui(puHolder, 'lo', (g, t) => { got.pulqui = Math.min(g / (t || 1.87e6), 1); tell(); }),
     loadAD1(adHolder, 'lo', (g, t) => { got.ad1 = Math.min(g / (t || 1.64e6), 1); tell(); }),
     loadJet('lo', undefined, (g, t) => { got.katy = Math.min(g / (t || 1.3e6), 1); tell(); }),
+    loadSR(srHolder, 'lo', t=>{got.sr71=t;tell()}),
   ]);
   BOOT.stage = 'scene'; note('Setting the scene'); load(0.8);
-  puHolder.hold = adHolder.hold = katyHolder.hold = FINE.on;           // the full models, when they come, wait for their shaders (jet.js, addModel)
+  srHolder.hold = puHolder.hold = adHolder.hold = katyHolder.hold = FINE.on;           // the full models, when they come, wait for their shaders (jet.js, addModel)
   // Reuse the sculpted gloves from the other airframe for the full model.
   if (katyHolder.hands) { puHolder.hands = katyHolder.hands; puHolder._pilot = null; }
   const PLANES = {
+    sr71: { name: 'Lockheed SR-71A', line: 'SR-71A · Twin J58 engines. Reheat above 80% power. Gear is automatic.', spec: SR71, view: SR_VIEW, jet: srHolder, key:l=>'sr71-'+l, at:new THREE.Vector3(23.8,0,-.3), gearH:SR71.gearH, nose:-20.1, wide:16.94, blob:null },
     pulqui: { name: 'FMA Pulqui II', line: 'Pulqui II · Swept wing, Nene II turbojet. Gear is automatic.', spec: PULQUI, view: PULQUI_VIEW, jet: puHolder, key: l => 'pulqui-' + l, at: new THREE.Vector3(0, 0, -4.6), gearH: PULQUI.gearH, nose: -5.585, wide: 10.6, blob: null },
     ad1: { name: 'NASA AD-1', line: 'NASA AD-1. Its wing turns as it gains speed.', spec: AD1, view: AD1_VIEW, jet: adHolder, key: (l) => 'ad1-' + l, at: new THREE.Vector3(-9.92, 0, 8.48), gearH: AD1.gearH, nose: -6.3, wide: 9.8, blob: null },
     katy: { name: 'Payen Katy', line: 'Payen Katy.', spec: SPEC, view: { dist: 11.5, height: 2.5, min: 6.5, size: 1, down: .239, field: 75 }, jet: katyHolder, key: (l) => l, at: new THREE.Vector3(10.91, 0, 5.05), gearH: GEAR_H, nose: -3.3, wide: 5.4, blob: null },
@@ -182,6 +188,7 @@ async function boot() {
     };
     const pending=new Map();
     const fetchModel={
+      sr71:()=>loadSR(srHolder,'hi'),
       pulqui:()=>loadPulqui(puHolder,'hi'),
       ad1:()=>loadAD1(adHolder,'hi'),
       katy:()=>addLod(katyHolder,'hi')
@@ -200,18 +207,19 @@ async function boot() {
   }
   const stage = new THREE.Group(); hangar.scene.add(stage);
   for (const P of fleet) {
-    P.blob = P.jet === katyHolder ? hangar.blob : hangar.blob.clone();
-    P.blob.scale.set(P.wide / 5.55, 1, P.jet === katyHolder ? 1 : 1.88);
-    P.blob.position.set(P.at.x, .012, P.at.z + .4);
+    P.shadowOffset=P.jet===srHolder?shadowOffset:.4;
+    P.blob = P.jet===srHolder ? blackbirdShadow(hangar.blob) : P.jet === katyHolder ? hangar.blob : hangar.blob.clone();
+    if(P.jet!==srHolder)P.blob.scale.set(P.wide / 5.55, 1, P.jet === katyHolder ? 1 : 1.88);
+    P.blob.position.set(P.at.x, .012, P.at.z + P.shadowOffset);
     hangar.scene.add(P.blob);
-    P.contacts = tireContact(P === PLANES.pulqui ? 'pulqui' : P === PLANES.ad1 ? 'ad1' : 'katy');
+    P.contacts = tireContact(P === PLANES.sr71 ? 'sr71' : P === PLANES.pulqui ? 'pulqui' : P === PLANES.ad1 ? 'ad1' : 'katy');
     hangar.scene.add(P.contacts);
   }
   const park = () => {
     for (const P of fleet) {
       stage.add(P.jet.root); P.jet.board(false); P.jet.cockpit(false);
       P.jet.root.position.set(P.at.x, P.gearH, P.at.z); P.jet.root.quaternion.identity(); P.jet.root.visible = true;
-      P.jet.pose(0, { parked: 1, gear: 1 }); P.blob.position.z = P.at.z + .4; P.blob.visible = true; P.contacts.visible = true; P.contacts.position.z = P.at.z;
+      P.jet.pose(0, { parked: 1, gear: 1 }); P.blob.position.z = P.at.z + P.shadowOffset; P.blob.visible = true; P.contacts.visible = true; P.contacts.position.z = P.at.z;
     }
   };
   const stageEnv = (force) => {
@@ -256,7 +264,7 @@ async function boot() {
   // few parts in a hundred, the light by a couple of degrees, the cloud overhead by a tenth).
   const rq = (v, k = 40) => Math.round(Math.sqrt(Math.max(v, 0)) * k);
   const skySig = () => { const A = ATMO.uniforms, z = A.uZenith.value, h = A.uHorizon.value, c = A.uSunCol.value, d = ATMO.sunDir, e = A.uEnvCloud.value, L = ATMO.sunLight;
-    return [rq(z.r), rq(z.g), rq(z.b), rq(h.r), rq(h.g), rq(h.b), rq(c.r * L, 30), rq(c.b * L, 30), Math.round(d.x * 25), Math.round(d.y * 25), Math.round(d.z * 25), Math.round(ATMO.night * 20), Math.round(e.x * 8), Math.round(e.y * 6), Math.round(e.z * 5)].join(); };
+    return [Math.round(THREE.MathUtils.smoothstep(A.uCamAlt.value,5100,24800)*6),rq(z.r), rq(z.g), rq(z.b), rq(h.r), rq(h.g), rq(h.b), rq(c.r * L, 30), rq(c.b * L, 30), Math.round(d.x * 25), Math.round(d.y * 25), Math.round(d.z * 25), Math.round(ATMO.night * 20), Math.round(e.x * 8), Math.round(e.y * 6), Math.round(e.z * 5)].join(); };
   let envSig = '', envAt = 0;
   // `soft`: the clock creeping on in a flight (every 12 s). The shadow maps and the sky map are then left alone
   // until the light has moved enough to show; before, all of them were drawn again every 12 s.
@@ -306,7 +314,7 @@ async function boot() {
   const fitting=new WeakSet();
   function instruments(){
     const m=jet.active,plant=flight.plant;
-    if(!m||!plant)return;
+    if(!m||!plant||plant.id==='sr71')return;
     jet.uLamp.value=plant.powered&&plant.sw.nav&&plant.enabled('nav')?.5+1.2*ATMO.night:0;
     if(m.livePanel){m.livePanel.update(plant);return}
     if(fitting.has(m))return;
@@ -403,8 +411,11 @@ async function boot() {
     bake.update(camera, gy);
     shadows.follow(jet.root.position); shadows.update(camera, gy);
     ATMO.uniforms.uTime.value = clock;
+    camAlt = cp.y + (cp.x * cp.x + cp.z * cp.z) * 7.848e-8;
+    const prev=ATMO.uniforms.uCamAlt.value;
+    ATMO.uniforms.uCamAlt.value = camAlt;
+    if(Math.abs(camAlt-prev)>4200&&Math.max(camAlt,prev)>5100)envDue=1;
     if (envDue && performance.now() > envDue) refreshEnv();
-    camAlt = cp.y + (cp.x * cp.x + cp.z * cp.z) * 7.848e-8; ATMO.uniforms.uCamAlt.value = camAlt;
     clouds.render(camera, camAlt, upAt.set(cp.x, cp.y + 6371000, cp.z).normalize());
     renderer.toneMappingExposure = expo;
     camera.layers.set(0);
@@ -573,6 +584,10 @@ async function boot() {
     el.vs.textContent = flight.onGround ? 'on the ground' : Math.abs(vs) < 0.6 ? 'level' : `${vs > 0 ? 'climbing' : 'sinking'} ${imp ? Math.round(Math.abs(vs) * 196.85) + ' ft/min' : Math.abs(vs).toFixed(0) + ' m/s'}`;
     if (input.device !== pwrDev) { pwrDev = input.device; el.pwrK.innerHTML = by('<kbd>RT</kbd>more power<i></i><kbd>LT</kbd>less', '', '<kbd>R</kbd>more power<i></i><kbd>F</kbd>less'); }
     el.pwr.style.transform = `scaleX(${input.throttle.toFixed(3)})`; el.pwrT.textContent = `Power ${Math.round(input.throttle * 100)}%` + (flight.spec.sweepV ? ` · wing ${Math.round(flight.sweep * 60)}°` : '') + (flight.spec.flap && (flight.flap > 0.01 || flight.flapSet) ? ` · flaps ${Math.round(flight.flap * flight.spec.flap.deg)}°` : '') + (flight.spec.retract && (flight.gear > .001 || flight.gearMode !== 'auto') ? ' · gear ' + (flight.gear > .998 ? 'down' : flight.gear < .002 ? 'up' : Math.round(100*flight.gear) + '%') : '') + (input.brake ? ' · brake' : '');
+    if(flight.plant?.id==='sr71'){
+      const p=flight.plant,lit=p.engines.filter(e=>e.ab>.21).length;
+      el.pwrT.textContent='M '+p.air.mach.toFixed(2)+' · '+el.pwrT.textContent+(lit?' · AB ×'+lit:'')+(p.chute>.1?' · chute':'');
+    }
     if (flight.spec.retract && input.gearBtn) {
       const label=flight.gearMode==='auto'?'GEAR':flight.gearMode==='down'?'DOWN':'UP';
       if(input.gearBtn.textContent!==label)input.gearBtn.textContent=label;
@@ -643,7 +658,7 @@ async function boot() {
   const by = (pad, thumb, keys) => (input.device === 'pad' ? pad : input.device === 'touch' || (touch && input.device !== 'keys') ? thumb : keys);
   const pullAt = () => flight.spec.pullAt || 130;         // km/h
   const POWER = () => by(`Hold <b>RT</b> for power (<b>LT</b> takes it off). Pull the stick back at <b>${pullAt()} km/h</b>. The stick steers, <b>A</b> brakes.`, `Push the <b>right lever</b> up to roll. Pull back on the left thumb at <b>${pullAt()} km/h</b>.`, `Hold <b>R</b> for power (<b>F</b> takes it off). Pull back (<b>S</b>) at <b>${pullAt()} km/h</b>. <b>A D</b> steer, <b>Space</b> brakes.`);
-  const FLYING = () => by('<b>Left stick</b> flies · <b>RT</b> more power, <b>LT</b> less · <b>A</b> brake · <b>Y</b> view · <b>right stick</b> looks', '<b>Left thumb</b> flies · <b>right lever</b> is power · drag to look', '<b>A D</b> bank · <b>S</b> nose up, <b>W</b> down · <b>R</b> more power, <b>F</b> less · <b>C</b> view'+(plane==='pulqui'?' · <b>K</b> cockpit controls':'')+' · drag to look');
+  const FLYING = () => by('<b>Left stick</b> flies · <b>RT</b> more power, <b>LT</b> less · <b>A</b> brake · <b>Y</b> view · <b>right stick</b> looks', '<b>Left thumb</b> flies · <b>right lever</b> is power · drag to look', '<b>A D</b> bank · <b>S</b> nose up, <b>W</b> down · <b>R</b> more power, <b>F</b> less · <b>C</b> view'+' · <b>K</b> cockpit controls'+' · drag to look');
   let rolled = true;
   let flightAt = 0;          // when the stick was last handed over (the governor leaves the first seconds alone)
   function beginFlight() {
@@ -685,7 +700,7 @@ async function boot() {
     }
     $('mDeck').hidden = false;
     $('bDeck').title = 'Operate the '+PLANES[plane].name+' cockpit (K)';
-    $('filmSubject').textContent=plane==='pulqui'?'Pulqui II':plane==='ad1'?'AD-1':'Katy';
+    $('filmSubject').textContent=plane==='sr71'?'SR-71A':plane==='pulqui'?'Pulqui II':plane==='ad1'?'AD-1':'Katy';
   };
   const planeUI = () => { $('planes').querySelectorAll('.opt').forEach((b) => b.classList.toggle('on', b.dataset.p === plane)); chips(); input.flapBtn?.classList.toggle('none', !PLANES[plane].spec.flap); input.gearBtn?.classList.toggle('none', !PLANES[plane].spec.retract); };
   function setPlane(name) {
@@ -787,7 +802,7 @@ async function boot() {
       // airport is known well enough to say which end to start from. From then on the ground is asked for from
       // where the first picture will really be taken (and that place is put right as better heights arrive).
       if (!d.at) {
-        if (!D.airport) { const hdg = D.hdg ?? 0, [la, lo] = destination(D.lat, D.lon, (hdg + 180) % 360, 1500); d.at = { kind: 'air', lat: la, lon: lo, heading: hdg, alt: D.alt ?? 480 }; }       // a little back from the place, so it is ahead and below
+        if (!D.airport) { const hdg = D.hdg ?? 0, [la, lo] = destination(D.lat, D.lon, (hdg + 180) % 360, 1500); d.at = { kind: 'air', lat: la, lon: lo, heading: hdg, alt: D.alt ?? 480, asl:D.asl, speed:D.speed, throttle:D.throttle }; }       // a little back from the place, so it is ahead and below
         else if (zHere >= 10 || d.t > 6) {
           const windFrom = weather.data ? weather.now.windDir : null, p = airports.pick(D.airport, windFrom, (la, lo) => terrain.elevation(la, lo).elev);
           terrain.rebuildNear(D.airport.lat, D.airport.lon, D.airport.longest / 2 + 500); terrain.redoSome(60);          // (the runway's own ground at once: nothing is on screen to hitch)
@@ -892,7 +907,7 @@ async function boot() {
     $('keys').innerHTML = keysText() + (input.padCount || input.padActive ? PADKEYS : '');
   };
   $('mPad').onclick = () => { input.allowPad(!input.padAllowed); padUI(); };
-  const PADKEYS = '<br>Controller: left stick flies · right stick looks · <kbd>RT</kbd> more power, <kbd>LT</kbd> less · <kbd>LB</kbd> <kbd>RB</kbd> rudder · <kbd>A</kbd> brakes · <kbd>B</kbd> landing gear (Pulqui) · <kbd>Y</kbd> view · <kbd>X</kbd> look ahead · <kbd>Back</kbd> map · cross up and down moves the camera, right and left is flaps down and up · <kbd>Start</kbd> menu. In the menu the cross moves, <kbd>A</kbd> presses, <kbd>B</kbd> goes back.';
+  const PADKEYS = '<br>Controller: left stick flies · right stick looks · <kbd>RT</kbd> more power, <kbd>LT</kbd> less · <kbd>LB</kbd> <kbd>RB</kbd> rudder · <kbd>A</kbd> brakes · <kbd>B</kbd> landing gear (Pulqui and SR-71A) · <kbd>Y</kbd> view · <kbd>X</kbd> look ahead · <kbd>Back</kbd> map · cross up and down moves the camera, right and left is flaps down and up · <kbd>Start</kbd> menu. In the menu the cross moves, <kbd>A</kbd> presses, <kbd>B</kbd> goes back.';
   let toldPad = false;
   input.on.pads = (n) => {
     padUI();
@@ -934,8 +949,8 @@ async function boot() {
     const lighter = ORDER[i - 1]; store.set('easier', lighter);
     hint(`Running slowly here. <b>Menu</b>, then <b>${TIERS[lighter].label}</b> under Detail, will be smoother.`, 12);
   };
-  const keysText = () => (touch ? 'Left thumb: fly (it works wherever the thumb lands). Right lever: power. FLAPS (Pulqui and AD-1): a notch down each tap, then up. GEAR toggles the Pulqui override and automatic operation. Turn and pull together for a tight turn. Drag anywhere else to look, pinch to move the camera in or out, double tap to look ahead again. Tap the map to show more or less of the trip.'
-    : '<kbd>A</kbd> <kbd>D</kbd> bank · <kbd>S</kbd> nose up · <kbd>W</kbd> nose down · <kbd>Q</kbd> <kbd>E</kbd> rudder · <kbd>R</kbd> more power, <kbd>F</kbd> less (also <kbd>+</kbd> <kbd>−</kbd> or Page Up and Page Down) · <kbd>Space</kbd> brakes · <kbd>X</kbd> flaps down a notch, <kbd>Z</kbd> up (Pulqui and AD-1) · <kbd>L</kbd> gear override / auto (Pulqui) · <kbd>C</kbd> view · <kbd>K</kbd> cockpit controls · <kbd>V</kbd> look ahead · <kbd>M</kbd> map · <kbd>G</kbd> the globe · drag to look, wheel to move the camera. A tap on a key is a small correction; holding it is the full stick. Turn and pull together for a tight turn. A controller works too, once a button on it is pressed.');
+  const keysText = () => (touch ? 'Left thumb: fly (it works wherever the thumb lands). Right lever: power. FLAPS (Pulqui and AD-1): a notch down each tap, then up. GEAR switches between manual and automatic operation on the Pulqui and SR-71A. Turn and pull together for a tight turn. Drag anywhere else to look, pinch to move the camera in or out, double tap to look ahead again. Tap the map to show more or less of the trip.'
+    : '<kbd>A</kbd> <kbd>D</kbd> bank · <kbd>S</kbd> nose up · <kbd>W</kbd> nose down · <kbd>Q</kbd> <kbd>E</kbd> rudder · <kbd>R</kbd> more power, <kbd>F</kbd> less (also <kbd>+</kbd> <kbd>−</kbd> or Page Up and Page Down) · <kbd>Space</kbd> brakes · <kbd>X</kbd> flaps down a notch, <kbd>Z</kbd> up (Pulqui and AD-1) · <kbd>L</kbd> gear override / auto (Pulqui and SR-71A) · <kbd>C</kbd> view · <kbd>K</kbd> cockpit controls · <kbd>V</kbd> look ahead · <kbd>M</kbd> map · <kbd>G</kbd> the globe · drag to look, wheel to move the camera. A tap on a key is a small correction; holding it is the full stick. Turn and pull together for a tight turn. A controller works too, once a button on it is pressed.');
   $('planes').querySelectorAll('.opt').forEach((b) => { b.onclick = () => setPlane(b.dataset.p); });
   $('mFilm').onclick = () => startFilm(lastDeparture, true);
   assistUI(); invertUI(); unitsUI(); soundUI(); respUI(); mouseUI(); showHour(); padUI(); fpsUI(); planeUI();
@@ -966,9 +981,9 @@ async function boot() {
   /* ---------------------------------------------------------------- title and film */
   const startBtn = $('start');
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
-  const bench = {ad1:new JetPlant('ad1'),katy:new JetPlant('katy')};
-  const inspectURL = (airborne,view='cutaway') => (plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=pu50':
-    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=fairing52'+(Q.has('test')?'&test=1':'')+
+  const bench = {sr71:BOOT.studio?.plant||new Blackbird(),ad1:new JetPlant('ad1'),katy:new JetPlant('katy')};
+  const inspectURL = (airborne,view='cutaway') => (plane==='sr71'?blackbirdURL(Q,airborne,view):plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=pu50':
+    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=blackbird61'+(Q.has('test')?'&test=1':'')+
     (!airborne&&plane==='ad1'&&view==='cutaway'&&['pivot','fairing'].includes(Q.get('focus'))?'&focus='+Q.get('focus'):''))+
     (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
   const previewed=new Set();
@@ -993,7 +1008,7 @@ async function boot() {
     $('closeInspection').textContent=airborne?'←  Resume flight':'←  Back to hangar';
     booth.title='Explore the '+name+' and operate its cockpit';
     const session={
-      plane,flight:airborne?flight:null,plant:airborne?flight.plant:bench[plane],launch:false,
+      plane,header:true,flight:airborne?flight:null,plant:airborne?flight.plant:bench[plane],launch:false,
       close(){if(booth.simSession===session)inspection.close()},
       fly(){session.launch=!airborne;session.close()}
     };
@@ -1014,10 +1029,12 @@ async function boot() {
     else $('inspectPu').focus({preventScroll:true});
   });
   const departures = {
+    sr71:{name:'Edwards, California',lat:34.91078,lon:-117.88639,hdg:58,alt:2200},
     pulqui:{name:'Córdoba, Argentina',lat:-31.4119,lon:-64.1856,hdg:272,alt:680},
     ad1:{name:'Edwards, California',lat:34.91078,lon:-117.88639,hdg:58,alt:525},
     katy:{name:'Melun-Villaroche, France',lat:48.6047,lon:2.67112,hdg:283,alt:495}
   };
+  const cruise = {...departures.sr71, name:'Mojave Desert · Mach 3', alt:24384, asl:true, speed:3*sonic(24384),throttle:.953};
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let premiere = null, warmedFor = null, nextWarm = 0;
   const warmedCamera = new THREE.Vector3();
@@ -1102,7 +1119,7 @@ async function boot() {
     const P=PLANES[id];
     const source=()=>stageLod==='hi'&&P.jet.models[P.key('hi')]||P.jet.active;
     prepareDeparture(P,signal).catch(e=>{if(!signal.aborted)console.warn('Rollout warm-up',e)});
-    import('./lab/cinema.js?v=fleet50').then(async({screen})=>{
+    import('./lab/cinema.js?v=blackbird61').then(async({screen})=>{
       if(signal.aborted)return;
       const reel=await screen({id,renderer,source,hangar,marks:film.marks,signal,
         optics:optics&&!STAGE.lite?optics:null,
@@ -1165,6 +1182,7 @@ async function boot() {
       const a = airports.byId(Q.get('apt'));
       if (a) return { name: a.name, lat: a.lat, lon: a.lon, airport: a };
     }
+    if(plane==='sr71' && Q.get('profile')==='cruise' && !Q.has('lat'))return cruise;
     if (!Q.has('lat') || !Q.has('lon')) return null;
     const lat = +Q.get('lat'), lon = +Q.get('lon');
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180) return null;
@@ -1200,6 +1218,10 @@ async function boot() {
   const titleInput = input.ui = { move: (dx, dy) => titleNav.move(dx, dy), accept: () => { if (titleNav.at) titleNav.accept(); else if (!startBtn.disabled) startFilm(); }, start: () => { if (!startBtn.disabled) startFilm(); }, alt: () => toGlobe() };
   startBtn.onclick = () => { if (!startBtn.disabled) startFilm(); };
   $('start2').onclick = () => toGlobe();
+  $('srCruise').onclick=()=>{
+    if(plane!=='sr71'||mode!=='title')return;
+    leaveTitle();premiere=cruise;finishFilm();
+  };
   $('skip').onclick = () => { if (mode === 'film') film.skip(); else if (mode === 'arrive') arrival.skip(); };
   addEventListener('keydown', (e) => { if (mode === 'title' && !inspection.open && !e.target.closest?.('button, input, a') && (e.code === 'Enter' || e.code === 'Space') && !startBtn.disabled) startFilm(); });
   note('Lighting the hangar'); load(.9);
@@ -1208,6 +1230,7 @@ async function boot() {
   let raf = 0, last = performance.now(), frames = 0, fpsAt = last, fps = 0;
   // where the title's camera stands and looks for each aircraft (hangar metres); it travels from one to the other when the choice changes
   const TITLE = {
+    sr71: { pos: [5.81,8.72,-32.54], look: [23.12,2.32,-6.31] },
     pulqui: { pos: [-2.83, 3.89, -20.64], look: [0, 1.49, -4.14] },
     ad1: { pos: [-21.7, 2.98, -4.31], look: [-9.73, 1.04, 8.68] },
     katy: { pos: [17.82, 2.56, -5.9], look: [10.42, 1.26, 5.28] },
@@ -1224,15 +1247,15 @@ async function boot() {
       if (frames % 24 === 0) { renderer.getSize(size); film.ahead(frames % 48 ? 6.4 : 1.0, size.y); }       // the film's first shot, ready before START is pressed
       // a slow drift around the hangar, favouring the one that is picked
       const TV = TITLE[plane], kk = firstTitleFrame || reducedMotion.matches ? 1 : 1-Math.exp(-dt*2.65), c = hangar.camera;
-      const pu = plane === 'pulqui', narrow = c.aspect < 1.17;
+      const pu = plane === 'pulqui', sr = plane === 'sr71', narrow = c.aspect < 1.17;
       const drift = reducedMotion.matches ? 0 : .5 - .5*Math.cos(clock*.144);
-      const slide = pu ? (narrow ? .66+.34*drift : drift) : 0;
+      const slide = pu ? (narrow ? .66+.34*drift : drift) : sr ? .64*drift : 0;
       const x = TV.pos[0] - slide*9.15, y = TV.pos[1] - slide*.84, z = TV.pos[2] + slide*3.45;
       const targets = [x, y, z];
       for (let i = 0; i < 3; i++) { titleP[i] += (targets[i] - titleP[i])*kk; titleL[i] += (TV.look[i] - titleL[i])*kk; }
       c.position.set(...titleP); c.up.set(0,1,0); c.lookAt(v1.set(...titleL));
       c.userData.focus=c.position.distanceTo(v1);
-      const f = pu ? 34.4 - slide*5.4 : 30;
+      const f = pu ? 34.4 - slide*5.4 : sr ? 33.5+slide*2.1 : 30;
       const targetFov = THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(f*.5*D2R)*Math.max(1,(pu ? 1.69+.123*slide : 1.54)/Math.max(c.aspect,.34))));
       c.fov += (targetFov - c.fov) * kk; firstTitleFrame = false;
       c.updateProjectionMatrix();
@@ -1288,6 +1311,7 @@ async function boot() {
         const d = camera.position.distanceTo(flight.pos);
         sound.update({ spool: (0.3 + 0.7 * flight.spool)*(flight.systems?.core ?? (flight.plant?.active ? 1 : 0)), speed: flight.V, where: rig.mode, dist: d, closing: rig.mode === 'flyby' ? (rig._d0 - d) / Math.max(dt, 1e-3) : 0, buffet: flight.buffet, ground: flight.onGround,
           aft:rig.mode==='cockpit' ? -.79 : v1.copy(camera.position).sub(flight.pos).normalize().dot(v2.set(0,0,1).applyQuaternion(jet.root.quaternion)),
+          rpm:flight.spec.blackbird?Math.max(...flight.plant.engines.map(e=>e.rpm)):0,
           moving:flight.gear>.001 && flight.gear<.999 ? 1 : 0 });
         rig._d0 = d;
         sound.music(0.3, 0.5);
@@ -1318,7 +1342,7 @@ async function boot() {
   await Promise.race([Promise.all(titlePasses), new Promise(r => setTimeout(r, 12000))]);
   // The first frame can now be drawn. The globe and exhaust are prepared
   // behind the title, and the first cloud pass stays behind the arrival fade.
-  startBtn.disabled = $('start2').disabled = $('inspectPu').disabled = false;
+  startBtn.disabled = $('start2').disabled = $('inspectPu').disabled = $('srCruise').disabled = false;
   startBtn.classList.add('ready'); chips();
   BOOT.done = true; load(1);
   note(touch ? 'Turn sideways for a wider view.' : 'Enter to start  ·  C to change camera  ·  Esc for controls');
@@ -1329,7 +1353,10 @@ async function boot() {
   requestAnimationFrame(() => {
     startedDone();
     const target=Q.get('inspect');
-    if(mode==='title'&&['cutaway','cockpit','engine','exterior'].includes(target))openInspection(false,target);
+    if (BOOT.studio?.launch) {
+      if(plane!=='sr71')setPlane('sr71');
+      toGlobe(true);
+    } else if(!BOOT.studio&&mode==='title'&&['cutaway','cockpit','engine','exterior'].includes(target))openInspection(false,target);
     const idle = window.requestIdleCallback ? cb => requestIdleCallback(cb,{timeout:1600}) : cb => setTimeout(cb,50);
     idle(() => {
       if (inspection.open || mode!=='title') return;

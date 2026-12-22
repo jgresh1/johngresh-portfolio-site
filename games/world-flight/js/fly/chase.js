@@ -39,9 +39,10 @@ export class Rig {
   }
   zoom(k) { this.dist = clamp(this.dist * k, this.minDist, 60); }
   // a different aircraft on the same arm: where its pilot's eyes are is the aircraft's own business (jet.active.eye)
-  fit({ dist = 11.5, height = 2.5, min = 6.5, size = 1, down = .10, field = 68 } = {}) {
+  fit({ dist = 11.5, height = 2.5, min = 6.5, size = 1, down = .10, field = 68, span = 0, aft = 0 } = {}) {
     this.dist = dist; this.height = height; this.minDist = min; this.size = size; this.spotAge = 1e9;
     this.down = down; this.field = field;
+    this.base = dist; this.span = span; this.aft = aft;
   }
 
   // the direction the arm wants: along the flight path (the nose when slow), leaning part of the bank
@@ -100,12 +101,17 @@ export class Rig {
       this.pull += (clamp(acc * 0.11, -1.2, 2.2) - this.pull) * (1 - Math.exp(-dt * 2.2));
       const q = this._q.copy(this.q).multiply(this._q2.setFromEuler(this._e.set(this.look.pitch, this.look.yaw, 0, 'YXZ')));
       const looking = Math.min(1, Math.abs(this.look.yaw) + Math.abs(this.look.pitch));
-      const p = this._p.set(0, this.height * (1 - 0.6 * looking), this.dist + this.pull).applyQuaternion(q).add(J.position);
+      // Leave room for the tips on a tall screen. Measure the frustum at
+      // their station aft of the CG and keep pinch zoom relative to it.
+      const half = Math.tan(this.fov * D2R * .5) * Math.max(.29, cam.aspect);
+      const scale = this.span ? clamp((this.aft + this.span / (1.65 * half)) / this.base, 1, 2.04) : 1;
+      const p = this._p.set(0, this.height * scale * (1 - 0.6 * looking), this.dist * scale + this.pull).applyQuaternion(q).add(J.position);
       const floor = this.world.ground(p.x, p.z).y + 0.9;
       if (p.y < floor) p.y = floor;
       cam.position.copy(p).add(this.shake.multiplyScalar(2.5));
       // look past the aircraft, at a point ahead of it
-      const aim = this._f.set(0, 0.9, -14 * (1 - looking)).applyQuaternion(q).add(J.position);
+      const portrait = this.span ? clamp((.82 - cam.aspect) / .3,0,1) : 0;
+      const aim = this._f.set(0, .9 - portrait * .095 * this.dist * scale * (1 - looking), -14 * (1 - looking)).applyQuaternion(q).add(J.position);
       this._m.lookAt(cam.position, aim, this._u.set(0, 1, 0).applyQuaternion(q));
       cam.quaternion.setFromRotationMatrix(this._m);
       const want = 54 + 9 * clamp((F.V - 70) / 70, 0, 1);

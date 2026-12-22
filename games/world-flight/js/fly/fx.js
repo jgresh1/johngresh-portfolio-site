@@ -43,7 +43,7 @@ const OUT = /* glsl */`
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`;
 // where each aircraft's collar stands (model axes: x aft, z up): centre line height, where it starts, its length, its radii
-const COLLAR = { pulqui: { z: .04, x0: -.68, len: 4.1, r0: .79, r1: 4.48 }, jet: { z: 1.20, x0: 2.25, len: 2.0, r0: 0.75, r1: 2.7 }, ad1: { z: 0.56, x0: 4.7, len: 2.2, r0: 0.6, r1: 2.6 } };
+const COLLAR = { sr71: { z: .13, x0: 14.84, len: 9.72, r0: 1.78, r1: 8.31 }, pulqui: { z: .04, x0: -.68, len: 4.1, r0: .79, r1: 4.48 }, jet: { z: 1.20, x0: 2.25, len: 2.0, r0: 0.75, r1: 2.7 }, ad1: { z: 0.56, x0: 4.7, len: 2.2, r0: 0.6, r1: 2.6 } };
 // the plume, in pipe radii: how far aft it is followed, and the cone it is kept in (its radius at the mouth, and how fast that widens)
 const PLUME = { len: 24, a: 1.22, b: 0.10 };
 
@@ -109,6 +109,7 @@ class Thread {
 
 // the speed (m/s) at which an aircraft's thrust and drag meet in level flight near the ground: what `fast` is measured against
 export function topSpeed(S) {
+  if (S.blackbird) return 953;
   let v = 60;
   for (; v < 400; v += 1) {
     const sw = S.sweepV ? sstep(S.sweepV[0], S.sweepV[1], v) : 0, q = 0.5 * 1.225 * v * v, CL = S.mass * 9.81 / (q * S.S);
@@ -182,18 +183,23 @@ export class Effects {
   // plumes, bank and cone made for it (they are its children, drawn with it).
   fitTo(m) {
     if (m.fx) return m.fx;
-    const pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], ad1, pulqui };
+    const sr71 = m.model.name.startsWith('sr71'), pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], sr71, ad1, pulqui };
     const wing = []; let pipe = [];
     m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy) return; if (pulqui ? o.name === 'Pulqui:wing' : ad1 ? o.name === 'AD1Wing:wing' : o.name === 'KatyPaintWing') wing.unshift(o); else if (ad1 && /^AD1White:(wing|ail_|flap_)/.test(o.name)) wing.push(o); if (o.name === 'AD1Bronze') pipe.push(o); });
-    if (ad1) {
+    if (sr71) {
+      for(const s of [-1,1]){
+        F.nozzles.push({p:new THREE.Vector3(29.827,s*4.217,.451),r:.682});
+        F.tips.push({mesh:m.model,p:new THREE.Vector3(28.876,s*8.43,.106)});
+      }
+    } else if (ad1) {
       for (const o of pipe) { const p = o.geometry.attributes.position; for (const sgn of [-1, 1]) { let x = -1e9, y = 0, z0 = 1e9, z1 = -1e9, n = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) * sgn > 0) { x = Math.max(x, p.getX(i)); y += p.getY(i); z0 = Math.min(z0, p.getZ(i)); z1 = Math.max(z1, p.getZ(i)); n++; } if (n) F.nozzles.push({ p: new THREE.Vector3(x, y / n, (z0 + z1) / 2), r: (z1 - z0) / 2 }); } }
     } else if (pulqui) F.nozzles.push({ p: new THREE.Vector3(4.278, 0, .09), r: .238125 });
     else F.nozzles.push({ p: new THREE.Vector3(4.60, 0, 1.198), r: 0.073 });
     for (const k of ['wheel_L', 'wheel_R', 'wheel_N']) if (m.parts[k]) F.wheels.push({ part: m.parts[k], r: m.parts[k].radius || 0.15, nose: k === 'wheel_N' });
     if (wing.length) { const S = buildSheet(wing, this.U, this.fine); if (S) { F.sheet = S.mesh; F.sheetU = S.uniforms; F.tips = S.tips; } }
-    const C = COLLAR[pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar);
+    const C = COLLAR[sr71 ? 'sr71' : pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar);
     // The Nene uses one depth-tested refractive volume in both scenes.
-    if (!pulqui) for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
+    if (!pulqui && !sr71) for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
     for (const o of [F.sheet, F.collar, ...F.plumes]) if (o) { o.layers.set(1); o.visible = false; }
     this.fits.push(F);
     return (m.fx = F);
@@ -219,6 +225,11 @@ export class Effects {
     const gMax = S.gMax || 6, q = sstep(45, 85, speed), damp = Math.pow(this.humid, 0.8);
     const want = { wing: sstep(0.46 * gMax, 0.82 * gMax, g) * q * damp, tip: sstep(0.30 * gMax, 0.66 * gMax, g) * q * damp,
       collar: X.fast ?? clamp(sstep(0.92 * (S.top || 150), 1.07 * (S.top || 150), speed) * damp + 0.35 * sstep(0.6 * gMax, 0.95 * gMax, g) * sstep(0.8 * (S.top || 150), 1.0 * (S.top || 150), speed), 0, 1) };
+    if (F.sr71) {
+      const mach=S.plant?.air.mach??speed/340;
+      want.collar=X.fast??Math.exp(-(((mach-1.01)/.074)**2))*.68*damp;
+      want.tip*=sstep(1.24,1.94,g)*(1-sstep(1,1.49,mach));
+    }
     for (const k in want) this.amt[k] += (want[k] - this.amt[k]) * (1 - Math.exp(-dt / (want[k] > this.amt[k] ? 0.18 : 0.42)));
     if (F.sheet) { F.sheet.visible = this.amt.wing > 0.01; F.sheetU.uAmt.value = this.amt.wing; F.sheetU.uFlow.value = (F.sheetU.uFlow.value + dt * clamp(speed, 20, 200) * 0.09) % 4000; }
     const flick = 0.88 + 0.12 * Math.sin(this.t * 23) * Math.sin(this.t * 13.7);

@@ -1,0 +1,151 @@
+body[data-id=sr71]{--accent:#bc2931}
+#flag{background:repeating-linear-gradient(#bd3442 0 7.692%,white 7.692% 15.384%)}
+#flag:before{content:"";display:block;width:48%;height:54%;background:radial-gradient(#fff .025em,transparent .046em) 0 0/.149em .132em,#254d89}
+#room[data-mode=engine] #make{letter-spacing:.04em;font-size:min(1.05vw,18px)}
+#room[data-mode=engine] #title{font-size:clamp(35px,4.77vw,95px)}
+#fields #quality{width:124px}
+#tools button:active,#extras button:active{background:#fff}
+#tabs button{flex:auto}
+#extras [data-range=depth]{width:clamp(120px,27vw,560px)}
+#status b{font-variant-numeric:tabular-nums}
+#detail{bottom:calc(var(--b) + max(150px,18vh))}
+#room[data-mode=engine] #detail{bottom:calc(var(--b) + max(176px,23vh))}
+#room[data-mode=cockpit] #notice{top:max(72px,12%)}
+#notice{max-width:86%;white-space:normal}
+@media(min-height:541px) and (max-width:390px){#status{top:103px}}
+@media(min-height:541px) and (max-width:660px){
+  #room[data-mode=engine] #extras [data-cmd="tab-engines"]{display:none}
+  #room[data-mode=engine] #extras{padding-inline:2px}
+  #room[data-mode=engine] #extras button{padding-inline:5px}
+}
+#tools,#extras{scrollbar-width:thin}
+#tools button,#extras button{font-variant-numeric:tabular-nums}
+@container (max-width:916px){
+  #room:has([data-cmd=leave]) #controls{right:calc(var(--edge) + 192px)}
+  #room[data-mode=engine] #make{font-size:11px}
+}
+@container (max-width:660px){
+  #room:has([data-cmd=leave]) #controls{right:176px}
+  #room[data-mode=engine] #make{font-size:10px}
+  #series,#make i{display:none}
+  @media(min-height:541px){#lens{bottom:var(--focus-bar,191px)}}
+  #detail,#room[data-mode=engine] #detail{top:77px;bottom:auto;max-height:46vh;overflow:auto}
+}
+@media(max-height:540px){
+  #room:has([data-cmd=leave]) #controls{right:173px}
+  #detail,#room[data-mode=engine] #detail{top:50px;bottom:auto;max-height:47vh}
+}
+
+
+body[data-finish=sky]::before{background:linear-gradient(#172131,#85acd1 49%,#c8d6e0 52%,#8292a4)}
+body[data-finish=hall]::before{background:radial-gradient(ellipse at 50% 37%,#c4cbcc,#76828a 80%,#465462)}
+body[data-finish=sun]::before{background:radial-gradient(ellipse 90% 48% at 39% 53%,#fff7eccc,transparent),linear-gradient(#9099a5,#ebdad0 53%,#b49a83)}
+body[data-finish=edge]::before{background:radial-gradient(ellipse 79% 49% at 49% 47%,#dce9ef,transparent),linear-gradient(157deg,#8193a3,#a4b4c0 65%,#566778)}
+#extras [data-range=azimuth]{width:clamp(95px,14vw,290px)}
+@media(max-width:660px){
+  body[data-finish]:not([data-finish=""]) #extras {row-gap:4px}
+  #extras [data-range=azimuth]{width:clamp(72px,31vw,156px)}
+}
+
+/* On short phones put the many exterior stations in one swipeable rail.
+   Keep the light controls and secondary actions visible above it. */
+@media (max-width:660px) and (max-height:758px){
+  body[data-finish]:not([data-finish=""]) #tools{
+    flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;justify-content:flex-start;
+    scrollbar-width:none;touch-action:pan-x;scroll-padding-inline-start:4em;
+    gap:3px;overscroll-behavior-x:contain;position:relative
+  }
+  body[data-finish]:not([data-finish=""]) #tools button{padding-inline:10px}
+  body[data-finish]:not([data-finish=""]) #tools [data-cmd=surfaceClose]{
+    position:sticky;left:0;z-index:1;background:#f7f8f9;box-shadow:0 0 0 4px #f7f8f9
+  }
+}
+@media (max-width:660px) and (min-height:541px){
+  body[data-finish]:not([data-finish=""]) #room[data-mode=engine] #status{
+    top:58px;left:12px;transform:none;right:auto;gap:.99em;
+    padding:5px 9px;font-size:10px
+  }
+}
+@media (max-height:540px){
+  body[data-finish]:not([data-finish=""]) #lens{
+    top:54px;bottom:auto;display:flex;transform:none
+  }
+  body[data-finish]:not([data-finish=""]) #lens hr{height:18px;width:1px;align-self:center}
+  body[data-finish]:not([data-finish=""]) #room[data-mode=engine] #status{
+    top:11px;left:14px;right:auto;transform:none;padding:5px 9px
+  }
+  body[data-finish]:not([data-finish=""]) #extras{
+    flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;touch-action:pan-x
+  }
+}
+#room[data-eyepiece] #display::after{content:"";pointer-events:none;position:absolute;inset:0;background:radial-gradient(ellipse 76% 76% at 50% 44%,transparent 33%,#1a292c19 64%,#0912188f 84%,#0b151ce8)}
+#room[data-eyepiece] #heading,#room[data-eyepiece] [data-cmd=spin]{display:none}
+
+/* Set the framing before the shot. The proof contains only WebGL pixels. */
+#photograph svg{fill:none;width:1.34em;height:1.34em;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75}
+#room[data-photo] #display>:not(#view),#room[data-photo] #bottom,#room[data-photo] #controls,#room[data-photo] #display::after{visibility:hidden}
+#photo{position:absolute;inset:0;pointer-events:none;overflow:hidden;isolation:isolate}
+#photo button,#photo a,#negative{pointer-events:auto;touch-action:manipulation}
+#negative{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#14191f}
+#photo[data-working] #negative{filter:brightness(.68)}
+#cameraTop,#cameraBottom{position:absolute;display:flex;align-items:center;left:var(--edge);right:var(--edge)}
+#cameraTop{top:var(--edgeT);justify-content:space-between}
+#cameraBottom{bottom:calc(var(--b) + 6px);flex-direction:column;gap:10px}
+#cameraTop button,.cameraStrip,#cameraMeter{border-radius:30px;color:#fff;background:#10171ee3;border:1px solid #ffffff32;box-shadow:0 4px 18px #1827372b;backdrop-filter:blur(18px)}
+#cameraTop button{padding:0 17px;height:42px}
+#cameraTop button:hover,.cameraStrip button:hover{background:#303d47}
+#cameraMeter{padding:6px 13px;font-weight:500;letter-spacing:.01em;font-size:13px}
+#cameraMeter:empty{display:none}
+#cameraSize[aria-pressed=true]{color:#ffd08b}
+.cameraStrip{display:flex;padding:5px;align-items:center;gap:3px;pointer-events:auto}
+.cameraStrip button,#savePrint{height:40px;padding:0 17px;font-weight:600;border-radius:25px}
+.cameraStrip button[aria-pressed=true]{color:#263444;background:white}
+#savePrint{display:inline-flex;align-items:center;background:var(--accent);color:white;text-decoration:none}
+#shutter{position:relative;width:46px;height:46px;padding:0;border:2px solid white;border-radius:50%;margin:0 2px 0 8px}
+#shutter::after{content:"";position:absolute;inset:3px;border-radius:100%;background:#fff}
+#shutter:hover::after{background:#ffbf74}
+#exposure{margin:0 9px 0 16px;width:min(36vw,154px);height:7px;accent-color:#feb953}
+#focusSpot{position:absolute;transform:translate(-50%,-50%);border:1.5px solid #ffdb84;box-shadow:0 0 1px 1px #11182273;border-radius:8px;width:47px;height:47px;pointer-events:none}
+@media(max-width:570px) and (min-height:541px){
+  #photograph{position:absolute;top:42px;right:0}
+  .cameraStrip button{padding-inline:12px}
+}
+@media(max-height:540px){
+  #cameraMeter{font-size:11px;padding:4px 11px}
+  #cameraTop button{height:35px}
+  #cameraBottom{bottom:max(8px,env(safe-area-inset-bottom));gap:5px}
+}
+
+
+/* Keep both controls next to the bays during an inspection. */
+#room[data-wells] #extras button{padding-inline:.61em}
+#room[data-wells] #extras label{margin-inline:.35em}
+#room[data-wells] #extras [type=range]{width:clamp(75px,9.1vw,222px)}
+#room[data-wells] #extras i{margin-inline:.19em}
+@media (max-width:1199px) and (min-height:541px) and (min-width:661px){
+  #room[data-wells] #extras{
+    max-width:min(860px,calc(100vw - 18px));flex-wrap:wrap;justify-content:center;overflow:visible
+  }
+  #room[data-wells] #extras i:nth-of-type(2){flex-basis:100%;height:1px;background:transparent}
+}
+@media (max-width:660px) and (min-height:541px){
+  #room[data-wells] #extras button{padding-inline:clamp(3px,1.24vw,10px)}
+  #room[data-wells] #extras{
+    max-width:min(504px,calc(100vw - 12px));
+    row-gap:1px;padding-inline:1px
+  }
+  #room[data-wells] #extras i{flex:0 0 100%;height:0;width:0;margin:0;background:transparent}
+  #room[data-wells] #extras i:first-of-type{display:none}
+  #room[data-wells] #extras label,#room[data-wells] #extras [data-cmd=sw-gear]{order:2}
+  #room[data-wells] #extras label{gap:3px;margin-inline:2px}
+  #room[data-wells] #extras output{min-width:2.75em}
+  #room[data-wells] #extras [type=range]{width:clamp(67px,20vw,114px)}
+}
+@media(max-width:365px) and (min-height:541px){
+  #room[data-wells] #extras button[data-cmd^=study-]{padding-inline:2px}
+  #room[data-wells] #extras [data-number=azimuth]{display:none}
+  #room[data-wells] #extras label{margin-inline:1px}
+}
+
+
+#bottom input[type=range]{touch-action:none}

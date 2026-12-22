@@ -38,3 +38,13 @@ The two viewers use World Flight’s existing aircraft models and new procedural
 - The twin turbojets draw on [Minijets’ Microturbo TRS 18](https://minijets.org/en/100-150/microturbo-trs-18/) and the [TRS 18-046 description from HAW Hamburg](https://www.fzt.haw-hamburg.de/pers/Scholz/arbeiten/TextDorawa.pdf#page=31).
 - Katy’s layout and split rudder draw on the [Musée de l’Air et de l’Espace collection](https://www.museeairespace.fr/aller-plus-haut/collections/payen-pa-49-katy/) and [Minijets’ Payen Pa. 49](https://minijets.org/fr/150-300/turbomeca-palas/payen-pa-49/). Engine references include the [Palas description](https://minijets.org/fr/150-300/turbomeca-palas/) and a [museum section photograph](https://commons.wikimedia.org/wiki/File:Turbomeca_Palas_cutaway_(MAA)-1.JPG).
 - The air data model draws on NASA Glenn’s [pitot-static explanation](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/pitot-static-tube-speedometer/) and [atmospheric model](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/earth-atmosphere-equation-metric/).
+
+
+## SR-71A Blackbird
+
+The Blackbird uses original geometry, procedural surface textures, instrument artwork and animations generated from the JavaScript sources in `site/js/sr`. The inspector shares the World Flight environment, materials and synthesized audio. Public photographs, museum objects, the flight manual and research reports informed the reconstruction. No reference photographs, manual scans, external aircraft models or engine audio recordings are included. Aircraft names, the serial number and period markings identify the subject. This is an independent simulation.
+
+The hangar backdrop and its filtered lighting come from the World Flight hangar. The high-altitude sky uses a procedural cloud field and a reflection map derived from the same shader. The studio setting uses the CC0 studio light probe credited above.
+
+The [SR-71A guide](SR-71.md) lists the references by subsystem. The stand-alone inspector embeds the same local Three.js distribution and its MIT license from `site/vendor/LICENSE-three.txt`. Third-party source links in the help panel only open when requested.
+

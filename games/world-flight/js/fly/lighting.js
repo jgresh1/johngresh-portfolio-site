@@ -9,10 +9,11 @@ export const landing = {
   uPuLightSource:{value:source}, uPuLightAxis:{value:aim}
 };
 export function directBeam(f,jet,night){
-  const s=f.systems;
+  const s=f.systems,sr=f.plant?.id==='sr71';
+  const on=sr?f.plant.powered&&f.plant.sw.landing:s?.bus&&s.switches.landing;
   source.w=0;
-  if(!s || !s.bus || !s.switches.landing || f.gear<.985 || f.agl>165 || !jet.root.visible) return;
-  from.set(0,-.921,-3.766).applyQuaternion(jet.root.quaternion).add(jet.root.position);
+  if(!on || f.gear<.985 || f.agl>165 || !jet.root.visible) return;
+  from.set(0,sr?-1.28:-.921,sr?-9.64:-3.766).applyQuaternion(jet.root.quaternion).add(jet.root.position);
   aim.set(0,-.108,-1).normalize().applyQuaternion(jet.root.quaternion);
   source.set(from.x,from.y,from.z,(.12+.88*night)*THREE.MathUtils.smoothstep(f.gear,.985,.999));
 }

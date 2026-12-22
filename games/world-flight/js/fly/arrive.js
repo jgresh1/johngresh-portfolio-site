@@ -27,6 +27,7 @@ export class Arrival {
   // { kind: 'air', lat, lon, heading, alt (m above the ground), speed, throttle } or { kind: 'runway', runway, far }
   begin(s) {
     this.heroReveal = !!this.view().trackingShot;
+    this.following = false;
     this.s = s; this.kind = s.kind; this.t = 0; this.playing = true; this._round = false;
     this.end = s.kind === 'runway' ? RW.crane + RW.round : AIR.reveal + AIR.round;
     if (s.kind === 'runway') {
@@ -40,7 +41,7 @@ export class Arrival {
       geoToWorld(s.lat, s.lon, 0, this.base);
       // level flight, clear of everything for the first four kilometres ahead
       let top = -1e9; for (let d = -300; d <= 4200; d += 150) top = Math.max(top, this.world.ground(this.base.x + this.F.x * d, this.base.z + this.F.z * d).y);
-      this.y0 = top + (s.alt ?? 450);
+      this.y0 = s.asl?Math.max(s.alt,top+500):top + (s.alt ?? 450);
     }
     this.rig.set('chase');
     return this.at(0, 0);
@@ -63,12 +64,13 @@ export class Arrival {
   trackingShot(t,P,c) {
     const u=seg(t,0,this.end), k=.39*u+.61*ease(u);
     const azimuth=mix(2.62,.045,k), high=Math.sin(u*Math.PI);
-    const radius=17.74 - 2.17*high + 1.49*u;
+    const sr=this.flight.spec.blackbird;
+    const radius=sr?43.1+1.9*high-5.5*u:17.74 - 2.17*high + 1.49*u;
     c.position.copy(P).addScaledVector(this.F,-Math.cos(azimuth)*radius)
       .addScaledVector(this.R,Math.sin(azimuth)*radius);
-    c.position.y+=3.74+2.32*high;
+    c.position.y+=sr?8.28+5.62*high:3.74+2.32*high;
     c.up.set(0,1,0);
-    c.lookAt(this._c.copy(P).addScaledVector(this.F,.79*high).setY(P.y+.39));
+    c.lookAt(this._c.copy(P).addScaledVector(this.F,sr?3.4*high:.79*high).setY(P.y+.39));
     const half=THREE.MathUtils.degToRad(16.8+5.36*ease(u));
     c.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(half)*Math.max(1,1.58/Math.max(c.aspect,.32))));
     c.updateMatrixWorld();
@@ -92,9 +94,14 @@ export class Arrival {
     const st = this.state, J = this.jet(), F = this.flight, cam = this.camera, Rg = this.rig, dist0 = this.view().dist;
     st.done = false;
     let where = 'film', P;
+    const track=F.spec.blackbird&&this.following;
+    const run=()=>{
+      if(!F.spec.blackbird)return;
+      F.equipment(dt);this.following=true;
+    };
     if (this.kind === 'runway') {
       P = this.rp(0, 0, this._p);
-      F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, speed: 0, throttle: 0, ground: true });
+      F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, speed: 0, throttle: 0, ground: true, track });run();
       F.agl = F.spec.gearH;
       J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
       J.uHeat.value = 0.012; J.uLamp.value = 0.9;
@@ -111,7 +118,7 @@ export class Arrival {
       st.near = t < RW.crane ? clamp(dist * 0.25, 0.3, 12) : Rg.near;
     } else {
       P = this.rail(t, this._p);
-      F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, pitch: 0.5 * Math.sin(t * 0.7), roll: this.heroReveal ? -8.6 * Math.sin(Math.PI*t/this.end) : 2.4 * Math.sin(t * 0.9 + 0.6), speed: this.speed, throttle: this.throttle });
+      F.place({ x: P.x, y: P.y, z: P.z, heading: this.heading, pitch: 0.5 * Math.sin(t * 0.7)*(F.spec.blackbird?1-ease(seg(t,3,this.end)):1), roll: this.heroReveal ? -8.6 * Math.sin(Math.PI*t/this.end) : 2.4 * Math.sin(t * 0.9 + 0.6), speed: this.speed, throttle: this.throttle, track, level:true });run();
       F.agl = P.y - this.world.ground(P.x, P.z).y;
       J.root.position.copy(F.pos); J.root.quaternion.copy(F.quat);
       J.uHeat.value = 0.045; J.uLamp.value = 0.9;

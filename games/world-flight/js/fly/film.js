@@ -110,7 +110,13 @@ const PULQUI_SHOTS = {
 };
 // The portraits and fallback moves are in hangar coordinates. A failed
 // optional workshop download can never send the viewer to the wrong plane.
+const BLACKBIRD_LIGHTS={on:'h',id:'sr71-lamps',label:null,...move(
+  [[-23.67,8.31,-36.25],[-19.82,6.6,-34.87],[-13.74,4.15,-32.47],[-8.67,2.32,-30.19]],
+  [[-1.18,2.28,-4.6],[-.78,2.54,-5.41],[0,2.72,-6.73],[0,2.57,-8.31]],42,31)};
 const PORTRAITS={
+  sr71:{on:'h',id:'blackbird',label:['LOCKHEED  /  61-7972','SR-71A Blackbird'],...move(
+    [[-7.48,3.38,-21.19],[-7.16,4.82,-18.82],[-6.36,5.53,-15.63],[-5.81,5.49,-12.68]],
+    [[0,2.79,-13.4],[0,2.75,-13.6],[0,2.86,-13.67],[0,2.98,-13.31]],34,28)},
   ad1:{on:'a',id:'dryden',label:['NASA  /  DRYDEN','AD-1'],...move(
     [[-5.9,2.02,-10.7],[-6.8,3.16,-7.5],[-7.96,4.69,-4.32],[-8.62,5.6,.19]],
     [[0,.67,-1.21],[0,.72,-.96],[0,.82,-.56],[0,.78,.17]],34,32)},
@@ -172,7 +178,7 @@ export class Film {
       cross(T.split+.68,()=>this.sound.hit('lock'));
       cross(T.instruments+.24,()=>this.sound.hit('click'));
       cross(T.ignition,()=>this.sound.hit('starter'));
-      if(this.hero()==='ad1')cross(T.second,()=>this.sound.hit('starter'));
+      if(this.hero()==='ad1'||this.hero()==='sr71')cross(T.second,()=>this.sound.hit('starter'));
     }
     cross(T.doorA, () => this.sound.door(T.doorB - T.doorA));
     const s = this.at(this.t, dt);
@@ -263,7 +269,7 @@ export class Film {
   stage(name, k, t, dt, st) {
     const T=this.marks;
     const H = this.hangar, cam = H.camera, PL = this.planes, heroName = this.hero(), hero = PL[heroName];
-    const pulqui = hero === PL.pulqui, ad=hero===PL.ad1;
+    const pulqui = hero === PL.pulqui, ad=hero===PL.ad1, sr=hero===PL.sr71;
     const close = !pulqui && t>=T.pivot && t<T.vertigo;
     // The studio owns an independent aircraft and clock. No cut or
     // inspection pose is ever applied to the flyable aircraft.
@@ -277,7 +283,7 @@ export class Film {
         return;
       }
     }
-    const track = pulqui ? PULQUI_SHOTS[name] : name==='helmet'?PORTRAITS[heroName]:null;
+    const track = pulqui ? PULQUI_SHOTS[name] : sr&&name==='dark'?BLACKBIRD_LIGHTS:name==='helmet'||sr&&close?PORTRAITS[heroName]:null;
     const isolated = !!track?.display, cut = pulqui && name === 'pivot';
     H.showEngine(isolated);
     if (track) {
@@ -286,14 +292,14 @@ export class Film {
     }
     let n = 0; for (const at of T.lamps) n += ease(seg(t, at, at + 0.5));
     H.setLamps(n); H.setDoor(seg(t, T.doorA, T.doorB));
-    // Leave two aircraft in place, even if the pilot changed aircraft during the last flight.
+    // Leave the other aircraft in place, even if the pilot changed aircraft during the last flight.
     const d = t > T.roll ? .5 * ROLL_A * (t - T.roll)**2 : 0;
     for (const P of Object.values(PL)) {
       const own = P === hero, z = P.at.z - (own ? d : 0);
       P.jet.root.position.set(P.at.x, P.gearH, z); P.jet.root.quaternion.identity();
       P.jet.root.visible = own || !isolated;
-      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || (pulqui && name === 'helmet')));
-      if (P.blob) { P.blob.position.z = z + .4; P.blob.visible = !isolated; }
+      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || ((pulqui||sr) && name === 'helmet')));
+      if (P.blob) { P.blob.position.z = z + P.shadowOffset; P.blob.visible = !isolated; }
       if (P.contacts) { P.contacts.position.z = z; P.contacts.visible = !isolated; }
       if (!own) { P.jet.uHeat.value = 0; P.jet.uLamp.value = 0; }
     }
@@ -309,6 +315,11 @@ export class Film {
     const sweep=ad?check*.088:0;
     const poseOf = (P, isHero) => {
       const ad = P === PL.ad1;
+      if (P === PL.sr71) {
+        const bird=isHero&&t>=T.vertigo?P.jet.rollout(t-T.vertigo,d):null;
+        P.jet.pose(dt,{bird,parked:bird?0:1});
+        return;
+      }
       if (P === PL.pulqui) {
         const section = cut ? 'cutaway' : track?.display || 'whole';
         const phase = neneTimeline(t);
@@ -329,7 +340,7 @@ export class Film {
     if (name === 'vertigo') {
       // The dolly zoom: the camera backs away down the hangar while the lens tightens to keep the aircraft the same
       // size, so it holds still and the far wall, the lamps and the other aircraft swell up behind it.
-      const d0 = hero.wide * 0.82, d1 = hero.wide * 1.9, dist = mix(d0, d1, ease(k)), side = hero.at.x < 0 ? 1 : -1;
+      const d0 = hero.wide * (sr?1.01:.82), d1 = hero.wide * (sr?1.62:1.9), dist = mix(d0, d1, ease(k)), side = hero.at.x < 0 ? 1 : -1;
       cam.position.set(hero.at.x + side * mix(1.5, 0.5, e), mix(1.5, 1.08, e), hero.at.z + hero.nose * 0.42 - dist);
       L.set(hero.at.x, hero.gearH + 0.32, hero.at.z + hero.nose * 0.42);
       fov = (2 * Math.atan((hero.wide * 0.74) / (dist * Math.max(cam.aspect, 0.6)))) / D2R; wideShot = true;
@@ -344,15 +355,18 @@ export class Film {
       if (P) {
         // an aircraft's shots are in its own metres; the Katy's were drawn with her standing at the hangar's middle
         const k0 = S.on === 'h' ? Math.min(hero.wide / 5.4, 1.2) : 1;
-        if (S.on === 'h') { cam.position.x *= k0; cam.position.z *= k0; cam.position.y = 1.2 + (cam.position.y - 1.2) * k0; }
+        if (S.on === 'h'&&!sr) { cam.position.x *= k0; cam.position.z *= k0; cam.position.y = 1.2 + (cam.position.y - 1.2) * k0; }
         cam.position.x += P.at.x; cam.position.z += P.at.z; L.x += P.at.x; L.z += P.at.z;
-        if (S.on === 'h' && pulqui) {
+        if (sr && name==='doors') {
+          cam.position.set(hero.at.x+mix(-7.11,1.27,e),mix(8.32,3.79,e),hero.at.z+mix(24.91,22.35,e)-.742*d);
+          L.set(hero.at.x,hero.gearH+.45,hero.at.z-d+1.39);
+        } else if (S.on === 'h' && pulqui) {
           const chase = ease(seg(e,.38,1));
           cam.position.set(hero.at.x+mix(4.27,-2.6,e),mix(7.4,3.18,e),hero.at.z + mix(18.1,13.79,e) - d*(.38+.33*chase));
           L.set(hero.at.x,hero.gearH+.52,hero.at.z-d-1.22);
-        } else if (S.on === 'h') { L.y = hero.gearH + 0.4; L.z -= 0.85 * d; }                          // the look goes with it as it rolls away
+        } else if (S.on === 'h'&&!sr) { L.y = hero.gearH + 0.4; L.z -= 0.85 * d; }                          // the look goes with it as it rolls away
       }
-      fov = mix(S.lens, S.lens1, e);
+      fov = sr&&name==='doors'?mix(42.4,37.9,e):mix(S.lens, S.lens1, e);
     }
     cam.up.set(0, 1, 0); cam.lookAt(L); cam.userData.focus=cam.position.distanceTo(L);
     // Maintain a finite field of view on phones and keep both ends of the engine in frame.
@@ -363,9 +377,9 @@ export class Film {
     if (isolated) st.exposure = 1.34;
     if (!pulqui&&name==='vertigo'){
       st.shot=heroName+'-roll';
-      st.caption=ad?['NASA  /  AD-1','Twin TRS 18 turbojets']:['PAYEN  /  PA. 49','Katy'];
+      st.caption=sr?['SR-71A  /  DEPARTURE','Twin J58 engines']:ad?['NASA  /  AD-1','Twin TRS 18 turbojets']:['PAYEN  /  PA. 49','Katy'];
       st.alpha=String(ease(seg(k,.05,.21))*(1-ease(seg(k,.76,.965))));
     }
-    this.sound.update({ spool: spoolNene, where: 'hangar', dist: cam.position.distanceTo(hero.jet.root.position), aft:(cam.position.z-hero.jet.root.position.z)/Math.max(.1,cam.position.distanceTo(hero.jet.root.position)) });
+    this.sound.update({ spool: spoolNene, rpm:sr&&t>=T.vertigo?hero.jet.roll.engines[0].rpm:0, where: 'hangar', dist: cam.position.distanceTo(hero.jet.root.position), aft:(cam.position.z-hero.jet.root.position.z)/Math.max(.1,cam.position.distanceTo(hero.jet.root.position)) });
   }
 }

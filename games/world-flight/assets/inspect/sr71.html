@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d4dce2">
+<title>SR-71A Blackbird · World Flight</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/",
+    "./js/lab/metal.js": "./js/lab/metal.js?v=fleet50",
+    "./js/lab/studio.js": "./js/lab/studio.js?v=blackbird61",
+    "./js/lab/surface-field.js": "./js/lab/surface-field.js?v=fleet50",
+    "./js/fly/wake.js": "./js/fly/wake.js?v=fleet50",
+    "./js/atmo.js": "./js/atmo.js?v=blackbird61",
+    "./js/lab/fallback.js": "./js/lab/fallback.js?v=blackbird61",
+    "./js/sr/access.js": "./js/sr/access.js?v=blackbird61",
+    "./js/sr/apron.js": "./js/sr/apron.js?v=blackbird61",
+    "./js/sr/aero.js": "./js/sr/aero.js?v=blackbird61",
+    "./js/sr/aircraft.js": "./js/sr/aircraft.js?v=blackbird61",
+    "./js/sr/airdata.js": "./js/sr/airdata.js?v=blackbird61",
+    "./js/sr/batch.js": "./js/sr/batch.js?v=blackbird61",
+    "./js/sr/camera.js": "./js/sr/camera.js?v=blackbird61",
+    "./js/sr/casing.js": "./js/sr/casing.js?v=blackbird61",
+    "./js/sr/chair.js": "./js/sr/chair.js?v=blackbird61",
+    "./js/sr/chute-hatch.js": "./js/sr/chute-hatch.js?v=blackbird61",
+    "./js/sr/coating.js": "./js/sr/coating.js?v=blackbird61",
+    "./js/sr/cockpit.js": "./js/sr/cockpit.js?v=blackbird61",
+    "./js/sr/controls.js": "./js/sr/controls.js?v=blackbird61",
+    "./js/sr/diffuser.js": "./js/sr/diffuser.js?v=blackbird61",
+    "./js/sr/drive.js": "./js/sr/drive.js?v=blackbird61",
+    "./js/sr/ejector.js": "./js/sr/ejector.js?v=blackbird61",
+    "./js/sr/engine.js": "./js/sr/engine.js?v=blackbird61",
+    "./js/sr/service-cap.js": "./js/sr/service-cap.js?v=blackbird61",
+    "./js/sr/harness.js": "./js/sr/harness.js?v=blackbird61",
+    "./js/sr/exposure.js": "./js/sr/exposure.js?v=blackbird61",
+    "./js/sr/entry.js": "./js/sr/entry.js?v=blackbird61",
+    "./js/sr/fairing.js": "./js/sr/fairing.js?v=blackbird61",
+    "./js/sr/finish.js": "./js/sr/finish.js?v=blackbird61",
+    "./js/sr/flight-suit.js": "./js/sr/flight-suit.js?v=blackbird61",
+    "./js/sr/fuel.js": "./js/sr/fuel.js?v=blackbird61",
+    "./js/sr/gas.js": "./js/sr/gas.js?v=blackbird61",
+    "./js/sr/bearings.js": "./js/sr/bearings.js?v=blackbird61",
+    "./js/sr/wheelhouse.js": "./js/sr/wheelhouse.js?v=blackbird61",
+    "./js/sr/well-doors.js": "./js/sr/well-doors.js?v=blackbird61",
+    "./js/sr/starter.js": "./js/sr/starter.js?v=blackbird61",
+    "./js/sr/grip.js": "./js/sr/grip.js?v=blackbird61",
+    "./js/sr/director.js": "./js/sr/director.js?v=blackbird61",
+    "./js/sr/counter.js": "./js/sr/counter.js?v=blackbird61",
+    "./js/sr/bezel.js": "./js/sr/bezel.js?v=blackbird61",
+    "./js/sr/dump.js": "./js/sr/dump.js?v=blackbird61",
+    "./js/sr/gear.js": "./js/sr/gear.js?v=blackbird61",
+    "./js/sr/gloves.js": "./js/sr/gloves.js?v=blackbird61",
+    "./js/sr/graphics.js": "./js/sr/graphics.js?v=blackbird61",
+    "./js/sr/grilles.js": "./js/sr/grilles.js?v=blackbird61",
+    "./js/sr/hatch.js": "./js/sr/hatch.js?v=blackbird61",
+    "./js/sr/hot-end.js": "./js/sr/hot-end.js?v=blackbird61",
+    "./js/sr/input.js": "./js/sr/input.js?v=blackbird61",
+    "./js/sr/installation.js": "./js/sr/installation.js?v=blackbird61",
+    "./js/sr/instruments.js": "./js/sr/instruments.js?v=blackbird61",
+    "./js/sr/interface.js": "./js/sr/interface.js?v=blackbird61",
+    "./js/sr/landing-lights.js": "./js/sr/landing-lights.js?v=blackbird61",
+    "./js/sr/layup.js": "./js/sr/layup.js?v=blackbird61",
+    "./js/sr/linkage.js": "./js/sr/linkage.js?v=blackbird61",
+    "./js/sr/lubrication.js": "./js/sr/lubrication.js?v=blackbird61",
+    "./js/sr/machining.js": "./js/sr/machining.js?v=blackbird61",
+    "./js/sr/marks.js": "./js/sr/marks.js?v=blackbird61",
+    "./js/sr/mounts.js": "./js/sr/mounts.js?v=blackbird61",
+    "./js/sr/movie.js": "./js/sr/movie.js?v=blackbird61",
+    "./js/sr/oil.js": "./js/sr/oil.js?v=blackbird61",
+    "./js/sr/optical-windows.js": "./js/sr/optical-windows.js?v=blackbird61",
+    "./js/sr/parachute-pack.js": "./js/sr/parachute-pack.js?v=blackbird61",
+    "./js/sr/patina.js": "./js/sr/patina.js?v=blackbird61",
+    "./js/sr/payload.js": "./js/sr/payload.js?v=blackbird61",
+    "./js/sr/periscope.js": "./js/sr/periscope.js?v=blackbird61",
+    "./js/sr/photograph.js": "./js/sr/photograph.js?v=blackbird61",
+    "./js/sr/plates.js": "./js/sr/plates.js?v=blackbird61",
+    "./js/sr/pose.js": "./js/sr/pose.js?v=blackbird61",
+    "./js/sr/receiver.js": "./js/sr/receiver.js?v=blackbird61",
+    "./js/sr/reservoirs.js": "./js/sr/reservoirs.js?v=blackbird61",
+    "./js/sr/retainer.js": "./js/sr/retainer.js?v=blackbird61",
+    "./js/sr/retainers.js": "./js/sr/retainers.js?v=blackbird61",
+    "./js/sr/rotor.js": "./js/sr/rotor.js?v=blackbird61",
+    "./js/sr/section.js": "./js/sr/section.js?v=blackbird61",
+    "./js/sr/services.js": "./js/sr/services.js?v=blackbird61",
+    "./js/sr/shape.js": "./js/sr/shape.js?v=blackbird61",
+    "./js/sr/shell.js": "./js/sr/shell.js?v=blackbird61",
+    "./js/sr/ship.js": "./js/sr/ship.js?v=blackbird61",
+    "./js/sr/showroom.js": "./js/sr/showroom.js?v=blackbird61",
+    "./js/sr/sidewall.js": "./js/sr/sidewall.js?v=blackbird61",
+    "./js/sr/stencils.js": "./js/sr/stencils.js?v=blackbird61",
+    "./js/sr/structure.js": "./js/sr/structure.js?v=blackbird61",
+    "./js/sr/struts.js": "./js/sr/struts.js?v=blackbird61",
+    "./js/sr/stratosphere.js": "./js/sr/stratosphere.js?v=blackbird61",
+    "./js/sr/suit.js": "./js/sr/suit.js?v=blackbird61",
+    "./js/sr/surface.js": "./js/sr/surface.js?v=blackbird61",
+    "./js/sr/systems.js": "./js/sr/systems.js?v=blackbird61",
+    "./js/sr/tail.js": "./js/sr/tail.js?v=blackbird61",
+    "./js/sr/transfer.js": "./js/sr/transfer.js?v=blackbird61",
+    "./js/sr/umbilical.js": "./js/sr/umbilical.js?v=blackbird61",
+    "./js/sr/viewer.js": "./js/sr/viewer.js?v=blackbird61",
+    "./js/sr/wake.js": "./js/sr/wake.js?v=blackbird61",
+    "./js/sr/wet.js": "./js/sr/wet.js?v=blackbird61",
+    "./js/sr/windscreen.js": "./js/sr/windscreen.js?v=blackbird61"
+  }
+}
+</script>
+<link rel="stylesheet" href="./assets/inspect/room.css?v=49">
+<link rel="stylesheet" href="./assets/inspect/sr71.css?v=blackbird61">
+<link rel="modulepreload" href="./vendor/three.module.js">
+<link rel="modulepreload" href="./vendor/three.core.js">
+<link rel="modulepreload" href="./js/lab/studio.js?v=blackbird61">
+</head>
+<body>
+<main id="room">
+  <section id="display" aria-label="3D inspection">
+    <canvas id="view" tabindex="0" aria-label="Aircraft. Drag to orbit, shift and drag to move, scroll to zoom. Use arrow keys to rotate."></canvas>
+    <div id="labels"></div>
+    <div id="guides"></div>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="heading">
+      <div id="make"><svg viewBox="0 0 55 25" width="48" height="22" aria-hidden="true"><path d="M0 1h55L47 8H8zm12 10h31l-7 6H19zm10 9h11l-5.5 5z"/></svg><b id="brand"></b><i></i><span id="series"></span></div>
+      <h1 id="title"></h1>
+      <div id="country"><i id="flag"></i><span id="nation"></span><b></b><span id="type"></span><b></b><span id="year"></span></div>
+    </div>
+    <aside id="status" hidden></aside>
+    <aside id="startGuide" hidden aria-label="Cold start exercise">
+      <button data-cmd="locate" title="Locate this switch">
+        <span id="stepNo"></span>
+        <span><strong id="instruction" aria-live="polite"></strong><small id="reading"></small></span>
+      </button>
+      <button data-cmd="cold" data-glyph="close" aria-label="End cold start exercise"></button>
+    </aside>
+    <div id="top">
+      <button data-cmd="photograph" id="photograph" aria-label="Still camera" title="Still camera (C)" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 6.8H7l1.7-3h6.6l1.7 3h2.8A2.2 2.2 0 0 1 22 9v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2.2 2.2 0 0 1 2.2-2.2Z"/><circle cx="12" cy="13" r="4.2"/><path d="M18.4 9.6h.2"/></svg>
+      </button>
+      <button data-cmd="audio" data-glyph="silent" aria-label="Sound" title="Sound" aria-pressed="false"></button>
+      <button data-cmd="help" data-glyph="info" title="About the aircraft and controls" aria-label="About the aircraft and controls"></button>
+      <button data-cmd="fullScreen" data-glyph="expand" id="expand" aria-label="Fullscreen" title="Fullscreen"></button>
+    </div>
+    <aside id="lens">
+      <button data-cmd="closer" data-glyph="plus" title="Zoom in (+)" aria-label="Zoom in"></button>
+      <button data-cmd="further" data-glyph="minus" title="Zoom out (−)" aria-label="Zoom out"></button>
+      <hr>
+      <button data-cmd="home" data-glyph="center" title="Recenter (R)" aria-label="Recenter"></button>
+      <button data-cmd="spin" data-glyph="orbit" title="Auto rotate" aria-label="Auto rotate" aria-pressed="false"></button>
+    </aside>
+    <div id="detail" hidden></div>
+    <div id="notice" hidden role="status"></div>
+  </section>
+  <section id="photo" hidden aria-label="Still camera">
+    <canvas id="negative" hidden aria-label="Photograph"></canvas>
+    <div id="focusSpot" hidden></div>
+    <div id="cameraTop">
+      <button id="cameraClose" data-cmd="cameraClose" data-glyph="back">Back</button>
+      <button id="cameraSize" data-cmd="cameraSize" aria-pressed="false" title="Change photo resolution">HD</button>
+    </div>
+    <div id="cameraBottom">
+      <span id="cameraMeter" role="status">Tap a surface to focus</span>
+      <div id="iris" class="cameraStrip" role="group" aria-label="Aperture">
+        <button data-cmd="focusSharp" aria-pressed="false">All sharp</button>
+        <button data-cmd="focusEight" aria-pressed="false">f/8</button>
+        <button data-cmd="focusWide" aria-pressed="true">f/2.8</button>
+        <button id="shutter" data-cmd="shutter" aria-label="Take photo" title="Take photo (Space)"></button>
+      </div>
+      <div id="processing" class="cameraStrip" hidden>
+        <progress id="exposure" max="1"></progress>
+        <button data-cmd="retake">Cancel</button>
+      </div>
+      <div id="proof" class="cameraStrip" hidden>
+        <button data-cmd="retake">Retake</button>
+        <a id="savePrint" download>Save photo</a>
+      </div>
+    </div>
+  </section>
+  <div id="bottom">
+    <div id="extras" class="strip" hidden></div>
+    <div id="tools" class="strip" role="group" aria-label="Inspection tools"></div>
+    <nav id="nav" aria-label="Views">
+      <button data-mode="exterior" data-glyph="plane"><span>Exterior</span></button>
+      <button data-mode="cutaway" data-glyph="layers"><span>Cutaway</span></button>
+      <button data-mode="engine" data-glyph="fan"><span>Engine</span></button>
+      <button data-mode="cockpit" data-glyph="dial"><span>Cockpit</span></button>
+      <i></i><button data-cmd="fly" data-glyph="fly" id="fly"><span>Fly</span></button>
+    </nav>
+  </div>
+  <button id="controls" data-glyph="controls" data-cmd="controls" aria-expanded="false" aria-controls="drawer" title="Controls (K)"><span>Controls</span></button>
+</main>
+<aside id="drawer" hidden aria-label="Aircraft controls">
+  <div class="paneHeader"><h2>Controls</h2><button data-cmd="controls" data-glyph="close" aria-label="Close controls"></button></div>
+  <div id="tabs" role="group" aria-label="Control groups"></div>
+  <div id="fields"></div>
+</aside>
+<dialog id="help" aria-label="Aircraft notes">
+  <div class="paneHeader"><h2 id="about"></h2><button data-cmd="help" data-glyph="close" aria-label="Close"></button></div>
+  <div id="notes"></div>
+</dialog>
+<div id="loading" role="status">
+  <div><svg viewBox="0 0 55 25" width="54" height="26" aria-hidden="true"><path d="M0 1h55L47 8H8zm12 10h31l-7 6H19zm10 9h11l-5.5 5z"/></svg>
+    <h2 id="loadName">World Flight</h2><p id="phase">Preparing aircraft</p>
+    <div id="track"><div></div></div>
+    <button id="retry" hidden>Try again</button>
+  </div>
+</div>
+<script>
+  const hint=document.getElementById('phase'), retry=document.getElementById('retry');
+  retry.onclick=()=>location.reload();
+  window.issue=(why)=>{
+    document.getElementById('loading').hidden=false;
+    document.getElementById('loading').classList.remove('ready');
+    hint.textContent=why;retry.hidden=false;
+  };
+  const watchdog=setTimeout(()=>{if(!document.getElementById('loading').hidden)window.issue('Still loading. Check your connection or retry.');},48000);
+</script>
+<script type="module" src="./js/sr/viewer.js?v=blackbird61" onerror="issue('The inspector did not load. Check your connection and retry.')"></script>
+</body>
+</html>

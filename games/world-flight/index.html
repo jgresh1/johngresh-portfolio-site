@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#050b16">
-<meta name="description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy anywhere on Earth. Explore the Pulqui cutaway and its Nene turbojet, then fly over real terrain in live weather.">
+<meta name="description" content="Inspect and fly the SR-71A Blackbird, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">
 <title>World Flight</title>
 <style>
   :root { --ink: #eaf3ff; --dim: #93b2d6; --panel: rgba(8, 19, 38, 0.78); --line: rgba(140, 190, 255, 0.17); --hot: #6cb8ff; --bad: #ff7a5c; --app-h: 100vh;
@@ -236,8 +236,25 @@
   #warn b { color: #ffb39c; }
   #credit { position: absolute; left: calc(26px + var(--sl)); right: calc(26px + var(--sr)); bottom: calc(4px + var(--sb)); color: rgba(206, 228, 255, 0.5); font-size: 9.5px; text-align: center; pointer-events: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #credit a, #gCredit a, #mCredit a { color: inherit; }
-  #turn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(80vmin, 320px); padding: 14px 18px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: center; display: none; }
-  @media (orientation: portrait) and (pointer: coarse) { body.flying #turn { display: block; } }
+  /* A clear sightline on touch screens, including the landings. */
+  body.touch #hint { top:calc(90px + var(--st)); }
+  @media(max-width:650px) and (min-height:521px) {
+    body.touch #hud { --m:clamp(84px, 24vw, 119px); background:linear-gradient(0deg,#030a17e6 0,#06102199 calc(59px + var(--sb)), transparent calc(110px + var(--sb))); }
+    .t-flap.none + .t-gear { bottom:calc(230px + var(--sb)); }
+    body.touch #mini { top:calc(94px + var(--st)); right:calc(12px + var(--sr)); }
+    body.touch #miniStats { display:grid; grid-template-columns:1fr 1fr; padding:5px; gap:4px; }
+    body.touch #miniStats div:nth-child(n+3) { display:none; }
+    body.touch #miniStats b { font-size:10px; }
+    body.touch #miniStats span { font-size:7px; letter-spacing:.04em; }
+    body.touch #miniStats small { font-size:7px; letter-spacing:0; margin-left:1px; }
+    body.touch #where, body.touch #wx { max-width:94vw; overflow:hidden; text-overflow:ellipsis; }
+    body.touch #where { font-size:11px; }
+    body.touch #compass { left:24%; width:43%; }
+    body.touch #top { gap:5px; right:calc(10px + var(--sr)); }
+    body.touch #top .pill { padding:0 10px; font-size:10.5px; }
+    body.touch #hint { top:calc(94px + var(--st)); left:calc(12px + var(--sl)); transform:none; white-space:normal; max-width:calc(100vw - var(--m) - 36px - var(--sl) - var(--sr)); padding:9px 12px; line-height:1.42; text-align:left; font-size:11px; border-radius:12px; }
+    body.touch #hint:not(.on) { visibility:hidden; }
+  }
   #fail { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 30px; text-align: center; font-size: 15px; background: rgba(5, 11, 23, 0.9); pointer-events: auto; }
   .again { pointer-events: auto; cursor: var(--cur-go); padding: 9px 18px; border-radius: 999px; border: 1px solid rgba(206, 228, 255, 0.5); background: rgba(6, 14, 29, 0.6); letter-spacing: 0.12em; font-size: 12px; }
   /* The title's picture is here before any of the program is: a still of the aircraft in its hangar, taken from the
@@ -274,7 +291,7 @@
   #designation em { width:4px; height:4px; border-radius:50%; background:#ffbd6a; }
   #aircraftName { font-size:clamp(43px,min(6.4vw,8.4vh),108px); font-weight:600; letter-spacing:-.048em; line-height:1.1; margin:.12em 0; color:#fff; text-shadow:0 3px 23px #05080f66; }
   #launch p { line-height:1.5; margin:0 0 2.25vh 1px; max-width:580px; color:#e5edf4; font-size:clamp(14px,1.07vw,17px); text-shadow:0 2px 6px #030b19; }
-  #tPlanes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:min(100%,480px); gap:9px; margin-bottom:16px; }
+  #tPlanes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:min(100%,558px); gap:9px; margin-bottom:16px; }
   #tPlanes .chip { background:rgba(13,23,35,.54); padding:10px 15px; border-radius:9px; border-color:#d2e5fe4a; }
   #tPlanes .chip.on { background:rgba(149,110,61,.26); border-color:#ffc274; box-shadow:0 0 0 1px #fdb45624 inset; }
   #tPlanes .chip b { font-size:14px; font-weight:600; letter-spacing:.01em; color:#f7fbff; }
@@ -288,15 +305,16 @@
   #launch #start.ready:hover { background:#ffcd8b; }
   #launch #start2 { background:#0a131caf; }
   #launch #start2:disabled, #launch #inspectPu:disabled { opacity:.58; cursor:progress; transform:none; text-decoration:none; }
-  #inspectPu { background:none; color:#dae6f2; font-weight:500; border:0; padding:10px 8px; letter-spacing:.01em; cursor:var(--cur-go); pointer-events:auto; }
-  #inspectPu:hover { color:white; text-decoration:underline; }
-  #inspectPu[hidden] { display:none; }
+  #inspectPu, #srCruise { background:none; color:#dae6f2; font-weight:500; border:0; padding:10px 8px; letter-spacing:.01em; cursor:var(--cur-go); pointer-events:auto; }
+  #srCruise { color:#ffcd85; }
+  #inspectPu:hover, #srCruise:hover { color:white; text-decoration:underline; }
+  #inspectPu[hidden], #srCruise[hidden] { display:none; }
   #launch small { color:#b9c7d5; margin:13px 0 0 2px; }
   #filmChoice { display:flex; align-items:center; gap:8px; color:#c8daf0; cursor:pointer; margin:0 0 13px; font-size:13px; }
   #filmChoice[hidden],#gHangar[hidden] { display:none; }
   #filmChoice input { accent-color:#ffc575; width:16px; height:16px; }
   #gHangar { position:absolute; pointer-events:auto; top:calc(13px + var(--st)); right:calc(70px + var(--sr)); }
-  #gCard #gPlanes { display:flex; gap:5px; }
+  #gCard #gPlanes { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
   #gCard .chip { padding:8px 10px; flex:1 0 auto; text-align:center; }
   #gCard .chip b { font-size:13px; letter-spacing:0; }
   #inspection { margin:0; padding:0; width:100vw; max-width:none; height:var(--app-h); max-height:none; border:0; background:#101c28; color:#d3e1f1; pointer-events:auto; }
@@ -311,12 +329,13 @@
     #launch .starts { display:grid; grid-template-columns:1fr 1.1fr; gap:7px; }
     #tPlanes { width:100%; gap:6px; margin-bottom:10px; }
     #tPlanes .chip { padding:9px 7px; text-align:center; }
-    #tPlanes .chip b { font-size:clamp(11.5px,3.45vw,14px); }
-    #tPlanes .chip i { font-size:10.5px; }
+    #tPlanes .chip b { font-size:clamp(10px,2.84vw,14px); }
+    #tPlanes .chip i { font-size:clamp(9px,2.35vw,10.5px); }
     #launch #start,#launch #start2 { height:44px; font-size:clamp(11px,3.32vw,14px); gap:6px; padding:0 6px; min-width:0; }
     #launch #start2 svg { width:15px; }
     #title { padding-bottom:calc(3.5vh + var(--sb)); }
-    #inspectPu { grid-column:1/-1; text-align:left; padding:5px 0; }
+    #inspectPu, #srCruise { text-align:left; padding:5px 0; }
+    #srCruise { text-align:center; }
     #launch small { margin-top:4px; font-size:11px; }
     #brand { gap:10px; }
     #brand svg { width:32px; }
@@ -344,7 +363,9 @@
     #tPlanes .chip { padding:6px 10px; text-align:center; }
     #tPlanes .chip b { font-size:12px; }
     #launch .starts { display:flex; flex-wrap:nowrap; }
-    #inspectPu { white-space:nowrap; }
+    #inspectPu, #srCruise { white-space:nowrap; }
+    #launch:has(#srCruise:not([hidden])) .starts { gap:6px; flex-wrap:wrap; }
+    #launch:has(#srCruise:not([hidden])) .starts button { padding-inline:6px; font-size:12px; }
   }
   /* The subtitle sits in the lower matte, clear of the compressor, landing gear and skip control. */
   #filmCaption { left:4.5%; right:calc(91px + var(--sr)); bottom:max(var(--sb),5.7vh); transform:translateY(50%); display:flex; align-items:center; flex-wrap:wrap; gap:4px 18px; }
@@ -376,7 +397,7 @@
   @media (max-width:522px) and (max-height:540px) {
     #launch .starts { display:grid; grid-template-columns:1fr 1.1fr; }
     #launch #start,#launch #start2 { min-width:0; padding:0 4px; font-size:12px; }
-    #inspectPu { padding:3px 0; font-size:12px; }
+    #inspectPu, #srCruise { padding:3px 0; font-size:12px; }
     #launch h2 { font-size:27px; margin:0 0 6px; }
     #tPlanes .chip { padding:6px 3px; }
     #filmCaption span { display:none; }
@@ -400,7 +421,7 @@
     "./js/lab/panel.js": "./js/lab/panel.js?v=fairing52",
     "./js/lab/canopy.js": "./js/lab/canopy.js?v=fleet50",
     "./js/lab/cells.js": "./js/lab/cells.js?v=fleet50",
-    "./js/lab/cinema.js": "./js/lab/cinema.js?v=fairing52",
+    "./js/lab/cinema.js": "./js/lab/cinema.js?v=blackbird61",
     "./js/lab/engraving.js": "./js/lab/engraving.js?v=fleet50",
     "./js/lab/fixtures.js": "./js/lab/fixtures.js?v=fleet50",
     "./js/lab/frame.js": "./js/lab/frame.js?v=pivot51",
@@ -414,39 +435,147 @@
     "./js/lab/plant.js": "./js/lab/plant.js?v=50",
     "./js/lab/reduction.js": "./js/lab/reduction.js?v=fleet50",
     "./js/lab/rotating-group.js": "./js/lab/rotating-group.js?v=fleet50",
-    "./js/lab/studio.js": "./js/lab/studio.js?v=fleet50",
+    "./js/lab/studio.js": "./js/lab/studio.js?v=blackbird61",
     "./js/lab/surface-field.js": "./js/lab/surface-field.js?v=fleet50",
     "./js/lab/turbines.js": "./js/lab/turbines.js?v=fleet50",
     "./js/lab/viewer.js": "./js/lab/viewer.js?v=fairing52",
     "./js/fly/ad1.js": "./js/fly/ad1.js?v=fleet50",
-    "./js/fly/film.js": "./js/fly/film.js?v=fleet50",
+    "./js/fly/film.js": "./js/fly/film.js?v=blackbird61",
     "./js/fly/finish.js": "./js/fly/finish.js?v=fleet50",
-    "./js/fly/flight.js": "./js/fly/flight.js?v=fleet50",
+    "./js/fly/flight.js": "./js/fly/flight.js?v=blackbird61",
     "./js/fly/inlet.js": "./js/fly/inlet.js?v=fleet50",
     "./js/fly/pulqui.js": "./js/fly/pulqui.js?v=pu50",
-    "./js/fly/sound.js": "./js/fly/sound.js?v=fleet50",
+    "./js/fly/sound.js": "./js/fly/sound.js?v=blackbird61",
     "./js/fly/optics.js": "./js/fly/optics.js?v=fleet50",
     "./js/fly/wake.js": "./js/fly/wake.js?v=fleet50",
-    "./js/atmo.js": "./js/atmo.js?v=fleet50",
+    "./js/atmo.js": "./js/atmo.js?v=blackbird61",
     "./js/lab/air-lines.js": "./js/lab/air-lines.js?v=fleet50",
     "./js/lab/cabin.js": "./js/lab/cabin.js?v=fleet50",
-    "./js/fly/pilot.js": "./js/fly/pilot.js?v=fleet50"
+    "./js/fly/pilot.js": "./js/fly/pilot.js?v=fleet50",
+    "./js/fly/lighting.js": "./js/fly/lighting.js?v=blackbird61",
+    "./js/fly/lighting.js?v=pu36": "./js/fly/lighting.js?v=blackbird61",
+    "./js/fly/hall.js": "./js/fly/hall.js?v=blackbird61",
+    "./js/fly/fx.js": "./js/fly/fx.js?v=blackbird61",
+    "./js/fly/hangar.js": "./js/fly/hangar.js?v=blackbird61",
+    "./js/fly/arrive.js": "./js/fly/arrive.js?v=blackbird61",
+    "./js/fly/chase.js": "./js/fly/chase.js?v=blackbird61",
+    "./js/lab/fallback.js": "./js/lab/fallback.js?v=blackbird61",
+    "./js/sr/access.js": "./js/sr/access.js?v=blackbird61",
+    "./js/sr/apron.js": "./js/sr/apron.js?v=blackbird61",
+    "./js/sr/aero.js": "./js/sr/aero.js?v=blackbird61",
+    "./js/sr/aircraft.js": "./js/sr/aircraft.js?v=blackbird61",
+    "./js/sr/airdata.js": "./js/sr/airdata.js?v=blackbird61",
+    "./js/sr/batch.js": "./js/sr/batch.js?v=blackbird61",
+    "./js/sr/camera.js": "./js/sr/camera.js?v=blackbird61",
+    "./js/sr/casing.js": "./js/sr/casing.js?v=blackbird61",
+    "./js/sr/chair.js": "./js/sr/chair.js?v=blackbird61",
+    "./js/sr/chute-hatch.js": "./js/sr/chute-hatch.js?v=blackbird61",
+    "./js/sr/coating.js": "./js/sr/coating.js?v=blackbird61",
+    "./js/sr/cockpit.js": "./js/sr/cockpit.js?v=blackbird61",
+    "./js/sr/controls.js": "./js/sr/controls.js?v=blackbird61",
+    "./js/sr/diffuser.js": "./js/sr/diffuser.js?v=blackbird61",
+    "./js/sr/drive.js": "./js/sr/drive.js?v=blackbird61",
+    "./js/sr/ejector.js": "./js/sr/ejector.js?v=blackbird61",
+    "./js/sr/engine.js": "./js/sr/engine.js?v=blackbird61",
+    "./js/sr/service-cap.js": "./js/sr/service-cap.js?v=blackbird61",
+    "./js/sr/harness.js": "./js/sr/harness.js?v=blackbird61",
+    "./js/sr/exposure.js": "./js/sr/exposure.js?v=blackbird61",
+    "./js/sr/entry.js": "./js/sr/entry.js?v=blackbird61",
+    "./js/sr/fairing.js": "./js/sr/fairing.js?v=blackbird61",
+    "./js/sr/finish.js": "./js/sr/finish.js?v=blackbird61",
+    "./js/sr/flight-suit.js": "./js/sr/flight-suit.js?v=blackbird61",
+    "./js/sr/fuel.js": "./js/sr/fuel.js?v=blackbird61",
+    "./js/sr/gas.js": "./js/sr/gas.js?v=blackbird61",
+    "./js/sr/bearings.js": "./js/sr/bearings.js?v=blackbird61",
+    "./js/sr/wheelhouse.js": "./js/sr/wheelhouse.js?v=blackbird61",
+    "./js/sr/well-doors.js": "./js/sr/well-doors.js?v=blackbird61",
+    "./js/sr/starter.js": "./js/sr/starter.js?v=blackbird61",
+    "./js/sr/grip.js": "./js/sr/grip.js?v=blackbird61",
+    "./js/sr/director.js": "./js/sr/director.js?v=blackbird61",
+    "./js/sr/counter.js": "./js/sr/counter.js?v=blackbird61",
+    "./js/sr/bezel.js": "./js/sr/bezel.js?v=blackbird61",
+    "./js/sr/dump.js": "./js/sr/dump.js?v=blackbird61",
+    "./js/sr/gear.js": "./js/sr/gear.js?v=blackbird61",
+    "./js/sr/gloves.js": "./js/sr/gloves.js?v=blackbird61",
+    "./js/sr/graphics.js": "./js/sr/graphics.js?v=blackbird61",
+    "./js/sr/grilles.js": "./js/sr/grilles.js?v=blackbird61",
+    "./js/sr/hatch.js": "./js/sr/hatch.js?v=blackbird61",
+    "./js/sr/hot-end.js": "./js/sr/hot-end.js?v=blackbird61",
+    "./js/sr/input.js": "./js/sr/input.js?v=blackbird61",
+    "./js/sr/installation.js": "./js/sr/installation.js?v=blackbird61",
+    "./js/sr/instruments.js": "./js/sr/instruments.js?v=blackbird61",
+    "./js/sr/interface.js": "./js/sr/interface.js?v=blackbird61",
+    "./js/sr/landing-lights.js": "./js/sr/landing-lights.js?v=blackbird61",
+    "./js/sr/layup.js": "./js/sr/layup.js?v=blackbird61",
+    "./js/sr/linkage.js": "./js/sr/linkage.js?v=blackbird61",
+    "./js/sr/lubrication.js": "./js/sr/lubrication.js?v=blackbird61",
+    "./js/sr/machining.js": "./js/sr/machining.js?v=blackbird61",
+    "./js/sr/marks.js": "./js/sr/marks.js?v=blackbird61",
+    "./js/sr/mounts.js": "./js/sr/mounts.js?v=blackbird61",
+    "./js/sr/movie.js": "./js/sr/movie.js?v=blackbird61",
+    "./js/sr/oil.js": "./js/sr/oil.js?v=blackbird61",
+    "./js/sr/optical-windows.js": "./js/sr/optical-windows.js?v=blackbird61",
+    "./js/sr/parachute-pack.js": "./js/sr/parachute-pack.js?v=blackbird61",
+    "./js/sr/patina.js": "./js/sr/patina.js?v=blackbird61",
+    "./js/sr/payload.js": "./js/sr/payload.js?v=blackbird61",
+    "./js/sr/periscope.js": "./js/sr/periscope.js?v=blackbird61",
+    "./js/sr/photograph.js": "./js/sr/photograph.js?v=blackbird61",
+    "./js/sr/plates.js": "./js/sr/plates.js?v=blackbird61",
+    "./js/sr/pose.js": "./js/sr/pose.js?v=blackbird61",
+    "./js/sr/receiver.js": "./js/sr/receiver.js?v=blackbird61",
+    "./js/sr/reservoirs.js": "./js/sr/reservoirs.js?v=blackbird61",
+    "./js/sr/retainer.js": "./js/sr/retainer.js?v=blackbird61",
+    "./js/sr/retainers.js": "./js/sr/retainers.js?v=blackbird61",
+    "./js/sr/rotor.js": "./js/sr/rotor.js?v=blackbird61",
+    "./js/sr/section.js": "./js/sr/section.js?v=blackbird61",
+    "./js/sr/services.js": "./js/sr/services.js?v=blackbird61",
+    "./js/sr/shape.js": "./js/sr/shape.js?v=blackbird61",
+    "./js/sr/shell.js": "./js/sr/shell.js?v=blackbird61",
+    "./js/sr/ship.js": "./js/sr/ship.js?v=blackbird61",
+    "./js/sr/showroom.js": "./js/sr/showroom.js?v=blackbird61",
+    "./js/sr/sidewall.js": "./js/sr/sidewall.js?v=blackbird61",
+    "./js/sr/stencils.js": "./js/sr/stencils.js?v=blackbird61",
+    "./js/sr/structure.js": "./js/sr/structure.js?v=blackbird61",
+    "./js/sr/struts.js": "./js/sr/struts.js?v=blackbird61",
+    "./js/sr/stratosphere.js": "./js/sr/stratosphere.js?v=blackbird61",
+    "./js/sr/suit.js": "./js/sr/suit.js?v=blackbird61",
+    "./js/sr/surface.js": "./js/sr/surface.js?v=blackbird61",
+    "./js/sr/systems.js": "./js/sr/systems.js?v=blackbird61",
+    "./js/sr/tail.js": "./js/sr/tail.js?v=blackbird61",
+    "./js/sr/transfer.js": "./js/sr/transfer.js?v=blackbird61",
+    "./js/sr/umbilical.js": "./js/sr/umbilical.js?v=blackbird61",
+    "./js/sr/viewer.js": "./js/sr/viewer.js?v=blackbird61",
+    "./js/sr/wake.js": "./js/sr/wake.js?v=blackbird61",
+    "./js/sr/wet.js": "./js/sr/wet.js?v=blackbird61",
+    "./js/sr/windscreen.js": "./js/sr/windscreen.js?v=blackbird61"
   }
 }
 </script>
 <!-- the two big files of the 3D library are asked for at once, not when the program gets round to them -->
 <link rel="modulepreload" href="./vendor/three.module.js">
 <link rel="modulepreload" href="./vendor/three.core.js">
-<link rel="modulepreload" href="./js/app.js?v=fairing52">
+<template id="hangarAssets">
+<link rel="modulepreload" href="./js/app.js?v=blackbird61">
 <link rel="modulepreload" href="./js/fly/pulqui.js?v=pu50">
 <link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.json?v=4">
 <link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.json?v=5">
 <link rel="preload" as="fetch" crossorigin href="./assets/pulqui/pulqui-lo.bin.gz?v=3">
 <link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.bin.gz?v=4">
 <link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.bin.gz?v=5">
+</template>
+<script>
+(function(){
+  var Q=new URLSearchParams(location.search);
+  window.openStudioFirst=Q.get('plane')==='sr71' && ['exterior','cutaway','engine','cockpit'].includes(Q.get('inspect'));
+  window.preloadHangar=function(){
+    document.head.append(document.getElementById('hangarAssets').content);
+  };
+  if(!window.openStudioFirst)window.preloadHangar();
+})();
+</script>
 <link rel="stylesheet" href="./js/fly/deck.css?v=pu35">
 <meta property="og:title" content="World Flight">
-<meta property="og:description" content="Fly the FMA Pulqui II, NASA AD-1 or Payen Katy over real terrain in live weather. Cut through each airframe, run its engines and operate the cockpit controls.">
+<meta property="og:description" content="Inspect and fly the SR-71A Blackbird, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">
 <meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp?v=pu46">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a2c30'/%3E%3Cg fill='%23e9ebee'%3E%3Crect x='7' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='7' y='17.5' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='17.5' width='7.5' height='7.5' rx='2' fill='%23ffb44f'/%3E%3C/g%3E%3C/svg%3E">
 </head>
@@ -477,8 +606,7 @@
     <div id="hint"></div>
   </div>
   <div id="touch" class="layer"></div>
-  <div id="top" class="off"><button class="pill" id="bDeck" title="Operate the Pulqui cockpit (K)" hidden>PANEL</button><button class="pill" id="bView" title="Change view (C)">VIEW</button><button class="pill" id="bMenu" title="Menu (Esc)">MENU</button></div>
-  <div id="turn">Turn your phone sideways for a wider view.</div>
+  <div id="top" class="off"><button class="pill" id="bDeck" title="Operate cockpit controls (K)" hidden>PANEL</button><button class="pill" id="bView" title="Change view (C)">VIEW</button><button class="pill" id="bMenu" title="Menu (Esc)">MENU</button></div>
 
   <div id="title" class="layer">
     <div id="brand">
@@ -495,11 +623,13 @@
         <button class="chip on" data-p="pulqui" data-name="FMA Pulqui II" data-country="ARGENTINA" data-year="1950"><b>Pulqui II</b><i>Swept wing</i></button>
         <button class="chip" data-p="ad1" data-name="NASA AD-1" data-country="UNITED STATES" data-year="1979" data-summary="See the oblique wing drive and twin turbojets, then fly over Edwards, California."><b>NASA AD-1</b><i>Oblique wing</i></button>
         <button class="chip" data-p="katy" data-name="Payen Katy" data-country="FRANCE" data-year="1954" data-summary="Explore the wooden delta wing and Palas turbojet, then fly over Melun-Villaroche, France."><b>Payen Katy</b><i>Delta wing</i></button>
+        <button class="chip" data-p="sr71" data-name="SR-71A Blackbird" data-country="UNITED STATES" data-year="1964" data-summary="Explore the twin J58 engines and high-altitude cameras, then fly over Edwards, California."><b>SR-71A</b><i>Blackbird</i></button>
       </div>
       <div class="starts">
         <button id="start" disabled><i></i><svg width="15" height="16" viewBox="0 0 15 16" fill="currentColor" aria-hidden="true"><path d="M2 1l12 7L2 15z"/></svg><b id="startT">LOADING</b></button>
         <button id="start2" disabled><svg fill="none" stroke="currentColor" stroke-width="1.4" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><ellipse cx="10" cy="10" rx="4" ry="8.5"/><path d="M1.5 10h17"/></svg>Choose location</button>
         <button id="inspectPu" disabled>Inspect Pulqui II <span aria-hidden="true">↗</span></button>
+        <button id="srCruise" hidden disabled title="Start airborne at Mach 3 over the Mojave Desert, 80,000 ft above sea level">Mach 3 cruise <span aria-hidden="true">↗</span></button>
       </div>
       <small id="note" role="status"></small>
     </article>
@@ -516,7 +646,7 @@
     <div id="gCard">
       <button id="gClose" aria-label="Close">×</button>
       <h3 id="gName"></h3><p id="gSub"></p>
-      <div class="pick" id="gPlanes" role="group" aria-label="Aircraft"><button class="chip on" data-p="pulqui"><b>Pulqui II</b></button><button class="chip" data-p="ad1"><b>NASA AD-1</b></button><button class="chip" data-p="katy"><b>Payen Katy</b></button></div>
+      <div class="pick" id="gPlanes" role="group" aria-label="Aircraft"><button class="chip on" data-p="pulqui"><b>Pulqui II</b></button><button class="chip" data-p="ad1"><b>NASA AD-1</b></button><button class="chip" data-p="katy"><b>Payen Katy</b></button><button class="chip" data-p="sr71"><b>SR-71A</b></button></div>
       <label id="filmChoice"><input id="gCinema" type="checkbox" checked> Play <span id="filmSubject">Pulqui II</span> film before flight</label>
       <div id="gGo"></div>
     </div>
@@ -554,7 +684,7 @@
       <div id="cols">
       <div class="sec">
       <h3>AIRCRAFT</h3>
-      <div class="row" id="planes"><button class="opt on" data-p="pulqui">FMA Pulqui II</button><button class="opt" data-p="ad1">NASA AD-1 oblique wing</button><button class="opt" data-p="katy">Payen Katy</button></div>
+      <div class="row" id="planes"><button class="opt on" data-p="pulqui">FMA Pulqui II</button><button class="opt" data-p="ad1">NASA AD-1 oblique wing</button><button class="opt" data-p="katy">Payen Katy</button><button class="opt" data-p="sr71">SR-71A Blackbird</button></div>
       </div>
       <div class="sec">
       <h3>WHERE</h3>
@@ -601,11 +731,11 @@
 // it shows the still picture, says what is being waited for, and if a file fails or nothing moves it says so and
 // offers to load again.
 (function () {
-  var B = window.__boot = { t0: Date.now(), stage: 'program', done: false, failed: false, live: 0 };
+  var B = window.__boot = { waiting:window.openStudioFirst, t0: Date.now(), stage: 'program', done: false, failed: false, live: 0 };
   var el = function (id) { return document.getElementById(id); };
   var note = el('note'), img = el('posterImg');
   // Selection is available even on a slow connection. The game takes
-  // over these handlers once it has all three aircraft.
+  // over these handlers once it has all four aircraft.
   var Q = new URLSearchParams(location.search), stored = 'pulqui';
   try { stored = localStorage.getItem('world.aircraft3') || stored; } catch (e) {}
   var choices = el('tPlanes').querySelectorAll('button'), summaries = el('aircraftInfo').textContent;
@@ -621,13 +751,14 @@
     {
       var direct = Q.has('apt') || Q.has('lat');
       var skip = Q.get('film') === '0' || (!Q.has('film') && matchMedia('(prefers-reduced-motion: reduce)').matches);
-      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : pulqui ? 'Córdoba' : data.p==='ad1'?'Edwards':'Melun-Villaroche') + '.';
-      else if (direct) description = 'See inside the '+(pulqui?'Nene II turbojet':data.p==='ad1'?'twin TRS 18 turbojets':'Palas turbojet')+', then fly from your chosen location.';
+      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : pulqui ? 'Córdoba' : data.p==='ad1'||data.p==='sr71'?'Edwards':'Melun-Villaroche') + '.';
+      else if (direct) description = 'See inside the '+(pulqui?'Nene II turbojet':data.p==='sr71'?'twin J58 engines':data.p==='ad1'?'twin TRS 18 turbojets':'Palas turbojet')+', then fly from your chosen location.';
     }
     el('airOrigin').textContent = data.country; el('airYear').textContent = data.year;
     el('aircraftName').textContent = data.name; el('aircraftInfo').textContent = description;
-    el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : 'Katy') + ' ';
+    el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : data.p === 'sr71' ? 'SR-71A' : 'Katy') + ' ';
     el('inspectPu').hidden = false;
+    el('srCruise').hidden = data.p !== 'sr71';
     if (!el('start').disabled) el('startT').textContent = 'Start flight';
   };
   B.preview(Q.get('plane') || stored);
@@ -653,6 +784,7 @@
   var quiet = 0, lastNote = '';
   var timer = setInterval(function () {
     if (B.done || B.failed) { clearInterval(timer); return; }
+    if(B.waiting)return;
     var s = (Date.now() - B.t0) / 1000;
     if (note.textContent === lastNote) quiet++; else { quiet = 0; lastNote = note.textContent; }
     if (B.stage === 'program' && s > 10 && s <= 30) say('Loading the program. A slow connection takes a little longer.');
@@ -665,7 +797,23 @@
   }, true);
 })();
 </script>
-<script type="module" src="./js/app.js?v=fairing52"></script>
+<script type="module">
+try {
+  if(window.openStudioFirst){
+    const {openFirst}=await import('./js/sr/entry.js');
+    await openFirst(window.__boot,new URLSearchParams(location.search));
+    window.preloadHangar();
+  }
+  await import('./js/app.js?v=blackbird61');
+} catch(error) {
+  console.error(error);
+  window.__boot.failed=true;
+  const note=document.getElementById('note'),retry=document.createElement('button');
+  note.textContent='Unable to load World Flight. ';
+  retry.className='again';retry.textContent='Load again';retry.onclick=window.__boot.again;
+  note.appendChild(retry);
+}
+</script>
 <script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>
 </body>
 </html>

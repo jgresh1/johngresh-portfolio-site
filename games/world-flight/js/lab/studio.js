@@ -7,8 +7,7 @@ import {economyLighting} from './fallback.js';
 // compiles a second lighting pipeline and renders the entire cube mip
 // chain on the first visit. The file contains three radiance planes and
 // a shared exponent per texel, in Three's packed CubeUV layout.
-export async function lightStage(scene,signal){
-  const url=new URL('../../assets/inspect/light.cubez',import.meta.url);
+export async function lightStage(scene,signal,url=new URL('../../assets/inspect/light.cubez',import.meta.url)){
   const response=await fetch(url,{signal});
   if(!response.ok)throw new Error('Studio reflection map unavailable');
   const w=768,h=1024,n=w*h;
@@ -173,6 +172,16 @@ export function studio(canvas,quality='auto') {
     jetAxis.value.set(1,0,0).transformDirection(cam.matrixWorldInverse);
     for(let i=0;i<plant.engines.length;i++){
       const e=plant.engines[i],m=parts.engines[i];
+      if(plant.id==='sr71'){
+        if(!e.lit||view.mode==='engine'&&(view.unit!==i||view.section===2||view.spread>.005))continue;
+        const local=view.mode==='engine'&&!view.install;
+        origin.set(local?6.07:29.82,local?0:i?4.217:-4.217,local?0:.451);
+        origin.applyMatrix4(cam.matrixWorldInverse);
+        jetAxis.value.set(1,0,local?0:.028).transformDirection(cam.matrixWorldInverse);
+        (i?jet1:jet0).value.set(origin.x,origin.y,origin.z,local?.422:.674);
+        thermal.value.setComponent(i,e.n*Math.min(1,Math.max(0,(e.egt-114)/514)));
+        continue;
+      }
       if(!e.lit||!m.root.visible||view.mode==='engine'&&view.section===2)continue;
       origin.copy(m.root.position);
       origin.x=view.mode==='engine'?origin.x+m.L:plant.twin?7.557:4.604+(view.bay?.207*view.spread:0);
@@ -194,13 +203,15 @@ export function studio(canvas,quality='auto') {
   function warm(all=false){
     if(software&&!reduced)reduced=economyLighting(scene,local);
     const target=renderer.getRenderTarget(),parts=new T.Group();
-    const seen=new Set();
-    // Only compile what the user is looking at ahead of the first frame.
-    // A temporary traversal list keeps the original world transforms and
-    // parentage intact. The rest are requested once the frame is visible.
+    const seen=new Set(),repeated=new Set();
+    // Touch each material once per draw type without reparenting the
+    // meshes. The same finish on a fixed ring and an instanced row of
+    // petals needs two distinct vertex programs.
     const collect=o=>{
-      if(!o.isMesh||seen.has(o.material))return;
-      seen.add(o.material);parts.children.push(o);
+      if(!o.isMesh)return;
+      const bucket=o.isInstancedMesh?repeated:seen;
+      if(bucket.has(o.material))return;
+      bucket.add(o.material);parts.children.push(o);
     };
     if(all)scene.traverse(collect);else scene.traverseVisible(collect);
     renderer.setRenderTarget(rt);

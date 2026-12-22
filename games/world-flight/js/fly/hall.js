@@ -1,9 +1,10 @@
-// Restoration hall. All construction is in metres. The three painted stands
-// correspond to the three centres on the flight line in app.js.
+// Restoration hall. All construction is in metres. The four painted stands
+// correspond to the four centres on the flight line in app.js.
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
 
 export const STANDS = {
+  sr71: { x:23.8, z:-.3, contact:[[-2.474,2.544,.442],[2.474,2.544,.442],[0,-9.67,.364]] },
   pulqui: { x:0, z:-4.6, contact:[[-1.217,.18,.325],[1.217,.18,.325],[0,-3.78,.223]] },
   ad1: { x:-9.92, z:8.48, contact:[[-.47,.28,.125],[.47,.28,.125],[0,-3.79,.095]] },
   katy: { x:10.91, z:5.05, contact:[[-1.005,.23,.2],[1.005,.23,.2],[0,-2.27,.13]] }
@@ -74,21 +75,22 @@ const deck = {
       float y=abs(length(p)-7.5-float(i)*2.);
       arc+=hgBand(abs(y-.132),.047,aa)*smoothstep(.35,.76,scuff);
     }
-    float rubber=hgRubber(fq,vec2(0.,-4.6),1.217)+hgRubber(fq,vec2(-9.92,8.48),.47)+hgRubber(fq,vec2(10.91,5.05),1.005);
+    float rubber=hgRubber(fq,vec2(23.8,-.3),2.474)+hgRubber(fq,vec2(0.,-4.6),1.217)+hgRubber(fq,vec2(-9.92,8.48),.47)+hgRubber(fq,vec2(10.91,5.05),1.005);
     float age=clamp(1.-(rubber*.27+arc*.21)-.32*smoothstep(.59,.83,scuff),.34,1.);
     vec3 c=vec3(.151,.167,.182)*(.86+.17*slab)*(.63+.61*fStain)*(.91+.17*scuff+grain*.115)*age;
     float fLine=max(hgStand(fq,vec2(0.,-4.6),vec2(6.06,6.61),aa),
       max(hgStand(fq,vec2(-9.92,8.48),vec2(5.77,6.92),aa),hgStand(fq,vec2(10.91,5.05),vec2(3.65,4.75),aa)));
     vec3 yellow=vec3(.672,.368,.046);
+    fLine=max(fLine,hgStand(fq,vec2(23.8,-4.03),vec2(9.24,17.81),aa));
     c=mix(c,yellow,fLine*wear*.83);
-    float edge=step(25.26,abs(fq.x))*step(abs(fq.x),27.68);
+    float edge=step(35.26,abs(fq.x))*step(abs(fq.x),37.68);
     c=mix(c,vec3(.045,.154,.151),edge*wear*.85);
-    c=mix(c,vec3(.66,.68,.66),hgBand(abs(abs(fq.x)-26.47)-1.21,.055,aa)*wear);
-    float keep=step(-29.26,fq.y)*step(fq.y,-27.85)*step(abs(fq.x),19.);
+    c=mix(c,vec3(.66,.68,.66),hgBand(abs(abs(fq.x)-36.47)-1.21,.055,aa)*wear);
+    float keep=step(-37.26,fq.y)*step(fq.y,-35.85)*step(abs(fq.x),34.);
     float stripe=smoothstep(.47,.55,fract((fq.x+fq.y)*.908));
     c=mix(c,mix(vec3(.015),yellow,stripe),keep*wear*.83);
     c*=1.-.73*joint-.105*hgBand(sep,.041,aa);
-    c*=.41+.59*smoothstep(0.,3.1,min(30.-abs(fq.x),28.-fq.y));
+    c*=.41+.59*smoothstep(0.,3.1,min(40.-abs(fq.x),32.-fq.y));
     // Cool light through the high window banks. The frames cast softer strokes on the floor.
     vec2 windowP=vec2((fq.x+.24*fq.y)/6.,fq.y);
     float windows=hgBand(fract(windowP.x)-.5,.392,.048)*hgBand(windowP.y-13.,3.54,.45);
@@ -96,7 +98,7 @@ const deck = {
     float west=hgBand(fract((fq.y-.23*fq.x)/6.)-.5,.354,.054)*hgBand(fq.x+15.,3.6,.6);
     c+=vec3(.11,.144,.19)*(windows+west)*hgDay;
     // The cart and the back wall sit beyond the high resolution shadow frustum.
-    vec2 cart=fq-vec2(15.76,3.5);
+    vec2 cart=fq-vec2(34.62,3.5);
     cart=mat2(.853,-.523,.523,.853)*cart;
     c*=1.-.81*exp(-dot(cart*vec2(.79,1.45),cart*vec2(.79,1.45)));
     c*=1.-.53*smoothstep(20.1,22.6,fq.y)*smoothstep(11.72,13.4,fq.x);
@@ -177,7 +179,7 @@ export function glazing(){
       float randGlass(vec2 p) { return fract(52.982*fract(dot(p,vec2(.06711,.00584)))); }`)
       .replace('#include <color_fragment>',`
       vec3 p=glassP;
-      float axis=abs(p.x)>29.3?p.z:p.x;
+      float axis=abs(p.x)>39.3?p.z:p.x;
       float tint=randGlass(vec2(floor(axis*1.31), floor(p.y*.86)));
       float patina=randGlass(vec2(floor(axis*66.),1.));
       float scale=.73+.37*tint-.16*patina;
@@ -203,7 +205,7 @@ export function fitOut(B,M,W,H,ZF,ZB,std) {
   };
   const flat = (m,w,h,d,x,y,z,angle=0) => B.add(m,new THREE.BoxGeometry(w,h,d),x,y,z,0,0,angle);
   // Rear clerestory, verticals, sun diffusers and horizontal glazing rails.
-  for(let i=-4;i<=4;i++){
+  for(let i=-6;i<=6;i++){
     const x=i*6,z=ZB-.19;
     B.add(M.pane,plane2(5.41,3.72),x,H-4.22,z,Math.PI);
     for(let j=-3;j<=3;j++)B.box(iron,j===-3||j===3?.16:.081,3.95,.19,x+j*.895,H-4.22,z-.112);
@@ -225,23 +227,23 @@ export function fitOut(B,M,W,H,ZF,ZB,std) {
       for(let j=0;j<5;j++)B.box(M.steel,1.72,.11,.072,s*7.81,H-.42,z+.56+j*1.2);
       if(z<ZB-5)for(let d of [-1.93,-.96,0,.96,1.93])B.box(M.steel,.11,2.85,.072,s*(W*.5-.22),H-3.35,z+3+d);
     }
-    for(let x=-25;x<=25;x+=10){
+    for(let x=-35;x<=35;x+=10){
       B.box(iron,1.65,.118,.38,x,H-2.05,z);
       for(let i of [-1,1])rod(iron,[x+i*2.67,H-.23,z],[x,H-2.05,z],.063);
     }
   }
   // Paired crane rails, riveted plate girder, maintenance walkway, trolley and hoist.
   const zCrane=14.23, base=H-5.39;
-  for(const x of [-28.35,28.35])B.box(iron,1.44,.41,4.85,x,base,zCrane);
+  for(const x of [-38.35,38.35])B.box(iron,1.44,.41,4.85,x,base,zCrane);
   for(const s of [-1,1]) {
     let z=zCrane+s*1.08;
     B.box(yellow,W-2.9,1.23,.24,0,base+.71,z);
     for(const y of [.137,1.32])B.box(yellow,W-2.83,.12,.63,0,base+y,z);
-    for(let i=-28;i<=28;i+=2)B.box(yellow,.056,1.05,.52,i,base+.73,z);
+    for(let i=-38;i<=38;i+=2)B.box(yellow,.056,1.05,.52,i,base+.73,z);
     B.box(dark,W-2.91,.096,.125,0,base+1.449,z);
     B.box(iron,W-3.15,.058,.82,0,base+.22,z+s*.65);
     for(const ht of [.68,1.14])B.box(yellow,W-3.17,.042,.042,0,base+ht,z+s*.99);
-    for(let j=-28;j<=28;j+=2)B.box(yellow,.047,1.03,.04,j,base+.68,z+s*.99);
+    for(let j=-38;j<=38;j+=2)B.box(yellow,.047,1.03,.04,j,base+.68,z+s*.99);
   }
   const craneX=13.22;
   B.box(iron,3.15,.54,3.6,craneX,base+1.736,zCrane);

@@ -8,10 +8,11 @@
   games/camp-hollowpine/      <- ../camp-hollowpine/game.html
   games/lamplight-cove/       <- ../lamplight-cove/game.html
   games/descent/              <- ../ocean-3d (index.html, css, js, vendor, icons)
+  games/yb-49/                <- ../yb-49/dist (made by yb-49/tools/pack.mjs; 237 MB, only copied with --only yb-49)
 
 Run it after rebuilding a game:  python tools/build_site.py
 The game folders sit next to this repo on the Desktop; pass --src to point elsewhere.
-`--only world-flight` or `--only phantom-gp` copies that one game and leaves the others as they are.
+`--only world-flight`, `--only phantom-gp` or `--only yb-49` copies that one game and leaves the others as they are.
 """
 import argparse, os, shutil
 
@@ -86,19 +87,43 @@ def phantom(src):
     write(os.path.join(pdst, 'index.html'), html.replace('</head>', head + '</head>', 1).replace(game, menu + game, 1))
 
 
+def yb49(src):
+    # The Northrop YB-49, in games/yb-49/. Every copy that changes the big files adds up to 237 MB to this repository for good,
+    # so it is never part of a full rebuild: run it on its own, after `node tools/pack.mjs` in the yb-49 folder.
+    dist = os.path.join(src, 'yb-49', 'dist')
+    ydst = os.path.join(ROOT, 'games', 'yb-49')
+    assert os.path.exists(os.path.join(dist, 'made-by-pack.txt')), 'run node tools/pack.mjs in the yb-49 folder first'
+    shutil.rmtree(ydst, ignore_errors=True)
+    shutil.copytree(dist, ydst)
+    html = open(os.path.join(dist, 'index.html'), encoding='utf-8').read()
+    # The Projects button joins the Torch and Sound row. That row is at the bottom of a computer screen, where the menu
+    # opens upwards, and at the top of a phone (and of a phone held sideways in flight), where it has to open downwards.
+    menu = '<script src="../../assets/site-menu.js" data-corner="br" data-dock="#tools" defer></script>\n'
+    down = '#jg-site-menu{bottom:auto!important;top:calc(100% + 8px)!important}'
+    head = ('<meta property="og:title" content="Northrop YB-49">\n'
+            '<meta property="og:description" content="The 1948 jet flying wing, inside and out. Walk round it, open it up, and fly it.">\n'
+            '<meta property="og:image" content="https://johngresh.org/assets/home/yb49.webp">\n'
+            '<style>@media(max-width:760px){' + down + '}@media(max-height:520px) and (min-width:561px){body.fly ' + down + 'body.fly #jg-site-btn span{display:none}}</style>\n')
+    assert html.count('</head>') == 1 and html.count('</body>') == 1 and 'id="tools"' in html
+    write(os.path.join(ydst, 'index.html'), html.replace('</head>', head + '</head>').replace('</body>', menu + '</body>'))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--src', default=os.path.dirname(ROOT), help='folder holding the game projects')
-    ap.add_argument('--only', default='', help='copy just this game (world-flight or phantom-gp)')
+    ap.add_argument('--only', default='', help='copy just this game (world-flight, phantom-gp or yb-49)')
     args = ap.parse_args()
     src = args.src
     if args.only == 'phantom-gp':
         phantom(src)
         return
+    if args.only == 'yb-49':
+        yb49(src)
+        return
     world(src)
     if args.only == 'world-flight':
         return
-    assert not args.only, 'only world-flight or phantom-gp can be copied on its own'
+    assert not args.only, 'only world-flight, phantom-gp or yb-49 can be copied on its own'
 
     # Tokyo Flight, in games/tokyo-flight/. Its map tiles come from the Cloudflare cache at tokyo.johngresh.org, which also hosts the map page (explore.html):
     # that page and its 14 MB of place names are not copied here.

@@ -566,6 +566,10 @@ select option{color:white;background:#212d32}
  #localCard{width:min(560px,94vw);padding:11px 16px;bottom:var(--space-bottom,9px);max-height:66vh;overflow:auto}
  #localName{font-size:17px;margin:2px 0 3px}#localWords{font-size:13px;line-height:1.27;max-width:100%;margin-bottom:9px}
  #localChoices button{height:34px}
+ .talking #localType,.talking #localName{display:inline-block;vertical-align:baseline}
+ .talking #localType{font-size:10px;margin-right:11px}
+ .talking #localWords{margin:3px 0 8px}
+ .talking #localCard{padding-block:8px 10px}
  #walkHelp{display:none}
 }
 @media(max-height:455px) and (pointer:coarse){
@@ -799,7 +803,7 @@ select option{color:white;background:#212d32}
  window.islandBackend=q.get('api')||backend;
  window.islandWeb=true;
  // Keep the shader and the streamed sector format together on a warm reload.
- window.islandBuild='?v=330';
+ window.islandBuild='?v=340';
  window.islandSelection=profile;
  window.islandStreaming=profile==='auto'||profile==='eco';
  window.islandSmall=profile==='eco'||navigator.hardwareConcurrency<=4||navigator.deviceMemory<=4||matchMedia('(pointer:coarse)').matches;

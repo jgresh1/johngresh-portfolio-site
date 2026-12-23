@@ -519,6 +519,7 @@ select option{color:white;background:#212d32}
 #walkHelp{bottom:var(--margin);left:50%;transform:translateX(-50%);white-space:pre;font-size:13px;padding:11px 16px;color:#e1e8ec}
 #walkMarker{position:absolute;width:13px;height:13px;border:2px solid #ffda87;box-shadow:0 1px 7px #021015;background:#13202bde;border-radius:3px;transform:translate(-50%,-50%) rotate(45deg)}
 #walkMarker:after{content:"";position:absolute;inset:2px;border-radius:1px;background:#ffbd54}
+#hud:has(.talking) #miniArea{visibility:hidden}
 #walkTouch,.talking #walkHelp,.talking #returnDrive{display:none}
 #localCard{pointer-events:auto;left:50%;transform:translateX(-50%);bottom:var(--margin);width:min(512px,94vw);padding:20px 22px 18px;text-shadow:none;z-index:8;border-radius:18px;text-align:left}
 #localType{font-size:11px;color:#ffbf51;text-transform:uppercase;letter-spacing:.15em}
@@ -558,7 +559,7 @@ select option{color:white;background:#212d32}
  #localCard{bottom:var(--space-bottom);width:min(452px,94%);max-width:94%;padding:14px 15px 13px}
  #localName{font-size:20px}#localWords{font-size:14px;margin-bottom:12px}
  #localChoices{gap:5px}#localChoices button{font-size:12px;padding:0 9px}
- #hud:has(.talking) #miniArea{opacity:0;visibility:hidden}
+
  #scopeLens>div{top:22%}
 }
 @media(max-height:455px){
@@ -798,7 +799,7 @@ select option{color:white;background:#212d32}
  window.islandBackend=q.get('api')||backend;
  window.islandWeb=true;
  // Keep the shader and the streamed sector format together on a warm reload.
- window.islandBuild='?v=320';
+ window.islandBuild='?v=330';
  window.islandSelection=profile;
  window.islandStreaming=profile==='auto'||profile==='eco';
  window.islandSmall=profile==='eco'||navigator.hardwareConcurrency<=4||navigator.deviceMemory<=4||matchMedia('(pointer:coarse)').matches;

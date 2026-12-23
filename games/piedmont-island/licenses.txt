@@ -3,6 +3,18 @@ Piedmont Island • Free Drive
 The Veltra VX-01 and Wren are adaptations of the supplied local driving projects.
 Island design inspired by Charlotte and Concord, North Carolina.
 
+MakeHuman community, CC0 character data
+The island uses fitted and compressed derivatives of the MakeHuman base
+mesh, morph targets, standard bind weights, skins, hair, brows, lashes,
+eyes, teeth, clothing and shoes. Only the data assets are incorporated.
+https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data
+https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Piedmont Island residents are fictional. Character combinations,
+island apparel designs, gestures and conversations were created for the game.
+
 Three.js runtime and add-ons
 https://threejs.org/
 

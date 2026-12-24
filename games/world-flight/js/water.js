@@ -81,7 +81,15 @@ export const WATER_WAVES = /* glsl */`
       vec4 c = wLay( 1.0, gq, 27.0, 0.956, -0.292, wdx, wdy ), d = wLay( 1.0, gq + 11.0, 43.7, 0.754, 0.656, wdx, wdy );
       vec2 lo = a.xy * wW.x + b.xy * wW.y, hi = ( c.xy + d.xy * 0.75 ) * 0.80 * mix( 0.32, 1.0, wOpen );
       wHigh = ( a.z * wW.x + b.z * wW.y ) * uWaveK.x; float vLo = max( a.w * wW.x * wW.x + b.w * wW.y * wW.y, 0.0 ), vHi = max( c.w + 0.56 * d.w, 0.0 ) * 0.64 * mix( 0.1, 1.0, wOpen );
-      vec2 s = ( lo * wOpen + hi ) * wG; wVar = max( ( vLo * wOpen * wOpen + vHi ) * wG * wG - dot( s, s ), 0.0 ) + 0.0006 + ( 0.0012 + 0.014 * uSea ) * wOpen * wG * ( 0.35 + 0.65 * smoothstep( 20.0, 400.0, gDist ) );
+      // The swell: long low waves from weather somewhere else, under and across the wind's own, in groups that come and go.
+      // Its three lengths share no measure with the squares above, so the squares do not show through as one cloth.
+      float wSw = wOpen * smoothstep( 0.5, 1.0, gOpen ) * ( 1.0 - smoothstep( 12.0, 45.0, length( wdx ) + length( wdy ) ) ); vec2 wSl = vec2( 0.0 );
+      if ( wSw > 0.0 ) {
+        vec2 wD = mat2( 0.545, 0.839, - 0.839, 0.545 ) * uWaveK.zw, wE = mat2( 0.921, - 0.390, 0.390, 0.921 ) * uWaveK.zw, wF = mat2( 0.848, 0.530, - 0.530, 0.848 ) * wD; float wBn = 4.0 * apNoise( gq * 0.0068 - 9.0 ); vec2 wGr = 0.35 + 1.3 * vec2( apNoise( gq * 0.0016 + 7.0 ), apNoise( gq * 0.0019 - 23.0 ) );
+        wSl = wD * cos( dot( gq, wD ) * 0.0352 - uTime * 0.588 + wB.x * 11.0 + wBn ) * wGr.x + wE * cos( dot( gq, wE ) * 0.0517 - uTime * 0.712 + wB.y * 13.0 - wBn ) * wGr.y + wF * cos( dot( gq, wF ) * 0.0271 - uTime * 0.516 + 1.4 * wBn ) * ( 1.6 - wGr.x );
+        wSl *= wSw * ( 0.010 + 0.022 * uSea );
+      }
+      vec2 s = ( lo * wOpen + hi ) * wG; wVar = max( ( vLo * wOpen * wOpen + vHi ) * wG * wG - dot( s, s ), 0.0 ) + 0.0004 + ( 0.0008 + 0.0085 * uSea ) * wOpen * wG * ( 0.22 + 0.78 * smoothstep( 40.0, 900.0, gDist ) ); s += wSl;
       // (what leans more from one dot to the next than the eye can part is roughness too: else the edge of the sun's path is a comb)
       vec2 wDs = min( abs( dFdx( s ) ) + abs( dFdy( s ) ), vec2( 0.25 ) ); wVar += 0.35 * dot( wDs, wDs );
       wN = normalize( vec3( - s.x, 1.0, - s.y ) );
@@ -90,13 +98,13 @@ export const WATER_WAVES = /* glsl */`
 // and strings, and a paler patch where a crest broke three seconds ago.
 export const WATER_FOAM = /* glsl */`
     if ( gWater > 0.01 ) {
-      float wWind = smoothstep( 0.42, 1.0, uSea ) * wOpen;
+      float wWind = smoothstep( 0.40, 0.98, uSea ) * wOpen;
       if ( wWind > 0.0 && gDist < 6000.0 ) {
         float wPx = length( fwidth( gq ) ), wSeen = ( 1.0 - smoothstep( 0.8, 2.4, wPx ) ) * gWater;
         if ( wSeen > 0.0 ) {
           float wt = uTime, wGust = apNoise( gq * 0.0042 + vec2( wt * 0.011, - wt * 0.007 ) ), w0 = 0.68 + 0.115 * wHigh;
           float wLace = apFbm( gq * 1.25 + vec2( wt * 0.33, wt * 0.09 ) ), wRag = wLace * 0.7 + apNoise( gq * 7.3 - vec2( 0.0, wt * 0.8 ) ) * 0.3;
-          float wTh = mix( 1.10, 0.95, wWind ) - 0.09 * ( wGust - 0.5 ), wOver = w0 + 0.24 * ( wLace - 0.47 ) - wTh;
+          float wTh = mix( 1.085, 0.94, wWind ) - 0.09 * ( wGust - 0.5 ), wOver = w0 + 0.24 * ( wLace - 0.47 ) - wTh;
           float wFoam = smoothstep( 0.0, 0.05, wOver ) * smoothstep( 0.34, 0.54, wRag + 1.6 * wOver );
           vec2 wp = gq + uWaveK.zw * uWaveK.y, wdx = dFdx( gq ), wdy = dFdy( gq ); float wWas = 0.68 + 0.115 * 0.80 * uWaveK.x * ( wLay( 0.0, wp, 260.0, 1.0, 0.0, wdx, wdy ).z + 0.75 * wLay( 0.0, wp + 77.0, 421.0, 0.921, 0.389, wdx, wdy ).z );
           float wSpent = smoothstep( - 0.03, 0.09, wWas + 0.24 * ( wLace - 0.47 ) - wTh ) * smoothstep( 0.30, 0.62, wRag ) * 0.7;
@@ -124,6 +132,11 @@ export const WATER_FINAL = /* glsl */`
       vec3 wR = reflect( - wV, wN ); wR.y = abs( wR.y ) + wS * 1.1 * ( 1.0 - wR.y * wR.y ) + 0.015; wR = normalize( wR );
       vec3 wSky = apSky( wR );
       vec3 wBody = ( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse ) * ( 1.0 - wFresnel );
-      vec3 wOut = wBody + wSky * wFresnel * ( 1.0 - wFoamK ) + reflectedLight.directSpecular * ( 1.0 - wFoamK );
+      // The sun's own glitter. Averaged over a dot of the picture it came out as one white sheet; it is thousands of small
+      // mirrors, most dark at any instant. Near by, the crests that lean right keep it and the hollows let it go; and what is
+      // brighter than white is held back, so the path has a middle and edges.
+      vec3 wGl = reflectedLight.directSpecular; { float wM = max( wGl.r, max( wGl.g, wGl.b ) ), wTw = apHash( floor( gq * 9.0 ) + floor( uTime * 7.0 + 8.0 * apHash( floor( gq * 9.0 ) ) ) * 0.37 ), wNr = 1.0 - smoothstep( 25.0, 160.0, gDist );
+        wGl *= mix( 1.0, 0.25 + 3.4 * wTw * wTw * wTw * wTw * wTw, 0.75 * wNr ) * 2.4 / ( 2.4 + wM ); }
+      vec3 wOut = wBody + wSky * wFresnel * ( 1.0 - wFoamK ) + wGl * ( 1.0 - wFoamK );
       gl_FragColor.rgb = mix( gl_FragColor.rgb, wOut, gWater );
     }`;

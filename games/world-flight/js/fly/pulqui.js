@@ -778,7 +778,7 @@ class PulquiModel {
           r.key === 'attitude' ? bank : -D*(r.start+r.sweep*clamp((read[r.key] || 0)/r.max+r.zero));
         a.quaternion.copy(r.q).multiply(column.setFromAxisAngle(r.axis,angle));
       } else if (r.kind === 'control') {
-        const val = r.key==='brake' ? c.brake : r.key==='flap' && f ? f.flapSet/f.spec.flap.steps :
+        const val = r.key==='brake' ? c.brake : r.key==='flap' && f?.spec.flap ? f.flapSet/f.spec.flap.steps :
           r.key==='gear' && f ? +f.gearDown : sw?.[r.key] ?? ctl[r.key] ?? on;
         a.quaternion.copy(r.q);
         switch (r.motion) {
@@ -848,9 +848,9 @@ export async function loadPulqui(jet, level = 'hi', onProgress, base = './assets
   const model = new PulquiModel(man,jet);
   // The light model is wanted at once and comes while the page is still loading; the full one while it is being looked at.
   let since = performance.now();
-  const slice = level === 'hi' ? 7 : 60;
+  const calm = level === 'hi' || jet.hold, slice = calm ? 7 : 60;           // (hold: it comes after the title, app.js bringLot)
   for (const _ of model.assemble(src, maps)) if (performance.now()-since > slice) {
-    await new Promise(r => setTimeout(r, level === 'hi' ? 8 : 0)); since = performance.now();
+    await new Promise(r => setTimeout(r, calm ? 8 : 0)); since = performance.now();
   }
   jet.addModel(key, model);
   return key;

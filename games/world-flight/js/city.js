@@ -14,6 +14,7 @@ import { photoUrl } from './net.js';
 import { skylinesNear } from './skylines.js';
 import { SHARED, BOX, POST, styleTexture, bodyMaterial, shadowMaterial, heightMaterial, kitMaterial, kitShadowMaterial, loadSkins } from './facade.js';
 import { rimReady, rimMesh, maskMesh } from './rim.js';
+import { inRuns, viewIn } from './fly/runs.js';
 
 const DEEP = 13;                   // the zoom of the ground's tiles from which its heights get no finer
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
@@ -21,11 +22,12 @@ const FOCAL = 960;                 // pixels per radian-ish on the 1000-pixel sc
 const BZ = 14;                     // the zoom buildings are read at (the deepest the map tiles go)
 const LEAST = [0, 6, 13, 26, 52];  // how big (metres, as seen from the air) the smallest building in each version of a square is
 const LO = -60, RANGE = 1200;      // the heights fly/roofs.js reads back (metres)
+const _view = new THREE.Frustum(), _box = new THREE.Box3();
 
 export class OsmCity {
-  constructor({ maps, camera, renderer = null, px = 6, far = 9000, full = true, kit = 700, skin = 512, aniso = 8, shadows = true, fill = true, sky = 0, most = 200, onChange = () => {}, perFrame = () => 2, jobs = 5 }) {
-    this.maps = maps; this.camera = camera; this.onChange = onChange; this.castShadows = shadows;
-    this.px = px; this.detail = 1; this.near = 0; this.reach = this.reach0 = far; this.full = full; this.kitReach = kit; this.perFrame = perFrame; this.jobs = jobs; this.skin = skin; this.aniso = aniso; this.fill = fill; this.sky = sky; this.round = 0; this.most = most * 1e6; this.thrift = 1;
+  constructor({ maps, camera, renderer = null, px = 6, far = 9000, full = true, kit = 700, skin = 512, aniso = 8, shadows = true, fill = true, sky = 0, most = 200, onChange = () => {}, perFrame = () => 2, jobs = 5, cells = 1 }) {
+    this.maps = maps; this.camera = camera; this.renderer = renderer; this.onChange = onChange; this.castShadows = shadows;
+    this.px = px; this.detail = 1; this.near = 0; this.reach = this.reach0 = far; this.full = full; this.kitReach = kit; this.perFrame = perFrame; this.jobs = jobs; this.skin = skin; this.aniso = aniso; this.fill = fill; this.sky = sky; this.round = 0; this.most = most * 1e6; this.thrift = 1; this.cells = cells;
     this.group = new THREE.Group(); this.group.name = 'city'; this.group.matrixAutoUpdate = false;
     this.madeUp = new THREE.Group(); this.madeUp.name = 'where filled-in buildings stand'; this.madeUp.matrixAutoUpdate = false; this.onMade = null;         // for the trees: whoever sets onMade shows madeUp in the picture they read (rim.js)
     this.sets = []; this.bridges = null;                // (names the streamed city of Tokyo Flight has; nothing here)
@@ -171,7 +173,9 @@ export class OsmCity {
   }
 
   show({ t, v, b, zoom, lo, hi }) {
+    this.counted = null;
     const g = new THREE.BufferGeometry(), free = function () { this.array = null; }, at = (name, a, k) => { const q = new THREE.BufferAttribute(a, k); q.onUpload(free); g.setAttribute(name, q); return a.byteLength; };
+    const split = this.cells > 1 && v < 3 && b.count > 60 ? this.divide(t, b) : null;
     let bytes = at('aPos', b.a, 4) + at('aNor', b.b, 4) + at('aSty', b.c, 2) + b.style.byteLength + b.index.byteLength; const index = new THREE.BufferAttribute(b.index, 1); index.onUpload(free); g.setIndex(index);
     const first = !t.body, age = { value: first ? 0 : 1 }, tex = styleTexture(b.style, b.styleW, b.styleH), mesh = new THREE.Mesh(g, bodyMaterial(tex, age, this.full));
     if (first) this.young.push(age);
@@ -179,10 +183,33 @@ export class OsmCity {
     if (t.body) this.unload(t); else { this.stats.tiles++; }
     t.body = { mesh, tex, age, b, bytes, drawn: -1, count: b.count, height: null, seat: null, made: null }; t.band = v; t.zoom = zoom;
     this.bounds(t, lo, hi); frameAt(t.latC, t.lonC, 0, mesh.matrix); mesh.matrixWorld.copy(mesh.matrix);
+    if (split) { t.body.lots = split; mesh.userData.indexBytes = b.index.BYTES_PER_ELEMENT; this.parts(mesh, split); }
     this.group.add(mesh); this.stats.bytes += bytes; this.stats.all += b.count;
     if (this.onMade && b.made?.length) { this.madeUp.add((t.body.made = maskMesh(b.made, mesh.matrix))); this.onMade(); }
     for (const k of ['a', 'b', 'c', 'index', 'made']) b[k] = null;              // (the card has them; the style table is kept, for the ground under it changes)
     if (t.kit && v > 0) this.dropKit(t); else if (t.kit) this.dressKit(t);
+  }
+  // For phones: a square whose buildings are listed part by part, the largest first in each. Then what is behind the
+  // camera is not drawn, and a far corner of a near square only with what is large enough there.
+  divide(t, b) {
+    const n = this.cells, of = Array.from({ length: n * n }, () => []), A = b.a, I = b.index;
+    for (let i = 0; i < b.count; i++) { const x = clamp(Math.floor((b.spot[i * 3] / t.wx + 0.5) * n), 0, n - 1), z = clamp(Math.floor((b.spot[i * 3 + 1] / t.wz + 0.5) * n), 0, n - 1); of[z * n + x].push(i); }
+    const index = new I.constructor(I.length), lots = []; let at = 0;
+    for (const list of of) {
+      if (!list.length) continue; const lot = { from: at, count: 0, scores: new Float32Array(list.length), ends: new Uint32Array(list.length), box: new THREE.Box3() }; let x0 = 32767, x1 = -32768, z0 = 32767, z1 = -32768;
+      list.forEach((i, k) => {
+        const a = i ? b.ends[i - 1] : 0, e = b.ends[i]; index.set(I.subarray(a, e), at); at += e - a; lot.scores[k] = b.scores[i]; lot.ends[k] = at;
+        for (let q = a; q < e; q++) { const v = I[q] * 4, x = A[v], z = A[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      });
+      lot.box.min.set(x0 * 0.04, 0, z0 * 0.04); lot.box.max.set(x1 * 0.04, 0, z1 * 0.04); lots.push(lot);
+    }
+    b.index = index; return lots;
+  }
+  parts(mesh, lots) {
+    inRuns(mesh, (add, cam, g) => {
+      if (mesh.userData.whole) return false; viewIn(_view, cam, mesh.matrixWorld); const y = g.boundingBox;
+      for (const l of lots) { if (!l.count) continue; _box.copy(l.box); _box.min.y = y.min.y; _box.max.y = y.max.y; if (_view.intersectsBox(_box)) add(l.from, l.count); }
+    });
   }
   bounds(t, lo, hi) {
     const { mesh, b } = t.body, g = mesh.geometry; g.boundingBox = new THREE.Box3(new THREE.Vector3(b.lo[0], b.lo[1] + lo - 3, b.lo[2]), new THREE.Vector3(b.hi[0], b.hi[1] + hi, b.hi[2])); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere()); t.lo = lo; t.hi = hi;
@@ -198,7 +225,7 @@ export class OsmCity {
     }
     const r = this.moving; if (r.t.body !== r.body) { this.moving = null; return; }
     if (!this.stand(r, now + 0.7)) return;
-    this.moving = null; r.t.wait = r.zoom > r.t.zoom ? 500 : Math.min((r.t.wait || 500) * 2, 16000); r.t.again = now + r.t.wait; r.t.zoom = r.zoom; r.body.tex.needsUpdate = true; this.bounds(r.t, r.lo, r.hi); this.onChange();
+    this.moving = null; r.t.wait = r.zoom > r.t.zoom ? 500 : Math.min((r.t.wait || 500) * 2, 16000); r.t.again = now + r.t.wait; r.t.zoom = r.zoom; r.body.tex.needsUpdate = true; this.counted = null; this.bounds(r.t, r.lo, r.hi); this.onChange();
   }
 
   unload(t) { const o = t.body; if (o.made) { this.madeUp.remove(o.made); o.made.geometry.dispose(); this.onMade?.(); } this.group.remove(o.mesh); o.mesh.geometry.dispose(); o.tex.dispose(); o.mesh.material.dispose(); o.mesh.customDepthMaterial.dispose(); o.height?.dispose(); this.stats.bytes -= o.bytes; this.stats.all -= o.count; t.body = null; }
@@ -221,6 +248,16 @@ export class OsmCity {
   // the shade at the foot of the walls (its arrays are kept: a square stood anew on finer ground lays it again)
   layRim(t, k) { const K = k.K; k.rim = rimMesh(K.rim.slice(), K.rimIndex.slice(), t.body.mesh.matrix, t.body.mesh.geometry.boundingSphere, SHARED.uGrow); this.group.add(k.rim); this.stats.bytes += k.rim.userData.bytes; }
   dropKit(t) { if (t.kit) this.bareKit(t.kit); t.kit = null; t.kitAsked = false; }
+  // The paint of the small parts is built beside the running picture, as soon as the first town is near; until it is
+  // ready they are not laid. (Built by the first draw that needed it, it stopped the page for 0.7 s.) One mesh is kept
+  // for good: with the last town out of reach the paint would be let go, and the next town would stop the page again.
+  readyPaint() {
+    this.paint = false; const done = () => { this.paint = true; }, scene = this.group.parent; if (!this.renderer || !scene?.isScene) { done(); return; }
+    const g = new THREE.InstancedBufferGeometry(), four = (name, A, norm) => g.setAttribute(name, new THREE.InstancedBufferAttribute(new A(4), 4, norm)); g.index = BOX.index; g.setAttribute('position', BOX.attributes.position); g.setAttribute('normal', BOX.attributes.normal);
+    four('iA', Float32Array, false); four('iB', Float32Array, false); four('iC', Uint8Array, true); four('iD', Int8Array, false); g.instanceCount = 0;
+    const m = this.keeper = new THREE.Mesh(g, kitMaterial(new THREE.DataTexture(new Uint8Array(4), 1, 1), { value: 0 })); m.receiveShadow = true;
+    this.renderer.compileAsync(m, this.camera, scene).catch((e) => console.warn('precompile', e)).then(done);
+  }
   lay(t, k, b) {
     const base = b.round ? POST : BOX, g = new THREE.InstancedBufferGeometry(), K = k.K, at = (name, a, norm) => { const q = new THREE.InstancedBufferAttribute(a.slice(b.from * 4, (b.from + b.n) * 4), 4, norm); q.onUpload(function () { this.array = null; }); g.setAttribute(name, q); };
     g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('normal', base.attributes.normal); at('iA', K.a, false); at('iB', K.b, false); at('iC', K.c, true); at('iD', K.d, false); g.instanceCount = 0;
@@ -233,8 +270,20 @@ export class OsmCity {
   // ground, the nearest first: the ground costs the card the most of all, and what stands in front of it saves that.
   cut(cam) {
     const k = this.k, kk = SHARED.uGrow.value.z, R = this.kitReach; let n = 0, bits = 0, laid = 0;
+    // (a few metres further on it would come out the same: a phone saves itself the counting)
+    if (this.cells > 1) { const L = this.counted; if (L && Math.abs(k / L[3] - 1) < 0.01 && Math.hypot(cam.x - L[0], cam.y - L[1], cam.z - L[2]) < 6) return; this.counted = [cam.x, cam.y, cam.z, k]; }
     for (const t of this.tiles.values()) {
       const o = t.body; if (!o) continue;
+      if (o.lots) {
+        const lx = cam.x - t.c.x, lz = cam.z - t.c.z, up = Math.max(cam.y - t.c.y - (t.hi || 0) - 60, 0); let near = 1e9, some = 0;
+        for (const l of o.lots) {
+          const B = l.box, d = Math.hypot(Math.max(B.min.x - lx, lx - B.max.x, 0), Math.max(B.min.z - lz, lz - B.max.z, 0), up), min = d * k, S = l.scores; if (d < near) near = d;
+          let p = 0, q = S.length; while (p < q) { const mid = (p + q) >> 1; if (S[mid] >= min) p = mid + 1; else q = mid; }
+          l.count = p ? l.ends[p - 1] - l.from : 0; some += p;
+        }
+        o.mesh.renderOrder = -1 + Math.min(near, 90000) * 1e-5; o.mesh.visible = some > 0; n += some;
+        continue;
+      }
       const d = Math.hypot(this.away(t, cam), Math.max(cam.y - t.c.y - (t.hi || 0) - 60, 0)), min = d * k, sc = o.b.scores;
       let lo = 0, hi = o.count;                     // how many are at least `min` (they are in falling order)
       while (lo < hi) { const mid = (lo + hi) >> 1; if (sc[mid] >= min) lo = mid + 1; else hi = mid; }
@@ -242,6 +291,7 @@ export class OsmCity {
       if (lo !== o.drawn) { o.drawn = lo; o.mesh.visible = lo > 0; o.mesh.geometry.setDrawRange(0, lo ? o.b.ends[lo - 1] : 0); }
       n += lo;
       if (!this.full || t.band !== 0) continue;
+      if (d < R + 1500 && this.paint === undefined) this.readyPaint();
       if (d < R + 250 && !t.kitAsked && this.busy < this.jobs + 1) this.askKit(t); else if (d > R + 900 && t.kitAsked) this.dropKit(t);
       if (!t.kit?.body) continue;
       if (t.kit.K.rim.length && rimReady()) { if (!t.kit.rim && d < R && !laid) { laid++; this.layRim(t, t.kit); } if (t.kit.rim) t.kit.rim.visible = d < R; }
@@ -249,7 +299,7 @@ export class OsmCity {
       for (const b of t.kit.bins) {
         const e = Math.hypot(Math.max(Math.hypot(lx - b.x, lz - b.z) - b.r, 0), Math.max(cam.y - t.c.y - t.hi - b.y1, 0));
         if (e > R) { if (e > R * 1.35 && b.mesh) this.lift(t.kit, b); else if (b.mesh) b.mesh.visible = false; continue; }
-        if (!b.mesh) { if (laid > 2) continue; laid++; this.lay(t, t.kit, b); this.onChange(); }
+        if (!b.mesh) { if (laid > 2 || !this.paint) continue; laid++; this.lay(t, t.kit, b); this.onChange(); }
         const S = t.kit.K.size, m = e * kk; let p = b.from, q = b.from + b.n; while (p < q) { const h = (p + q) >> 1; if (S[h] >= m) p = h + 1; else q = h; }
         const c = p - b.from; b.mesh.renderOrder = o.mesh.renderOrder; b.mesh.visible = c > 0; b.mesh.geometry.instanceCount = c; bits += c;
       }
@@ -261,6 +311,7 @@ export class OsmCity {
   heights(on) {
     for (const t of this.tiles.values()) {
       const o = t.body; if (!o) continue;
+      if (o.lots) { o.mesh.userData.whole = on; if (on) o.mesh.geometry.setDrawRange(0, Infinity); }
       if (on) { o.look = o.mesh.material; o.mesh.material = o.height ??= heightMaterial(o.tex, o.age, LO, RANGE); } else if (o.look) { o.mesh.material = o.look; o.look = null; }
       if (t.kit?.rim) { const m = t.kit.rim; if (on) { m.userData.was = m.visible; m.visible = false; } else if (m.userData.was !== undefined) { m.visible = m.userData.was; m.userData.was = undefined; } }
       if (t.kit) for (const b of t.kit.bins) if (b.mesh) { if (on) { b.was = b.mesh.visible; b.mesh.visible = false; } else if (b.was !== undefined) { b.mesh.visible = b.was; b.was = undefined; } }

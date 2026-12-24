@@ -176,7 +176,8 @@ export class Effects {
         gl_FragColor = vec4( c, smoothstep( 0.0, 0.10, s ) ); }` }));
     this.hazeScene.add(this.hotS.mesh);
     this.model = null; this.fit = null; this.last = new THREE.Vector3(); this.had = false; this.vel = new THREE.Vector3(); this.acc = 0;
-    this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._aft = new THREE.Vector3(); this._up = new THREE.Vector3(); this._w = new THREE.Vector3();
+    this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._aft = new THREE.Vector3(); this._up = new THREE.Vector3(); this._w = new THREE.Vector3(); this._w2 = new THREE.Vector3();
+    this.soot = null;                                  // the YB-49's black smoke (js/yb/smoke.js), once that aircraft is here
     this.burst = []; this.nosed = true; this.paved = true;
   }
 
@@ -184,7 +185,7 @@ export class Effects {
   // plumes, bank and cone made for it (they are its children, drawn with it).
   fitTo(m) {
     if (m.fx) return m.fx;
-    const sr71 = m.model.name.startsWith('sr71'), pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], sr71, ad1, pulqui };
+    const sr71 = m.model.name.startsWith('sr71'), yb49 = m.model.name.startsWith('yb49'), pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], sr71, ad1, pulqui, yb49 };
     const wing = []; let pipe = [];
     m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy) return; if (pulqui ? o.name === 'Pulqui:wing' : ad1 ? o.name === 'AD1Wing:wing' : o.name === 'KatyPaintWing') wing.unshift(o); else if (ad1 && /^AD1White:(wing|ail_|flap_)/.test(o.name)) wing.push(o); if (o.name === 'AD1Bronze') pipe.push(o); });
     if (sr71) {
@@ -192,15 +193,21 @@ export class Effects {
         F.nozzles.push({p:new THREE.Vector3(29.827,s*4.217,.451),r:.682});
         F.tips.push({mesh:m.model,p:new THREE.Vector3(28.876,s*8.43,.106)});
       }
+    } else if (yb49) {
+      // eight pipes, port outer first; a pair of tyres on each main leg
+      for (let i = 0; i < 8; i++) { const k = i < 4 ? i : 7 - i; F.nozzles.push({ p: new THREE.Vector3(13.57 - (k ? .05 + .2 * k : 0), (i < 4 ? -1 : 1) * (10.662 - 1.0033 * k), .27 - .02 * k), r: .2125 }); }
+      for (const s of [-1, 1]) F.tips.push({ mesh: m.model, p: new THREE.Vector3(16.17, s * 26.21, .61) });
     } else if (ad1) {
       for (const o of pipe) { const p = o.geometry.attributes.position; for (const sgn of [-1, 1]) { let x = -1e9, y = 0, z0 = 1e9, z1 = -1e9, n = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) * sgn > 0) { x = Math.max(x, p.getX(i)); y += p.getY(i); z0 = Math.min(z0, p.getZ(i)); z1 = Math.max(z1, p.getZ(i)); n++; } if (n) F.nozzles.push({ p: new THREE.Vector3(x, y / n, (z0 + z1) / 2), r: (z1 - z0) / 2 }); } }
     } else if (pulqui) F.nozzles.push({ p: new THREE.Vector3(4.278, 0, .09), r: .238125 });
     else F.nozzles.push({ p: new THREE.Vector3(4.60, 0, 1.198), r: 0.073 });
-    for (const k of ['wheel_L', 'wheel_R', 'wheel_N']) if (m.parts[k]) F.wheels.push({ part: m.parts[k], r: m.parts[k].radius || 0.15, nose: k === 'wheel_N' });
+    // (three.js reads `pivot` of an object itself as the point it turns about: a wheel that names itself there stands nowhere)
+    const own = (p) => { if (p.pivot !== p) return p; p.pivot = null; return { pivot: p, radius: p.radius }; };
+    for (const k of ['wheel_L', 'wheel_R', 'wheel_N']) if (m.parts[k]) F.wheels.push({ part: own(m.parts[k]), r: m.parts[k].radius || 0.15, nose: k === 'wheel_N', pair: yb49 && k !== 'wheel_N' ? .42 : 0 });
     if (wing.length) { const S = buildSheet(wing, this.U, this.fine); if (S) { F.sheet = S.mesh; F.sheetU = S.uniforms; F.tips = S.tips; } }
-    const C = COLLAR[sr71 ? 'sr71' : pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar);
+    if (!yb49) { const C = COLLAR[sr71 ? 'sr71' : pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar); }        // (a wing has no body for a cone to stand round)
     // The Nene uses one depth-tested refractive volume in both scenes.
-    if (!pulqui && !sr71) for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
+    if (!pulqui && !sr71 && !yb49) for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
     for (const o of [F.sheet, F.collar, ...F.plumes]) if (o) { o.layers.set(1); o.visible = false; }
     this.fits.push(F);
     return (m.fx = F);
@@ -232,15 +239,20 @@ export class Effects {
       want.collar=X.fast??Math.exp(-(((mach-1.01)/.074)**2))*.68*damp;
       want.tip*=sstep(1.24,1.94,g)*(1-sstep(1,1.49,mach));
     }
+    if (F.yb49) { want.tip = sstep(1.3, 2.05, g) * q * damp; want.collar = 0; }           // it is built for small loads: two g is a hard pull
     for (const k in want) this.amt[k] += (want[k] - this.amt[k]) * (1 - Math.exp(-dt / (want[k] > this.amt[k] ? 0.18 : 0.42)));
     if (F.sheet) { F.sheet.visible = this.amt.wing > 0.01; F.sheetU.uAmt.value = this.amt.wing; F.sheetU.uFlow.value = (F.sheetU.uFlow.value + dt * clamp(speed, 20, 200) * 0.09) % 4000; }
     const flick = 0.88 + 0.12 * Math.sin(this.t * 23) * Math.sin(this.t * 13.7);
-    F.collar.visible = this.amt.collar > 0.01; F.collarU.uAmt.value = this.amt.collar * flick; F.collarU.uFlow.value = (F.collarU.uFlow.value + dt * 6) % 4000;
+    if (F.collar) F.collar.visible = this.amt.collar > 0.01, F.collarU.uAmt.value = this.amt.collar * flick, F.collarU.uFlow.value = (F.collarU.uFlow.value + dt * 6) % 4000;
     const cam = S.camera ? S.camera.position : here;
     for (let i = 0; i < 2; i++) { const T = F.tips[i]; if (T) { T.mesh.updateWorldMatrix(true, false, true); this.threads[i].update(dt, this._b.copy(T.p).applyMatrix4(T.mesh.matrixWorld), this.amt.tip, wind, cam); } }
     // ---- the gas that can be seen: only with the engine well up, bright in the dark and faint by day
     const engines=X.spool===undefined?S.plant?.engines:null;
     const daylight=.07+.93*Math.pow(S.night??0,.7);
+    if (F.yb49 && engines) {
+      for (let i = 0; i < 8; i++) J.uPipes.value[i] = engines[i].lit ? (.1 + .9 * Math.pow(sstep(.5, 1, engines[i].n), 1.4)) * daylight : 0;        // its pipes redden inside, each for itself, a dull red that daylight drowns; its gas is too cool to be seen, but it smokes
+    }
+    this.soot?.tick(dt, { M, engines: F.yb49 && J.root.visible ? engines : null, wind, speed, onGround: S.onGround, floor: S.floor });
     if(m.uPodHeat){
       const hot=e=>e.lit?heatOf(e.power):0;
       if(engines?.length===2)m.uPodHeat.value.set(hot(engines[0]),hot(engines[1]));
@@ -255,9 +267,9 @@ export class Effects {
     const hotLife = 0.26 + 0.55 * (1 - sstep(10, 70, speed));
     this.flow.copy(aft).multiplyScalar(60).sub(this.vel).normalize();
     if (!F.pulqui && this.hazeOn && J.root.visible) {
-      const rate = 64; this.acc += dt * rate; const nNew = Math.floor(this.acc); this.acc -= nNew;
-      for (const Z of F.nozzles) {
-        const engine=engines?.[+(Z.p.y>0)];
+      const rate = F.yb49 ? 26 : 64; this.acc += dt * rate; const nNew = Math.floor(this.acc); this.acc -= nNew;
+      for (const [i, Z] of F.nozzles.entries()) {
+        const engine=engines?.[F.yb49?i:+(Z.p.y>0)];
         if(engine&&!engine.lit)continue;
         const rpm=engine?.power??spool, heat=.3+.7*rpm, ve=70+190*rpm;
         const p0 = this._b.copy(Z.p).applyMatrix4(M);
@@ -273,12 +285,12 @@ export class Effects {
     this.hotS.end();
     // ---- smoke: the wheels' first skid, the nose wheel's a moment after, and hard braking
     const gs = Math.hypot(this.vel.x, this.vel.z);
-    const puff = (W, n, amount) => { const c = W.part.pivot.getWorldPosition(this._b).addScaledVector(up, -W.r * 0.9);
-      for (let k = 0; k < n; k++) this.smoke.push({ p: c.clone().addScaledVector(this.vel, -Math.random() * dt), v: new THREE.Vector3(this.vel.x * 0.22 + (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 1.6, this.vel.z * 0.22 + (Math.random() - 0.5) * 2.4),
-        age: 0, life: 1.5 + Math.random() * 1.6, s0: 0.16 + 0.14 * Math.random(), grow: (0.55 + 0.6 * Math.random()) * (0.7 + 0.4 * amount), a: (0.13 + 0.12 * Math.random()) * Math.min(amount, 1.3), seed: Math.random() + (this.paved ? 0 : 2) }); };
+    const puff = (W, n, amount) => { const c = W.part.pivot.getWorldPosition(this._b).addScaledVector(up, -W.r * 0.9), side = W.pair ? this._w2.set(0, 1, 0).transformDirection(M).multiplyScalar(W.pair) : null, big = W.pair ? 1.8 : 1;      // (a big tyre leaves a big cloud)
+      for (let k = 0; k < n; k++) this.smoke.push({ p: (side ? c.clone().addScaledVector(side, Math.random() < .5 ? -1 : 1) : c.clone()).addScaledVector(this.vel, -Math.random() * dt), v: new THREE.Vector3(this.vel.x * 0.22 + (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 1.6, this.vel.z * 0.22 + (Math.random() - 0.5) * 2.4),
+        age: 0, life: 1.5 + Math.random() * 1.6, s0: (0.16 + 0.14 * Math.random()) * big, grow: (0.55 + 0.6 * Math.random()) * (0.7 + 0.4 * amount) * big, a: (0.13 + 0.12 * Math.random()) * Math.min(amount, 1.3) * (W.pair ? .5 : 1), seed: Math.random() + (this.paved ? 0 : 2) }); };
     for (let i = this.burst.length - 1; i >= 0; i--) { const B = this.burst[i]; B.t -= dt; if (B.wait > 0) { B.wait -= dt; continue; }
-      B.acc += dt * 80 * B.amount; const n = Math.floor(B.acc); B.acc -= n; if (n && S.onGround !== false) puff(B.W, n, B.amount); if (B.t <= 0) this.burst.splice(i, 1); }
-    if (S.onGround && !this.nosed && (S.pitch ?? 0) < 2.0) { this.nosed = true; const W = F.wheels.find((w) => w.nose); if (W && gs > 12) this.burst.push({ W, t: 0.16, acc: 0, wait: 0, amount: clamp(gs / 70, 0.25, 0.7) }); }
+      B.acc += dt * 80 * B.amount * (B.W.pair ? 2 : 1); const n = Math.floor(B.acc); B.acc -= n; if (n && S.onGround !== false) puff(B.W, n, B.amount); if (B.t <= 0) this.burst.splice(i, 1); }
+    if (S.onGround && !this.nosed && (S.pitch ?? 0) < (F.yb49 ? 3.6 : 2.0)) { this.nosed = true; const W = F.wheels.find((w) => w.nose); if (W && gs > 12) this.burst.push({ W, t: 0.16, acc: 0, wait: 0, amount: clamp(gs / 70, 0.25, 0.7) }); }
     if (S.onGround && this.paved && (S.brake ?? 0) > 0.8 && gs > 22) { this.brakeAcc = (this.brakeAcc || 0) + dt * 16; if (this.brakeAcc >= 1) { this.brakeAcc -= 1; for (const W of F.wheels) if (!W.nose) puff(W, 1, 0.35); } }
     this.smokeS.begin();
     for (let i = this.smoke.length - 1; i >= 0; i--) { const s = this.smoke[i]; s.age += dt;
@@ -303,9 +315,9 @@ export class Effects {
     this.nosed = false;
   }
   clear() { if (this.fit) for (const o of [this.fit.sheet, this.fit.collar, ...this.fit.plumes]) if (o) o.visible = false;
-    this.hot.length = 0; this.smoke.length = 0; this.burst.length = 0; for (const t of this.threads) t.clear(); this.amt.wing = this.amt.tip = this.amt.collar = 0; this.had = false; this.nosed = true; }
+    this.hot.length = 0; this.smoke.length = 0; this.burst.length = 0; for (const t of this.threads) t.clear(); this.amt.wing = this.amt.tip = this.amt.collar = 0; this.had = false; this.nosed = true; this.soot?.clear(); }
   // the world's origin has been moved (M takes old places to new)
-  rebase(M) { for (const h of this.hot) h.p.applyMatrix4(M); for (const s of this.smoke) s.p.applyMatrix4(M); for (const t of this.threads) t.shift(M); this.last.applyMatrix4(M); }
+  rebase(M) { for (const h of this.hot) h.p.applyMatrix4(M); for (const s of this.smoke) s.p.applyMatrix4(M); for (const t of this.threads) t.shift(M); this.last.applyMatrix4(M); this.soot?.rebase(M); }
   setLight(r, g, b, sunView) { this.light.set(r, g, b); if (sunView) this.sunV.copy(sunView); }
 
   // After the aircraft has been drawn (same camera, depth still there): the smoke and threads, then the heat, which
@@ -324,7 +336,7 @@ export class Effects {
     const mask = camera.layers.mask, auto = renderer.autoClear; camera.layers.enableAll(); renderer.autoClear = false;
     renderer.getDrawingBufferSize(this._v2); const W = this._v2.x, H = this._v2.y;
     this.U.uPxScale.value = 0.5 * H * camera.projectionMatrix.elements[5];
-    if (this.smokeS.n || this.threads[0].mesh.visible || this.threads[1].mesh.visible) renderer.render(this.scene, camera);
+    if (this.smokeS.n || this.soot?.mesh.visible || this.threads[0].mesh.visible || this.threads[1].mesh.visible) renderer.render(this.scene, camera);
     if (this.hazeOn && this.hotS.n && renderer.getRenderTarget() === null) {
       // the rectangle of the screen the parcels fall in, no larger than the copy
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, any = false; const v = this._a, P = this.hotS.pos, Q = this.hotS.par;

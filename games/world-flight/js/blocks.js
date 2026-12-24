@@ -1,6 +1,6 @@
 // blocks.js — what the landmarks (landmarks.js, famous.js) are put together from.
-import { SURF as S } from './solid.js?v=wf23';
-import { C, COVER } from './regions.js?v=wf23';
+import { SURF as S } from './solid.js?v=wf31';
+import { C, COVER } from './regions.js?v=wf31';
 
 export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 export const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

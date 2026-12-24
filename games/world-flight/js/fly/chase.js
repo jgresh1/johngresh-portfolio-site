@@ -26,10 +26,15 @@ export class Rig {
   }
 
   set(mode) {
-    this.mode = mode; this.look.yaw = 0; this.look.pitch = 0; this.spotAge = 1e9;
+    this.seat = null; this.mode = mode; this.look.yaw = 0; this.look.pitch = 0; this.spotAge = 1e9;
     this.jet.cockpit(mode === 'cockpit');
   }
   next() { this.set(VIEWS[(VIEWS.indexOf(this.mode) + 1) % VIEWS.length]); return this.mode; }
+  // the crew's other places in the cockpit view, one after the other: `views` as in js/yb/pack.js (the first is the pilot's own). Says which.
+  lookIn(views) {
+    const i = this.mode === 'cockpit' ? (views.indexOf(this.seat) + (this.seat ? 1 : 2)) % views.length : 1;
+    this.set('cockpit'); this.seat = i ? views[i] : null; return views[i].name;
+  }
   recentre() { this.look.yaw = 0; this.look.pitch = 0; }
   // drag in pixels -> the view turns with it, 1:1
   drag(dx, dy, perPx = 0.0042) {
@@ -67,16 +72,17 @@ export class Rig {
     const t = this.t;
     this.shake.set(Math.sin(t * 19) + Math.sin(t * 13.3 + 1), Math.sin(t * 17 + 2) + Math.sin(t * 11.1), Math.sin(t * 15 + 4)).multiplyScalar(amp);
 
+    const bright = this.mode === 'cockpit' && this.seat?.bright || 1; this.gain = bright > 1 ? (this.gain || 1) + (bright - (this.gain || 1)) * (1 - Math.exp(-dt * 5)) : 1;
     if (this.mode === 'cockpit') {
-      const p = this._p.copy(this.jet.active?.eye || this.eye);
+      const p = this._p.copy(this.jet.active?.eye || this.eye), at = this.seat; if (at) p.set(...at.at);
       // The head gives a little to what the seat does to it: down under g, back under power, to the side in a slip. It has
       // weight, so gusts and bumps arrive softened. Never more than five centimetres, and never a turn of the view.
       const H = this.head, k = 1 - Math.exp(-dt * 7);
       H.x += (clamp(-(F.gy || 0) * 0.02, -0.02, 0.02) - H.x) * k; H.y += (clamp(-(F.gz - 1) * 0.012, -0.05, 0.03) - H.y) * k; H.z += (clamp((F.gx || 0) * 0.025, -0.03, 0.03) - H.z) * k;
       p.add(H).add(this.shake);
       cam.position.copy(p).applyQuaternion(J.quaternion).add(J.position);
-      cam.quaternion.copy(J.quaternion).multiply(this._q.setFromEuler(this._e.set(this.look.pitch - (this.down ?? .10), this.look.yaw, 0, 'YXZ')));
-      this.fov += ((this.field ?? 68) - this.fov) * (1 - Math.exp(-dt * 6)); this.near = 0.03;
+      cam.quaternion.copy(J.quaternion).multiply(this._q.setFromEuler(this._e.set(this.look.pitch + (at ? at.pitch * D2R : -(this.down ?? .10)), this.look.yaw + (at ? at.yaw * D2R : 0), 0, 'YXZ')));
+      if (at) this.fov = clamp(2 * Math.atan(Math.tan(at.wide * D2R / 2) / cam.aspect) / D2R, 46, 100); else this.fov += ((this.field ?? 68) - this.fov) * (1 - Math.exp(-dt * 6)); this.near = 0.03;
     } else if (this.mode === 'flyby') {
       this.spotAge += dt;
       const away = this._p.copy(J.position).sub(this.spot).dot(F.vel) > 0;

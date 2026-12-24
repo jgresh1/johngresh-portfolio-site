@@ -18,11 +18,12 @@ import { landing, beamPars, beamLight } from './fly/lighting.js';
 import { LAND_GLSL } from './land.js';
 import { GRAIN, DETAIL_PARS, DETAIL, DETAIL_NORMAL } from './ground.js';
 import { WAVES, WATER_PARS, WATER_WAVES, WATER_FOAM, WATER_FINAL, WATER_BODY } from './water.js';
+import { despike } from './despike.js';
 import { photoFetch, heightUrl, fetchTile, NET, isBlank, photoMax, SRC } from './net.js';
 
-const ROOT_Z = 7, N = 32, DS = 256;
+const ROOT_Z = 7, N = 32, DS = 256, DP = DS + 2;          // (heights are kept with a border one dot wide, the neighbours' own outermost dots: see Terrain.join)
 const demLevel = (z) => (z <= 9 ? 6 : z <= 12 ? 9 : 12);      // the level a ground square's heights are read from
-const FLAT = { h: new Float32Array(DS * DS), lo: 0, hi: 0 };
+const FLAT = { h: new Float32Array(DP * DP), lo: 0, hi: 0 };
 export const MASK_Z = [7, 10];             // the zoom levels a water mask is drawn at as a tile arrives (maps.js); tiles between and below use the nearest above
 const MASK_NEAR_Z = 14;                    // and close to the camera, the level the buildings' own map tiles are at (fetched anyway): 5 m a dot
 const NONE = 0, QUEUED = 1, LOADING = 2, READY = 3;
@@ -46,8 +47,17 @@ async function fetchDem(url, signal) {
   cx.clearRect(0, 0, DS, DS); cx.drawImage(bmp, 0, 0, DS, DS); bmp.close?.();
   const d = cx.getImageData(0, 0, DS, DS).data, h = new Float32Array(DS * DS);
   let lo = Infinity, hi = -Infinity;
-  for (let i = 0, p = 0; i < DS * DS; i++, p += 4) { const v = d[p] * 256 + d[p + 1] + d[p + 2] / 256 - 32768; h[i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
-  return { h, lo, hi };
+  for (let i = 0, p = 0; i < DS * DS; i++, p += 4) h[i] = d[p] * 256 + d[p + 1] + d[p + 2] / 256 - 32768;
+  if (/\/12\//.test(url)) despike(h, DS);                  // (only at zoom 12: at 6 and 9 a dot is 240 m and more, and a jump from one to the next says nothing)
+  for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const b = new Float32Array(DP * DP);
+  for (let y = 0; y < DP; y++) { const r = Math.min(Math.max(y - 1, 0), DS - 1) * DS, q = y * DP; b.set(h.subarray(r, r + DS), q + 1); b[q] = h[r]; b[q + DP - 1] = h[r + DS - 1]; }
+  return { h: b, lo, hi };
+}
+// the height at a place in the part of a record a square covers
+function heightIn(view, u, v) {
+  const arr = view.rec.h, fx = (view.ox + u * view.s) * DS + 0.5, fy = (view.oy + v * view.s) * DS + 0.5, x = Math.min(Math.max(fx | 0, 0), DS), y = Math.min(Math.max(fy | 0, 0), DS), tx = fx - x, ty = fy - y, i = y * DP + x;
+  return (arr[i] * (1 - tx) + arr[i + 1] * tx) * (1 - ty) + (arr[i + DP] * (1 - tx) + arr[i + DP + 1] * tx) * ty;
 }
 
 // a water mask as the graphics card reads it; its blurred levels say how far off the nearest land is
@@ -81,11 +91,11 @@ const GROUND_ = {
   // Which part of which photograph and which water mask a square shows comes with its mesh (aTileP, aTileM), so
   // every square is drawn with the one material: see Terrain's constructor.
   vertPars: /* glsl */`
-    attribute vec4 aTileP; attribute vec4 aTileM; flat varying vec3 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;`,
+    attribute vec4 aTileP; attribute vec4 aTileM; flat varying vec4 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;`,
   vert: /* glsl */`
-    vPhotoST = aTileP.xyz; vMaskST = aTileM.xyz; vGuv = uv;`,
+    vPhotoST = aTileP; vMaskST = aTileM.xyz; vGuv = uv;`,
   fragPars: /* glsl */`
-    flat varying vec3 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;
+    flat varying vec4 vPhotoST; flat varying vec3 vMaskST; varying vec2 vGuv;
     ${beamPars}
     uniform sampler2D tPhoto; uniform sampler2D tMask; uniform vec2 uShift;`,
   map: /* glsl */`
@@ -108,9 +118,14 @@ const GROUND_ = {
       float gNew = mix( gLo, gHi, smoothstep( 0.30, 0.70, ( gM - gLo ) / max( gHi - gLo, 1e-4 ) ) );
       sampledDiffuseColor.rgb *= mix( 1.0, gNew / max( gM, 1e-3 ), gEdge * gSharp );
     }
+    // The coarse photographs (zoom 11 and up from there) come from another set than the fine ones: one deep, warm summer
+    // picture of the world, where the fine ones are paler and bluer. Side by side they made squares: red-brown hills round
+    // a sand-coloured plain. The coarse ones are printed as the fine ones are (measured over 90 places round the world).
+    sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, vec3( 0.044, 0.054, 0.034 ) + sampledDiffuseColor.rgb * vec3( 0.58, 0.72, 0.98 ), vPhotoST.w );
     // Every photograph was taken down through the air, and has that air's blue in it, worst where the ground is dark. It
     // is put back in by the air of the scene (atmo.js), so it is taken out here: a wood is green again, not blue-grey.
-    { vec3 gC = sampledDiffuseColor.rgb; float gH = min( 0.55 * min( gC.b, min( gC.g, gC.r * 1.6 ) ), 0.020 ); gC = max( gC - vec3( 0.42, 0.62, 1.0 ) * ( gH * ( 1.0 - uNight ) ), 0.0 ); float gY = dot( gC, gW ); sampledDiffuseColor.rgb = max( mix( vec3( gY ), gC, 1.10 ), 0.0 ) * 1.06; }
+    { vec3 gC = sampledDiffuseColor.rgb; float gH = min( 0.55 * min( gC.b, min( gC.g, gC.r * 1.6 ) ), 0.020 ); gC = max( gC - vec3( 0.42, 0.62, 1.0 ) * ( gH * ( 1.0 - uNight ) ), 0.0 ); float gY = dot( gC, gW ); sampledDiffuseColor.rgb = max( mix( vec3( gY ), gC, min( mix( 1.10, 0.86, smoothstep( 7000.0, 40000.0, gDist ) ), 1.10 - 0.24 * smoothstep( 0.10, 0.42, gC.r - gC.b ) ) ), 0.0 ) * 1.06; }          // (red sand and rock are strong enough as they were taken)
+    // (colours pale with distance before the air is laid over them: red ground under blue air came out violet)
     diffuseColor *= sampledDiffuseColor;
     vec3 gPhoto = diffuseColor.rgb;
     vec2 gMuv = vGuv * vMaskST.x + vMaskST.yz;
@@ -123,6 +138,8 @@ const GROUND_ = {
     float gOpen = smoothstep( 0.86, 0.99, texture2D( tMask, gMuv, 4.0 ).r );
     float gStands = smoothstep( 0.07, 0.16, STANDS - dot( gWide, gW ) );
     float gWater = smoothstep( 0.22, 0.40, gMask ) * ( 1.0 - gStands * ( 1.0 - 0.6 * gOpen ) );
+    // (shade was photographed blue, and is lit by the blue sky here a second time: under trees that came out navy)
+    gPhoto.b -= max( gPhoto.b - 0.92 * max( gPhoto.r, gPhoto.g ), 0.0 ) * mix( 0.30, 0.86, smoothstep( 0.30, 0.12, gPhoto.b ) ) * ( 1.0 - gWater );
     vec3 gTint = mix( gWide, vec3( dot( gWide, gW ) ) * vec3( 0.55, 0.85, 1.0 ), 0.35 );
     vec3 gDeep = mix( vec3( 0.010, 0.032, 0.040 ), gTint * 0.62, 0.55 - 0.25 * gOpen );
     diffuseColor.rgb = mix( gPhoto, gDeep, gWater );
@@ -167,10 +184,11 @@ const GROUND_ = {
       }
       normal = normalize( mix( normal, normalize( ( viewMatrix * vec4( wn, 0.0 ) ).xyz ), gWater ) );
     }`,
-  // after dark: lit streets and yards show as a dim warm copy of the photo, strongest where it is pale (roads, roofs, paving)
+  // after dark: lit streets and yards show as a dim warm copy of the photo, strongest where it is pale (roads, roofs, paving);
+  // not from far off, where it would set bare desert aglow
   emissive: /* glsl */`
     ${beamLight}
-    totalEmissiveRadiance += gPhoto * vec3( 1.0, 0.74, 0.46 ) * ( 0.055 * uNight ) * ( 1.0 - gWater ) * smoothstep( 0.05, 0.35, gLum );`,
+    totalEmissiveRadiance += gPhoto * vec3( 1.0, 0.74, 0.46 ) * ( 0.055 * uNight ) * ( 1.0 - gWater ) * smoothstep( 0.05, 0.35, gLum ) * ( 1.0 - 0.9 * smoothstep( 9000.0, 45000.0, gDist ) );`,
   final: /* glsl */`
     if ( uBake > 0.5 ) gl_FragColor = vec4( gPhoto, 1.0 );`,
 };
@@ -441,7 +459,7 @@ export class Terrain {
         const s = 1 / 2 ** sh; dem = { rec, ox: (x - tx * 2 ** sh) * s, oy: (y - ty * 2 ** sh) * s, s };
         // lowest and highest in its own part of the tile
         const x0 = Math.floor(dem.ox * DS), y0 = Math.floor(dem.oy * DS), m = Math.max(Math.ceil(s * DS), 1), h = rec.h; let lo = Infinity, hi = -Infinity;
-        for (let j = y0; j < Math.min(y0 + m, DS); j++) for (let i = x0; i < Math.min(x0 + m, DS); i++) { const v = h[j * DS + i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+        for (let j = y0; j < Math.min(y0 + m, DS); j++) for (let i = x0; i < Math.min(x0 + m, DS); i++) { const v = h[(j + 1) * DP + i + 1]; if (v < lo) lo = v; if (v > hi) hi = v; }
         n.lo = lo; n.hi = hi;
       } else if (parent && parent.dem) { dem = half(parent.dem, x, y); n.lo = parent.lo; n.hi = parent.hi; }
     }
@@ -499,7 +517,7 @@ export class Terrain {
     // onto the graphics card now (not at its first draw, when several come into view in one frame), and the decoded
     // copy in memory is let go: a quarter of a megabyte a square, for a couple of thousand squares
     this.renderer.initTexture(t); bmp.close?.();
-    n.tex = t; n.ownsTex = true; n.photoST = new THREE.Vector3(1, 0, 0);
+    n.tex = t; n.ownsTex = true; n.photoST = new THREE.Vector4(1, 0, 0, n.z <= 11 && SRC.photo === 'esri' ? 1 : 0);          // (w: from the coarse set)
   }
   // a texture's handle on the graphics card (put there first if it is not yet)
   onCard(tex) {
@@ -511,7 +529,7 @@ export class Terrain {
   // sharper one arrives for it or for the square above that it borrows from. Nothing is rebuilt for that.
   dress(n) {
     const m = n.mesh, P = m.geometry.attributes.aTileP, M = m.geometry.attributes.aTileM, w = n.wat, k = n.tex ? 1 : 2;
-    P.array[0] = n.photoST.x; P.array[1] = n.photoST.y; P.array[2] = n.photoST.z; P.needsUpdate = true;
+    P.array[0] = n.photoST.x; P.array[1] = n.photoST.y; P.array[2] = n.photoST.z; P.array[3] = n.photoST.w || 0; P.needsUpdate = true;
     M.array[0] = w.s; M.array[1] = w.ox; M.array[2] = w.oy; M.needsUpdate = true;
     m.material = this.mats[k]; this.kinds |= k;
     n.glTex = n.tex ? this.onCard(n.tex) : null; n.glMask = this.onCard(w.rec.tex);
@@ -519,9 +537,9 @@ export class Terrain {
   // no photograph of its own (open water, sharper than was photographed, or not arrived yet): its part of the one above, stretched
   borrow(n) {
     const up = n.parent;
-    if (!up) { n.tex = null; n.photoST = new THREE.Vector3(1, 0, 0); return; }
+    if (!up) { n.tex = null; n.photoST = new THREE.Vector4(1, 0, 0, 0); return; }
     const p = up.photoST; n.tex = up.tex;
-    n.photoST = new THREE.Vector3(p.x / 2, p.y + (n.x & 1) * p.x / 2, p.z + (n.y & 1) * p.x / 2);
+    n.photoST = new THREE.Vector4(p.x / 2, p.y + (n.x & 1) * p.x / 2, p.z + (n.y & 1) * p.x / 2, p.w);
   }
   // A tile whose photograph was lost asks again (a little longer between tries each time). When it comes, the tile
   // and every loaded tile under it that was showing a stretched part of the same borrowed picture is drawn again.
@@ -549,9 +567,32 @@ export class Terrain {
   heights(z, x, y) {
     const k = z + '/' + x + '/' + y; let p = this.dems.get(k);
     if (p) { this.dems.delete(k); this.dems.set(k, p); return p; }
-    p = fetchDem(heightUrl(z, x, y)).catch(() => null).then((d) => { if (!d) this.dems.delete(k); return d; });       // (one that failed is asked for again by the next square)
+    p = fetchDem(heightUrl(z, x, y)).catch(() => null).then((d) => { if (!d) this.dems.delete(k); else this.join(p, d, z, x, y); return d; });       // (one that failed is asked for again by the next square)
     this.dems.set(k, p); if (this.dems.size > 150) this.dems.delete(this.dems.keys().next().value);
     return p;
+  }
+
+  // Between the last dot of one height tile and the first of the next lies one more step of the slope: each tile is given
+  // its neighbours' outermost dots, so both work out the same height for the edge they share. (Without it the ground had a step
+  // there, on a steep mountainside 30 m high, with a gap open to the sky.) Squares built before the neighbour came are built again.
+  join(p, d, z, x, y) {
+    p.rec = d; const n = 2 ** z, S = DS;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue; const o = this.dems.get(z + '/' + ((x + dx + n) % n) + '/' + (y + dy))?.rec; if (!o || o === d) continue;
+      // (i, j: the dots of the shared border, in the new tile's counting, 1 to 256 its own)
+      const i0 = dx < 0 ? 0 : dx > 0 ? S + 1 : 1, i1 = dx ? i0 : S, j0 = dy < 0 ? 0 : dy > 0 ? S + 1 : 1, j1 = dy ? j0 : S; let far = 0;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        d.h[j * DP + i] = o.h[(j - dy * S) * DP + i - dx * S];
+        const a = i - dx, b = j - dy, q = (b - dy * S) * DP + a - dx * S, v = d.h[b * DP + a]; far = Math.max(far, Math.abs(v - o.h[q])); o.h[q] = v;
+      }
+      if (far < 0.4) continue;
+      const E = 1e-6, walk = (k) => {
+        if (k.state !== READY) return; const w = k.dem;
+        if (k.mesh && w?.rec === o && (dx < 0 ? w.ox + w.s > 1 - E : dx > 0 ? w.ox < E : true) && (dy < 0 ? w.oy + w.s > 1 - E : dy > 0 ? w.oy < E : true)) { k.redoAt = 0; this.redo.push(k); }
+        if (k.children) for (const c of k.children) walk(c);
+      };
+      for (const r of this.roots.values()) walk(r);
+    }
   }
 
   // The water outlines for a tile arrive after it (they come with the map tiles, which are larger): the tile is shown
@@ -592,7 +633,7 @@ export class Terrain {
       for (let i = 0; i <= N; i++) {
         const k = j * (N + 1) + i, lon = n.lon0 + (n.lon1 - n.lon0) * (i / N);
         let h = wet(n.wat, i / N, j / N) >= OCEAN ? 0 :
-          n.dem.rec === FLAT ? this.estimate(lat,lon) : sample(n.dem, i / N, j / N, n.dem.rec.h);
+          n.dem.rec === FLAT ? this.estimate(lat,lon) : heightIn(n.dem, i / N, j / N);
         if (!known && h < 0) { h = 0; n.clamped = true; }
         if (this.flatten) h = this.flatten(lat, lon, h);
         geoToWorld(lat, lon, h, v).applyMatrix4(inv);
@@ -610,8 +651,13 @@ export class Terrain {
       nor[a] += nx; nor[a + 1] += ny; nor[a + 2] += nz; nor[b] += nx; nor[b + 1] += ny; nor[b + 2] += nz; nor[c] += nx; nor[c + 1] += ny; nor[c + 2] += nz;
     }
     for (let k = 0; k < V * 3; k += 3) { const l = Math.sqrt(nor[k] * nor[k] + nor[k + 1] * nor[k + 1] + nor[k + 2] * nor[k + 2]) || 1; nor[k] /= l; nor[k + 1] /= l; nor[k + 2] /= l; }
-    // the skirt: each edge point again, lower, with the edge's own normal
-    const drop = n.size / N * 1.5 + 4, from = GRID.from;
+    // The skirt: each edge point again, lower, with the edge's own normal. A coarser neighbour draws the same edge with
+    // fewer points, straight between them: where a ridge crosses, the skirt has to reach down to that line.
+    const from = GRID.from; let above = 0;
+    for (let s = 0; s < 4; s++) for (let w = 2; w <= N; w *= 2) for (let a = s * (N + 1), z = a + N; a < z; a += w) {
+      const p = pos[from[a] * 3 + 1], q = (pos[from[a + w] * 3 + 1] - p) / w; for (let i = 1; i < w; i++) above = Math.max(above, pos[from[a + i] * 3 + 1] - p - q * i);
+    }
+    const drop = Math.max(n.size / N * 1.5 + 4, Math.min(above * 1.15 + 6, 900));
     for (let e = 0; e < from.length; e++) {
       const k = from[e] * 3, q = (V + e) * 3;
       pos[q] = pos[k]; pos[q + 1] = pos[k + 1] - drop; pos[q + 2] = pos[k + 2]; nor[q] = nor[k]; nor[q + 1] = nor[k + 1]; nor[q + 2] = nor[k + 2];
@@ -809,7 +855,7 @@ export class Terrain {
     if (!n) return { elev: this.estimate(lat,lon), water: false, z: -1, estimated: true };
     const u = (this._lon - n.lon0) / (n.lon1 - n.lon0), v = latTile(lat, n.z) - n.y, w = wet(n.wat, u, v);
     const estimated = n.dem.rec === FLAT && w < OCEAN;
-    const elev = w >= OCEAN ? 0 : estimated ? this.estimate(lat,lon) : sample(n.dem, u, v, n.dem.rec.h);
+    const elev = w >= OCEAN ? 0 : estimated ? this.estimate(lat,lon) : heightIn(n.dem, u, v);
     return { elev: n.clamped && elev < 0 ? 0 : elev, water: w > 64, z: n.z, estimated };
   }
   wetAt(x, z) { const g = worldToGeo(this._v.set(x, 0, z), this._g); return this.elevation(g.lat, g.lon).water; }
@@ -878,7 +924,13 @@ export class GroundBake {
     return false;
   }
 
-  reset() { for (const L of this.levels) { L.cx = 1e9; L.cz = 1e9; L.last = -1e9; } }
+  // Drawn afresh at the next chance: at a new place, or (with M) after the page has moved its origin. The copies are laid
+  // on a raster nailed to the ground: always whole dots apart, before and after either. Laid just anywhere, each new
+  // copy read the photograph between other dots, and every tree took a slightly other colour and height from it.
+  reset(M) {
+    for (const L of this.levels) { L.cx = 1e9; L.cz = 1e9; L.last = -1e9; }
+    const A = this.anchor || (this.anchor = new THREE.Vector3()); if (M) A.applyMatrix4(M).setY(0); else A.set(0, 0, 0);
+  }
 
   update(camera, groundY) {
     if (!this.ready()) return;
@@ -889,8 +941,8 @@ export class GroundBake {
     let drawn = false;
     for (const L of this.levels) {
       const ahead = Math.min(L.size * 0.36, alt / Math.max(-f.y, 0.1));
-      const G = L.size / 10;
-      const cx = Math.round((camera.position.x + (f.x / fl) * ahead) / G) * G, cz = Math.round((camera.position.z + (f.z / fl) * ahead) / G) * G;
+      const dots = L.at ? Math.min(L.res, L.at[1]) : L.res, G = Math.round(dots / 10) * L.size / dots, A = this.anchor || (this.anchor = new THREE.Vector3());
+      const cx = Math.round((camera.position.x + (f.x / fl) * ahead - A.x) / G) * G + A.x, cz = Math.round((camera.position.z + (f.z / fl) * ahead - A.z) / G) * G + A.z;
       const moved = cx !== L.cx || cz !== L.cz, stale = L.seen !== this.terrain.changed;
       if (!moved && !(stale && now - L.last > L.gap)) continue;
       // one level a frame: each is a whole drawing of the ground, and two in one frame was a hitch (the other is

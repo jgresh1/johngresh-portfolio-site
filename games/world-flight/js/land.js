@@ -22,7 +22,7 @@ vec4 landAt( vec2 xz ) {
 export class Land {
   constructor(renderer, { span = 9600, res = 2048, tile = 512, jobs = 3 } = {}) {
     this.renderer = renderer; this.span = span; this.tile = tile; this.jobs = jobs;
-    this.tiles = new Map(); this.busy = 0; this.next = 1; this.wait = new Map(); this.dirty = true; this.last = -1e9; this.cx = 1e9; this.cz = 1e9; this.rev = 0;
+    this.tiles = new Map(); this.busy = 0; this.next = 1; this.wait = new Map(); this.dirty = true; this.last = -1e9; this.cx = 1e9; this.cz = 1e9; this.rev = 0; this.anchor = new THREE.Vector3();
     this.rt = new THREE.WebGLRenderTarget(res, res, { depthBuffer: false, type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     LAND.tLand.value = this.rt.texture;
     this.cam = new THREE.OrthographicCamera(-span / 2, span / 2, span / 2, -span / 2, 1, 30000); this.cam.up.set(0, 0, -1);
@@ -34,7 +34,7 @@ export class Land {
       // (what the ground is is a number that stands for a kind, so it is taken from the nearest dot, never from between two)
       fragmentShader: 'uniform sampler2D t; varying vec2 vQ; void main() { vec4 c = texture2D( t, vQ ); c.g = texelFetch( t, ivec2( vQ * vec2( textureSize( t, 0 ) ) ), 0 ).g; gl_FragColor = c; }' });
     this.uvAttr = uv;
-    this.worker = new Worker(new URL('./land.worker.js?v=wf23', import.meta.url), { type: 'module' });
+    this.worker = new Worker(new URL('./land.worker.js?v=wf31', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => this.arrived(e.data); this.worker.onerror = (e) => console.warn('land worker', e.message);
     mapReady().then((ok) => { this.ready = !!ok; });
     renderer.domElement.addEventListener('webglcontextrestored', () => { this.dirty = true; });
@@ -57,8 +57,9 @@ export class Land {
     for (const r of list) { const w = r.half + 38, e = r.pad + 90, c = [[-e, -w], [r.length + e, -w], [-e, w], [r.length + e, w]].map(([s, d]) => { const [la, lo] = r.geo(s, d); geoToWorld(la, lo, 0, _v); return [_v.x, 0, _v.z]; }); for (const i of [0, 1, 2, 2, 1, 3]) { p.set(c[i], k); k += 3; } }
     this.strip.geometry.dispose(); this.strip.geometry = new THREE.BufferGeometry(); this.strip.geometry.setAttribute('position', new THREE.BufferAttribute(p, 3)); this.strip.visible = k > 0; this.dirty = true;
   }
-  rebase() { for (const t of this.tiles.values()) if (t.mesh) this.place(t); if (this.laid) this.strips(this.laid); this.dirty = true; this.cx = 1e9; }
-  clear() { for (const t of this.tiles.values()) this.drop(t); this.tiles.clear(); this.dirty = true; this.cx = 1e9; LAND.uLand.value.w = 0; }
+  // (the picture keeps to a raster nailed to the ground, like the copies of the ground itself: terrain.js, GroundBake.reset)
+  rebase(M) { this.anchor.applyMatrix4(M).setY(0); for (const t of this.tiles.values()) if (t.mesh) this.place(t); if (this.laid) this.strips(this.laid); this.dirty = true; this.cx = 1e9; }
+  clear() { this.anchor.set(0, 0, 0); for (const t of this.tiles.values()) this.drop(t); this.tiles.clear(); this.dirty = true; this.cx = 1e9; LAND.uLand.value.w = 0; }
   drop(t) { t.gone = true; if (t.mesh) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.tex.dispose(); } }
 
   arrived(m) {
@@ -102,7 +103,7 @@ export class Land {
       for (const t of want) { if (this.busy >= this.jobs) break; t.state = 1; this.busy++; const id = this.next++; this.wait.set(id, t); this.worker.postMessage({ id, url: mapUrl(Z, wrapX(t.x, Z), t.y), size: this.tile, metres: tileMetres(Z, tileLat(t.y + 0.5, Z)) }); }
       for (const [k, t] of this.tiles) if (now - t.seen > 20000) { this.drop(t); this.tiles.delete(k); }
     }
-    const G = this.span / 16, cx = Math.round(p.x / G) * G, cz = Math.round(p.z / G) * G;
+    const G = this.span / 16, A = this.anchor, cx = Math.round((p.x - A.x) / G) * G + A.x, cz = Math.round((p.z - A.z) / G) * G + A.z;
     if (cx === this.cx && cz === this.cz && !(this.dirty && now - this.last > 300)) return false;
     this.cx = cx; this.cz = cz; this.last = now; this.dirty = false;
     this.cam.position.set(cx, 10000, cz); this.cam.lookAt(cx, 0, cz); this.cam.updateMatrixWorld();

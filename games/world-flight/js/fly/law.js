@@ -52,7 +52,9 @@ export class Law {
     // Half of that is kept in a turn: then left and right turn as fast as each other, and climb alike with a pull.
     const err = I.roll * lim + this.lean * (1 - 0.5 * Math.abs(I.roll)) - bank;
     // rolls towards the bank asked for and eases into it: quick while far off, no overshoot arriving
-    let pc = clamp(err * (S.rollK || 4.2) - f.p * 0.35, -S.pMax, S.pMax) * Math.max(auth, 0.25);
+    // (The YB-49 no faster than its weak rudders can keep the nose with it, or nearly: that is seen as a slip.)
+    const pm = wing ? Math.min(S.pMax, 0.8 * o.clean) : S.pMax;
+    let pc = wing ? clamp(err * Math.min(S.rollK, 1.2 + 2 * pm) - f.p * 0.35, -pm, pm) : clamp(err * (S.rollK || 4.2) - f.p * 0.35, -pm, pm) * Math.max(auth, 0.25);
     // The stick bends the flight path up or down at a rate; let go and the path it has reached is held, through turns
     // and speed changes. Work out the load on the wing that path needs, the angle of attack that gives that load, and
     // steer the nose to that angle.
@@ -60,7 +62,7 @@ export class Law {
     // The first moment of a press asks for half, holding on for all of it: a tap is a small correction, and the elevator, which
     // can only move so fast, can still take it back when the key is let go.
     this.held = Math.abs(pull) > 0.03 ? (this.held * pull > 0 ? this.held : 0) + Math.sign(pull) * h : 0;
-    const ask = (0.5 + 0.5 * (sr ? smooth(0.3, 2, Math.abs(this.held)) : smooth(0.1, wing ? 0.9 : 0.5, Math.abs(this.held)))) * pull * (big ? Math.min(sr ? 0.14 : 0.17, ((pull > 0 ? 1.42 : 1.05) * G) / Vs) : pull > 0 ? 0.34 : 0.30) * (0.25 + 0.75 * cb * cb);     // rad/s; steeply banked, a pull goes into the turn, not a climb
+    const ask = (0.5 + 0.5 * (sr ? smooth(0.3, 2, Math.abs(this.held)) : smooth(0.1, wing ? 0.9 : 0.5, Math.abs(this.held)))) * pull * (big ? Math.min(sr ? 0.14 : 0.15, ((pull > 0 ? 1.42 : 1.05) * G) / Vs) : pull > 0 ? 0.34 : 0.30) * (0.25 + 0.75 * cb * cb);     // rad/s; steeply banked, a pull goes into the turn, not a climb
     let top = sr ? (-6 + 33 * smooth(77, 144, V)) * D2R : wing ? (S.climb[0] + (S.climb[1] - S.climb[0]) * smooth(S.climb[2] * v0, S.climb[3] * v0, V)) * D2R : Math.min(42, -10 + 52 * smooth(0.97 * v0, 1.62 * v0, V)) * D2R;                // too slow to climb: the path is lowered for you
     // Landing with little or no power, a pull levels it off and does not lift it: it would go up, lose its speed there and drop.
     // Fast and low it does go up, and so it does while the lever is on its way up: that is a go-around, and the climb is wanted now.
@@ -70,7 +72,7 @@ export class Law {
     // keeps: the path (rad) on which it would hold its speed with the power and the drag it has now. Where that is a glide or better no speed
     // has to be won back, and S works as always. The heavy ones are never sent down faster than the height left can stop.
     this.keeps += (f.gx * Math.cos(o.alpha) - f.gz * Math.sin(o.alpha) - this.keeps) * (1 - Math.exp(-h / 0.7));
-    const glide = Math.max(-14 * (1 - smooth(1.15, 1.5, fast)) * D2R, S.retract ? -(4 + 0.1 * Math.max(low, 0)) / Vs : -1), spare = geared * (1 - smooth(0.15, 0.3, I.throttle)) * (1 - smooth(-4.5 * D2R, -2.5 * D2R, this.keeps)) * (1 - smooth(250, 400, low));
+    const glide = Math.max((wing ? -7 * (1 - smooth(1.1, 1.35, fast)) : -14 * (1 - smooth(1.15, 1.5, fast))) * D2R, S.retract ? -(4 + 0.1 * Math.max(low, 0)) / Vs : -1), spare = geared * (1 - smooth(0.15, 0.3, I.throttle)) * (1 - smooth(-4.5 * D2R, -2.5 * D2R, this.keeps)) * (1 - smooth(250, 400, low));
     if (spare > 0) top += (Math.min(top, glide + 0.8 * smooth(1.5, 1.9, fast)) - top) * spare;
     if (land > 0) top += (Math.max(glide, -(0.6 + (big ? 0.2 : 0.25) * Math.max(low, 0)) / Vs) - top) * land;
     if (this.g0 === null) this.g0 = gamma;
@@ -84,7 +86,7 @@ export class Law {
     const had = f.gammaT;
     if (Math.abs(pull) > 0.03) { const to = gamma + this.gr * S.easyLead, on = f.gammaT + ask * h, far = (big ? 0.05 : 0.09) * (1 - 0.72 * (1 - this.go) * smooth(0.25, 1.05, this.held) * smooth(30, 80, low)); f.gammaT = pull > 0 ? Math.max(to, Math.min(on, gamma + far)) : Math.min(to, Math.max(on, gamma - far)); }
     // The heavy ones need long to pull out: near the ground W takes them down only as steeply as they can still be caught from.
-    let deep = 1; if (big && pull < 0) { const floor = -(4 + 0.12 * Math.max(low, 0)) / Vs; f.gammaT = Math.max(f.gammaT, Math.min(had, floor)); deep = clamp((gamma - floor) / (3 * D2R), 0, 1); }
+    let deep = 1; if (big && pull < 0) { const floor = -(wing ? 3 + 0.1 * Math.max(low, 0) : 4 + 0.12 * Math.max(low, 0)) / Vs; f.gammaT = Math.max(f.gammaT, Math.min(had, floor)); deep = clamp((gamma - floor) / ((wing ? 5 : 3) * D2R), 0, 1); }
     // Power off, wheels down, slow, just above the ground and no key held: it settles, sinking slower the lower it is. Held level it
     // would float along (after a bounce, say) until it is too slow to fly and then drop. Any key, or the lever going up, ends that
     // at once, and it flies on level. Not over water. With a little power on, only a descent that is there already is made gentler.
@@ -159,8 +161,9 @@ export class Law {
     const back = I.pitch > 0 ? Math.min(up * this.reach(Q, F.pitch), Math.max(((S.blackbird || S.eight) && f.wow ? T.up : T.stop) * D2R - t.de, 0.05)) : dn * this.reach(Q, F.pitch);
     // The SR-71 needs nearly all of its elevons to lift the nose off the runway. For the take-off half a stick asks for most of
     // them, or it would run seven kilometres, and they ease off as the nose comes up, before the tail would touch. (EST)
-    const off = S.blackbird && I.pitch > 0 ? (f.onGround ? +(f.t - f._dn > 20) : 1 - smooth(0, 5, f.t - f._up)) : 0, pitch = I.pitch + off * (Math.min(1, 1.6 * I.pitch) - I.pitch);
-    const give = off ? Math.max(pitch * back - off * 4 * Math.max(0, Math.asin(clamp(f._f.y, -1, 1)) - f.slopeP - 9 * D2R), 0) : pitch * back;
+    // The YB-49 gives no sign before it stalls, and its nose goes on up by itself: a hand on its first take-off stops it at twelve degrees. (EST)
+    const off = (S.blackbird || S.eight) && I.pitch > 0 ? (f.onGround ? +(f.t - f._dn > 20) : 1 - (S.eight ? smooth(5, 9, f.t - f._up) : smooth(0, 5, f.t - f._up))) : 0, pitch = I.pitch + off * (Math.min(1, 1.6 * I.pitch) - I.pitch);
+    const give = off ? Math.max(pitch * back - off * 4 * Math.max(0, Math.asin(clamp(f._f.y, -1, 1)) - f.slopeP - (S.eight ? 12 : 9) * D2R), 0) : pitch * back;
     this.de = t.de + give + f.trimKnob * 0.12 * up - Math.abs(pitch) * F.ease * clamp(I.pitch > 0 ? Math.max(swing, 0) : Math.min(swing, 0), -0.5, 0.5);
     // On the wheels the feet ease off as the turn tightens, before the aircraft leans over its outer wheel. (EST: a third of a g.)
     const turn = (x) => (f.wow ? clamp(1 - (Math.sign(x) * f.r * f.Vg) / (0.30 * G), 0, 1) : 1);
@@ -169,6 +172,9 @@ export class Law {
     // or the narrow AD-1 is over on its wing tip within a second.
     const lay = f.wow ? clamp(1.6 - (Math.sign(I.roll) * Math.atan2(-f._r.y, f._u.y)) / (3 * D2R), 0, 1) : 1;
     this.da = t.da + I.roll * lay * ail * this.reach(Q, F.roll) + (f.wow ? 0 : 0.7 * f.daG * clamp(f.n - f.carried, -1.5, 3)); this.dr = t.dr + I.yaw * turn(I.yaw) * rud * this.reach(Q, F.yaw);
+    // Turning the wheel of the YB-49 swings its nose the other way, a third of a right angle if nobody minds it. The feet go with the
+    // wheel, as every pilot of a large wing learns, and take out about half; the pedals add to that. (EST)
+    if (S.eight && !f.wow) this.dr += I.roll * ail * this.reach(Q, F.roll) * (1 + 2.2 * clamp(f.o.CL, 0, 1.2)) * (1 - Math.abs(I.yaw));
     if (f.plant?.twin && !S.blackbird) { this.da += f.plant.rollTrim * 0.16 * ail; this.dr += f.plant.yawTrim * 0.2 * rud; }
     if (S.blackbird) f.sas.damp(f, this, h); else if (S.eight) ybDamp(f, this, h);
     this.de = clamp(this.de, -dn, up); this.da = clamp(this.da, -ail, ail); this.dr = clamp(this.dr, -rud, rud);

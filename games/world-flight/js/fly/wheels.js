@@ -34,7 +34,7 @@ export class Wheels {
   // f: rates p q r and mass; n: the ground's upright in body axes; agl: height of the centre of gravity over it;
   // u v w: speed over the ground in body axes; brake [left, right] 0..1; steer (rad, + right); rough: whether off the paving, bump(i): bumps under wheel i (m)
   step(h, f, m, n, agl, u, v, w, brakeL, brakeR, steer, paved, bump) {
-    const F = this.F, S = this.spec; F.fill(0); this.load = 0; this.worst = 0; this.met = 0; this.hit = ''; this.scrape = 0;
+    const F = this.F, S = this.spec; F.fill(0); this.load = 0; this.worst = 0; this.met = 0; this.hit = ''; this.scrape = 0; this.tip = 0;
     const p = f.p, q = f.q, r = f.r, nx = n[0], ny = n[1], nz = n[2];
     if (agl > S.gearH + 4) { for (const w0 of this.list) { w0.on = false; w0.N = 0; w0.c = 0; w0.dc = 0; w0.zs = w0.zl = 0; w0.spin *= Math.exp(-h * 0.35); } return F; }
     const push = (x, y, z, fx, fy, fz) => { F[0] += fx; F[1] += fy; F[2] += fz; F[3] += y * fz - z * fy; F[4] += z * fx - x * fz; F[5] += x * fy - y * fx; };
@@ -74,7 +74,15 @@ export class Wheels {
         if (c > 0.35) this.hit = 'tail';
       }
     }
-    for (const P of this.hard) if (agl * n[3] + P[0] * nx + P[1] * ny + P[2] * nz < P[3] - 0.02) { this.hit = 'body'; break; }
+    // The tips of a very wide wing are the first thing down, at a bank of a few degrees with the nose up. Brushing the ground they are
+    // pushed up again, and hold that side back; only where they dig in, or come down hard, is it a crash. (EST: how stiff.)
+    if (S.eight) for (const P of this.hard) if (Math.abs(P[1]) > 20) {
+      const [x, y, z] = P, c = P[3] - (agl * n[3] + x * nx + y * ny + z * nz); if (c <= 0) continue;
+      const vx = u + q * z - r * y, vy = v + r * x - p * z, vz = w + p * y - q * x, dc = -(vx * nx + vy * ny + vz * nz), sp = Math.hypot(vx, vy) + 0.3;
+      if (c > 0.7 || dc > 3.5) { this.hit = 'body'; return F; }
+      const N = Math.max(0, m * (3 * c + 1.2 * dc)), fr = (0.3 * N) / sp; push(x, y, z, N * nx - fr * vx, N * ny - fr * vy, N * nz); this.scrape = Math.max(this.scrape, Math.min(1, 0.2 + N / m)); this.tip = Math.sign(y);
+    }
+    for (const P of this.hard) if (!(S.eight && Math.abs(P[1]) > 20) && agl * n[3] + P[0] * nx + P[1] * ny + P[2] * nz < P[3] - 0.02) { this.hit = 'body'; break; }
     return F;
   }
 }

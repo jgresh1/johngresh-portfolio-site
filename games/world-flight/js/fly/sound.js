@@ -13,6 +13,7 @@ export class Sound {
   constructor() {
     this.ctx = null; this.muted = false; this.level = 0.85;
     this.musicOn = true; this.aircraft=''; this.actuators=0;this.doorSources=null;
+    this.voices = {}; this.made = {};           // an aircraft whose engines have a voice of their own (js/yb/sound.js) puts it in voices
     try { this.muted = localStorage.getItem('world.mute') === '1'; this.musicOn = localStorage.getItem('world.music') !== '0'; } catch { /* private window */ }
   }
 
@@ -75,7 +76,7 @@ export class Sound {
   }
 
   // spool 0..1, speed m/s, where: 'chase' | 'cockpit' | 'flyby' | 'hangar'; dist m and closing m/s (positive = coming nearer) for fly-by and film
-  update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1, aft = 0, moving = 0, rpm = 0 }) {
+  update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1, aft = 0, moving = 0, rpm = 0, jets = null }) {
     const c = this.ctx; if (!c || c.state !== 'running') return;
     const t = c.currentTime, set = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
     const N = clamp(spool, 0, 1.05), run = N > 0.005 ? 1 : 0;
@@ -87,6 +88,9 @@ export class Sound {
     const nene=this.aircraft==='pulqui', j58=this.aircraft==='sr71', rear=clamp((aft+1)*.5,0,1);
     const shaft=rpm>0 ? Math.max(25,rpm/60) : j58 ? 46+77*N : 36+163*N;
     set(this.shaft.frequency,shaft*dop,.105);
+    if (jets && this.voices[this.aircraft]) this.made[this.aircraft] ||= this.voices[this.aircraft](this);
+    for (const k in this.made) this.made[k](k === this.aircraft ? jets : null, rear, dop);
+    const usual = jets && this.made[this.aircraft] ? 0 : 1;                    // then the single jet's parts below are left out
     set(this.shaftGain.gain,j58?(.029+.039*N)*(.91+.09*rear):nene ? (.015+.032*N)*(.82+.18*rear) : rpm>0 ? .014+.013*N : 0,.14);
     set(this.plume.fl.frequency,(j58?88+113*N:107+205*N)*dop);
     set(this.plume.gn.gain,j58?(.128+.67*N*N)*(.30+.70*rear):nene ? (.125+.53*N*N)*(.34+.66*rear) : rpm>0 ? (.041+.38*N*N)*(.21+.79*rear) : 0,.13);
@@ -94,9 +98,9 @@ export class Sound {
     set(this.hydraulic.gn.gain,force,.06);
     set(this.hydraulic.fl.frequency,570+N*218+12*Math.sin(t*24),.036);
     const f0 = (j58?shaft*8.35:nene?shaft*10.4:rpm>0?shaft*(this.aircraft==='katy'?5.3:4.45):700+3300*N)*dop;
-    for (const w of this.whine) { set(w.o.frequency, Math.min(f0 * w.m, 15000), 0.04); set(w.g.gain, (0.010 + 0.034 * N) * w.k * (0.3 + 0.7 * N) * (nene ? .94-.5*rear : 1)); }
-    set(this.roar.fl.frequency, (j58?129+386*N:190 + 560 * N) * dop); set(this.roar.gn.gain, (0.05 + 0.60 * N * N)*(nene?.81+.44*rear:1));
-    set(this.rumble.gn.gain, 0.10 + 0.55 * N * N + 0.5 * buffet); set(this.hiss.gn.gain, 0.02 + 0.13 * Math.pow(N, 1.5));
+    for (const w of this.whine) { set(w.o.frequency, Math.min(f0 * w.m, 15000), 0.04); set(w.g.gain, usual * (0.010 + 0.034 * N) * w.k * (0.3 + 0.7 * N) * (nene ? .94-.5*rear : 1)); }
+    set(this.roar.fl.frequency, (j58?129+386*N:190 + 560 * N) * dop); set(this.roar.gn.gain, usual * (0.05 + 0.60 * N * N)*(nene?.81+.44*rear:1));
+    set(this.rumble.gn.gain, (0.10 + 0.55 * N * N) * (usual || .6) + 0.5 * buffet); set(this.hiss.gn.gain, usual * (0.02 + 0.13 * Math.pow(N, 1.5)));
     const v = clamp(speed / (j58?312:140), 0, 1.2);
     set(this.wind.fl.frequency, 260 + 1500 * v); set(this.wind.gn.gain, (0.5 * v * v + 0.25 * buffet) * windK * gain);
     set(this.windLo.gn.gain, (0.35 * v * v + (ground ? 0.25 * Math.min(speed / 40, 1) : 0) + 0.4 * buffet) * windK * gain);

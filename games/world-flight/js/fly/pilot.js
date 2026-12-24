@@ -12,13 +12,13 @@
 import * as THREE from 'three';
 import { v3, clamp, lerp, smooth, DEG, curve, range, loft, tube, rod, ellipseLoop, squircleLoop } from './kit/geo.js';
 import * as TX from './kit/tex.js';
-import { loadHand, buildGripHand } from './kit/hands.js';
+import { loadHand, buildGripHand, smoothAhead } from './kit/hands.js';
 import { shadowProxies, mergeByMaterial } from './merge.js';
 
 const P = (X, Y, Z) => v3(-X, Z, Y);                       // a point given in the aircraft's axes -> seat axes
 
 export async function loadHands(base = './assets/hands/') {
-  try { const [L, R] = await Promise.all([loadHand(base + 'left.glb'), loadHand(base + 'right.glb')]); return { L, R }; }
+  try { const [L, R] = await Promise.all([loadHand(base + 'left.glb'), loadHand(base + 'right.glb')]), rest = () => new Promise((r) => setTimeout(r, 0)); for (const h of [L, R]) await smoothAhead(h, rest); return { L, R }; }
   catch (e) { console.warn('hand meshes', e.message || e); return null; }
 }
 

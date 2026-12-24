@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#050b16">
-<meta name="description" content="Inspect and fly the SR-71A Blackbird, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">
+<meta name="description" content="Inspect and fly the SR-71A Blackbird, Northrop YB-49 flying wing, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">
 <title>World Flight</title>
 <style>
   :root { --ink: #eaf3ff; --dim: #93b2d6; --panel: rgba(8, 19, 38, 0.78); --line: rgba(140, 190, 255, 0.17); --hot: #6cb8ff; --bad: #ff7a5c; --app-h: 100vh;
@@ -296,7 +296,7 @@
   #designation em { width:4px; height:4px; border-radius:50%; background:#ffbd6a; }
   #aircraftName { font-size:clamp(43px,min(6.4vw,8.4vh),108px); font-weight:600; letter-spacing:-.048em; line-height:1.1; margin:.12em 0; color:#fff; text-shadow:0 3px 23px #05080f66; }
   #launch p { line-height:1.5; margin:0 0 2.25vh 1px; max-width:580px; color:#e5edf4; font-size:clamp(14px,1.07vw,17px); text-shadow:0 2px 6px #030b19; }
-  #tPlanes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:min(100%,558px); gap:9px; margin-bottom:16px; }
+  #tPlanes { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:min(100%,700px); gap:9px; margin-bottom:16px; }
   #tPlanes .chip { background:rgba(13,23,35,.54); padding:10px 15px; border-radius:9px; border-color:#d2e5fe4a; }
   #tPlanes .chip.on { background:rgba(149,110,61,.26); border-color:#ffc274; box-shadow:0 0 0 1px #fdb45624 inset; }
   #tPlanes .chip b { font-size:14px; font-weight:600; letter-spacing:.01em; color:#f7fbff; }
@@ -319,7 +319,9 @@
   #filmChoice[hidden],#gHangar[hidden] { display:none; }
   #filmChoice input { accent-color:#ffc575; width:16px; height:16px; }
   #gHangar { position:absolute; pointer-events:auto; top:calc(13px + var(--st)); right:calc(70px + var(--sr)); }
-  #gCard #gPlanes { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+  #gCard #gPlanes { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:5px; }
+  #gCard #gPlanes .chip { grid-column:span 2; }
+  #gCard #gPlanes .chip:nth-child(n+4) { grid-column:span 3; }
   #gCard .chip { padding:8px 10px; flex:1 0 auto; text-align:center; }
   #gCard .chip b { font-size:13px; letter-spacing:0; }
   #inspection { margin:0; padding:0; width:100vw; max-width:none; height:var(--app-h); max-height:none; border:0; background:#101c28; color:#d3e1f1; pointer-events:auto; }
@@ -332,10 +334,10 @@
   @media (max-width:650px) {
     #launch { width:100%; }
     #launch .starts { display:grid; grid-template-columns:1fr 1.1fr; gap:7px; }
-    #tPlanes { width:100%; gap:6px; margin-bottom:10px; }
-    #tPlanes .chip { padding:9px 7px; text-align:center; }
-    #tPlanes .chip b { font-size:clamp(10px,2.84vw,14px); }
-    #tPlanes .chip i { font-size:clamp(9px,2.35vw,10.5px); }
+    #tPlanes { width:100%; gap:5px; margin-bottom:10px; }
+    #tPlanes .chip { padding:9px 2px; text-align:center; }
+    #tPlanes .chip b { font-size:clamp(9.5px,2.66vw,14px); white-space:nowrap; }
+    #tPlanes .chip i { font-size:clamp(8.5px,2.2vw,10.5px); white-space:nowrap; }
     #launch #start,#launch #start2 { height:44px; font-size:clamp(11px,3.32vw,14px); gap:6px; padding:0 6px; min-width:0; }
     #launch #start2 svg { width:15px; }
     #title { padding-bottom:calc(3.5vh + var(--sb)); }
@@ -352,10 +354,11 @@
     #title { padding-bottom:calc(3vh + var(--sb)); }
     #launch p { margin-bottom:10px; font-size:13px; }
     #launch h2 { font-size:clamp(30px,7vh,43px); }
-    #tPlanes { margin-bottom:9px; max-width:424px; }
+    #tPlanes { margin-bottom:9px; max-width:530px; }
     #tPlanes .chip { padding:7px 9px; }
     #launch small { margin-top:7px; }
   }
+  @media (max-height:690px) and (max-width:650px) { #tPlanes .chip { padding:7px 2px; } }
   @media (max-height:540px) {
     #launch p, #tPlanes .chip i, #launch small, #designation { display:none; }
     #launch h2 { margin-bottom:10px; }
@@ -364,7 +367,7 @@
     #brand svg { width:29px; }
     #launch #start, #launch #start2 { height:38px; padding:0 13px; font-size:13px; }
     #launch #start { min-width:134px; }
-    #tPlanes { max-width:343px; }
+    #tPlanes { max-width:429px; }
     #tPlanes .chip { padding:6px 10px; text-align:center; }
     #tPlanes .chip b { font-size:12px; }
     #launch .starts { display:flex; flex-wrap:nowrap; }
@@ -420,227 +423,242 @@
   "imports": {
     "three": "./vendor/three.module.js",
     "three/addons/": "./vendor/addons/",
-    "./js/air.js": "./js/air.js?v=wf23",
-    "./js/airports.js": "./js/airports.js?v=wf23",
-    "./js/app.js": "./js/app.js?v=wf23",
-    "./js/atmo.js": "./js/atmo.js?v=wf23",
-    "./js/blocks.js": "./js/blocks.js?v=wf23",
-    "./js/bridges.js": "./js/bridges.js?v=wf23",
-    "./js/city.js": "./js/city.js?v=wf23",
-    "./js/clouds.js": "./js/clouds.js?v=wf23",
-    "./js/facade.js": "./js/facade.js?v=wf23",
-    "./js/famous.js": "./js/famous.js?v=wf23",
-    "./js/fill.js": "./js/fill.js?v=wf23",
-    "./js/fly/ad1.js": "./js/fly/ad1.js?v=wf23",
-    "./js/fly/aero.js": "./js/fly/aero.js?v=wf23",
-    "./js/fly/air.js": "./js/fly/air.js?v=wf23",
-    "./js/fly/airfield.js": "./js/fly/airfield.js?v=wf23",
-    "./js/fly/arrive.js": "./js/fly/arrive.js?v=wf23",
-    "./js/fly/body.js": "./js/fly/body.js?v=wf23",
-    "./js/fly/chase.js": "./js/fly/chase.js?v=wf23",
-    "./js/fly/deck.js": "./js/fly/deck.js?v=wf23",
-    "./js/fly/engine.js": "./js/fly/engine.js?v=wf23",
-    "./js/fly/film.js": "./js/fly/film.js?v=wf23",
-    "./js/fly/finish.js": "./js/fly/finish.js?v=wf23",
-    "./js/fly/flight.js": "./js/fly/flight.js?v=wf23",
-    "./js/fly/fx.js": "./js/fly/fx.js?v=wf23",
-    "./js/fly/grading.js": "./js/fly/grading.js?v=wf23",
-    "./js/fly/hall.js": "./js/fly/hall.js?v=wf23",
-    "./js/fly/hangar.js": "./js/fly/hangar.js?v=wf23",
-    "./js/fly/inlet.js": "./js/fly/inlet.js?v=wf23",
-    "./js/fly/input.js": "./js/fly/input.js?v=wf23",
-    "./js/fly/jet.js": "./js/fly/jet.js?v=wf23",
-    "./js/fly/kit/geo.js": "./js/fly/kit/geo.js?v=wf23",
-    "./js/fly/kit/hands.js": "./js/fly/kit/hands.js?v=wf23",
-    "./js/fly/kit/tex.js": "./js/fly/kit/tex.js?v=wf23",
-    "./js/fly/law.js": "./js/fly/law.js?v=wf23",
-    "./js/fly/lens.js": "./js/fly/lens.js?v=wf23",
-    "./js/fly/lighting.js": "./js/fly/lighting.js?v=wf23",
-    "./js/fly/merge.js": "./js/fly/merge.js?v=wf23",
-    "./js/fly/minimap.js": "./js/fly/minimap.js?v=wf23",
-    "./js/fly/nene.js": "./js/fly/nene.js?v=wf23",
-    "./js/fly/optics.js": "./js/fly/optics.js?v=wf23",
-    "./js/fly/paint.js": "./js/fly/paint.js?v=wf23",
-    "./js/fly/perf.js": "./js/fly/perf.js?v=wf23",
-    "./js/fly/pilot.js": "./js/fly/pilot.js?v=wf23",
-    "./js/fly/props.js": "./js/fly/props.js?v=wf23",
-    "./js/fly/pulqui-crew.js": "./js/fly/pulqui-crew.js?v=wf23",
-    "./js/fly/pulqui-skin.js": "./js/fly/pulqui-skin.js?v=wf23",
-    "./js/fly/pulqui.js": "./js/fly/pulqui.js?v=wf23",
-    "./js/fly/roofs.js": "./js/fly/roofs.js?v=wf23",
-    "./js/fly/roomdata.js": "./js/fly/roomdata.js?v=wf23",
-    "./js/fly/roomlight.js": "./js/fly/roomlight.js?v=wf23",
-    "./js/fly/runway.js": "./js/fly/runway.js?v=wf23",
-    "./js/fly/shop.js": "./js/fly/shop.js?v=wf23",
-    "./js/fly/skin.js": "./js/fly/skin.js?v=wf23",
-    "./js/fly/sound.js": "./js/fly/sound.js?v=wf23",
-    "./js/fly/specs.js": "./js/fly/specs.js?v=wf23",
-    "./js/fly/split-rudder.js": "./js/fly/split-rudder.js?v=wf23",
-    "./js/fly/surfaces.js": "./js/fly/surfaces.js?v=wf23",
-    "./js/fly/systems.js": "./js/fly/systems.js?v=wf23",
-    "./js/fly/taxi.js": "./js/fly/taxi.js?v=wf23",
-    "./js/fly/wake.js": "./js/fly/wake.js?v=wf23",
-    "./js/fly/wheels.js": "./js/fly/wheels.js?v=wf23",
-    "./js/geo.js": "./js/geo.js?v=wf23",
-    "./js/globe.js": "./js/globe.js?v=wf23",
-    "./js/ground.js": "./js/ground.js?v=wf23",
-    "./js/kit.js": "./js/kit.js?v=wf23",
-    "./js/lab/accessories.js": "./js/lab/accessories.js?v=wf23",
-    "./js/lab/air-data.js": "./js/lab/air-data.js?v=wf23",
-    "./js/lab/air-lines.js": "./js/lab/air-lines.js?v=wf23",
-    "./js/lab/aircraft.js": "./js/lab/aircraft.js?v=wf23",
-    "./js/lab/cabin.js": "./js/lab/cabin.js?v=wf23",
-    "./js/lab/camera.js": "./js/lab/camera.js?v=wf23",
-    "./js/lab/canopy.js": "./js/lab/canopy.js?v=wf23",
-    "./js/lab/cells.js": "./js/lab/cells.js?v=wf23",
-    "./js/lab/cinema.js": "./js/lab/cinema.js?v=wf23",
-    "./js/lab/controls.js": "./js/lab/controls.js?v=wf23",
-    "./js/lab/drawer.js": "./js/lab/drawer.js?v=wf23",
-    "./js/lab/engraving.js": "./js/lab/engraving.js?v=wf23",
-    "./js/lab/fallback.js": "./js/lab/fallback.js?v=wf23",
-    "./js/lab/fittings.js": "./js/lab/fittings.js?v=wf23",
-    "./js/lab/fixtures.js": "./js/lab/fixtures.js?v=wf23",
-    "./js/lab/frame.js": "./js/lab/frame.js?v=wf23",
-    "./js/lab/heat.js": "./js/lab/heat.js?v=wf23",
-    "./js/lab/installation.js": "./js/lab/installation.js?v=wf23",
-    "./js/lab/instrumentation.js": "./js/lab/instrumentation.js?v=wf23",
-    "./js/lab/labels.js": "./js/lab/labels.js?v=wf23",
-    "./js/lab/layout.js": "./js/lab/layout.js?v=wf23",
-    "./js/lab/lod.js": "./js/lab/lod.js?v=wf23",
-    "./js/lab/metal.js": "./js/lab/metal.js?v=wf23",
-    "./js/lab/panel.js": "./js/lab/panel.js?v=wf23",
-    "./js/lab/pivot-mount.js": "./js/lab/pivot-mount.js?v=wf23",
-    "./js/lab/plant.js": "./js/lab/plant.js?v=wf23",
-    "./js/lab/reduction.js": "./js/lab/reduction.js?v=wf23",
-    "./js/lab/rotating-group.js": "./js/lab/rotating-group.js?v=wf23",
-    "./js/lab/start.js": "./js/lab/start.js?v=wf23",
-    "./js/lab/stations.js": "./js/lab/stations.js?v=wf23",
-    "./js/lab/studio.js": "./js/lab/studio.js?v=wf23",
-    "./js/lab/surface-field.js": "./js/lab/surface-field.js?v=wf23",
-    "./js/lab/turbines.js": "./js/lab/turbines.js?v=wf23",
-    "./js/lab/undercarriage.js": "./js/lab/undercarriage.js?v=wf23",
-    "./js/lab/viewer.js": "./js/lab/viewer.js?v=wf23",
-    "./js/land.js": "./js/land.js?v=wf23",
-    "./js/land.worker.js": "./js/land.worker.js?v=wf23",
-    "./js/landmarks.js": "./js/landmarks.js?v=wf23",
-    "./js/maps.js": "./js/maps.js?v=wf23",
-    "./js/maps.worker.js": "./js/maps.worker.js?v=wf23",
-    "./js/net.js": "./js/net.js?v=wf23",
-    "./js/orbit/air.js": "./js/orbit/air.js?v=wf23",
-    "./js/orbit/cloud.js": "./js/orbit/cloud.js?v=wf23",
-    "./js/orbit/earth.js": "./js/orbit/earth.js?v=wf23",
-    "./js/orbit/sky.js": "./js/orbit/sky.js?v=wf23",
-    "./js/orbit/tiles.js": "./js/orbit/tiles.js?v=wf23",
-    "./js/photo.js": "./js/photo.js?v=wf23",
-    "./js/picker.js": "./js/picker.js?v=wf23",
-    "./js/places.js": "./js/places.js?v=wf23",
-    "./js/plan.js": "./js/plan.js?v=wf23",
-    "./js/pmtiles.js": "./js/pmtiles.js?v=wf23",
-    "./js/precip.js": "./js/precip.js?v=wf23",
-    "./js/regions.js": "./js/regions.js?v=wf23",
-    "./js/ridges.js": "./js/ridges.js?v=wf23",
-    "./js/rim.js": "./js/rim.js?v=wf23",
-    "./js/shapes.js": "./js/shapes.js?v=wf23",
-    "./js/skins.js": "./js/skins.js?v=wf23",
-    "./js/skins.worker.js": "./js/skins.worker.js?v=wf23",
-    "./js/skylines.js": "./js/skylines.js?v=wf23",
-    "./js/solid.js": "./js/solid.js?v=wf23",
-    "./js/sr/access.js": "./js/sr/access.js?v=wf23",
-    "./js/sr/aero.js": "./js/sr/aero.js?v=wf23",
-    "./js/sr/aircraft.js": "./js/sr/aircraft.js?v=wf23",
-    "./js/sr/airdata.js": "./js/sr/airdata.js?v=wf23",
-    "./js/sr/apron.js": "./js/sr/apron.js?v=wf23",
-    "./js/sr/batch.js": "./js/sr/batch.js?v=wf23",
-    "./js/sr/bearings.js": "./js/sr/bearings.js?v=wf23",
-    "./js/sr/bezel.js": "./js/sr/bezel.js?v=wf23",
-    "./js/sr/camera.js": "./js/sr/camera.js?v=wf23",
-    "./js/sr/casing.js": "./js/sr/casing.js?v=wf23",
-    "./js/sr/chair.js": "./js/sr/chair.js?v=wf23",
-    "./js/sr/chute-hatch.js": "./js/sr/chute-hatch.js?v=wf23",
-    "./js/sr/coating.js": "./js/sr/coating.js?v=wf23",
-    "./js/sr/cockpit.js": "./js/sr/cockpit.js?v=wf23",
-    "./js/sr/controls.js": "./js/sr/controls.js?v=wf23",
-    "./js/sr/counter.js": "./js/sr/counter.js?v=wf23",
-    "./js/sr/diffuser.js": "./js/sr/diffuser.js?v=wf23",
-    "./js/sr/director.js": "./js/sr/director.js?v=wf23",
-    "./js/sr/drive.js": "./js/sr/drive.js?v=wf23",
-    "./js/sr/dump.js": "./js/sr/dump.js?v=wf23",
-    "./js/sr/ejector.js": "./js/sr/ejector.js?v=wf23",
-    "./js/sr/engine.js": "./js/sr/engine.js?v=wf23",
-    "./js/sr/entry.js": "./js/sr/entry.js?v=wf23",
-    "./js/sr/exposure.js": "./js/sr/exposure.js?v=wf23",
-    "./js/sr/fairing.js": "./js/sr/fairing.js?v=wf23",
-    "./js/sr/finish.js": "./js/sr/finish.js?v=wf23",
-    "./js/sr/flight-suit.js": "./js/sr/flight-suit.js?v=wf23",
-    "./js/sr/fuel.js": "./js/sr/fuel.js?v=wf23",
-    "./js/sr/gas.js": "./js/sr/gas.js?v=wf23",
-    "./js/sr/gear.js": "./js/sr/gear.js?v=wf23",
-    "./js/sr/gloves.js": "./js/sr/gloves.js?v=wf23",
-    "./js/sr/graphics.js": "./js/sr/graphics.js?v=wf23",
-    "./js/sr/grilles.js": "./js/sr/grilles.js?v=wf23",
-    "./js/sr/grip.js": "./js/sr/grip.js?v=wf23",
-    "./js/sr/harness.js": "./js/sr/harness.js?v=wf23",
-    "./js/sr/hatch.js": "./js/sr/hatch.js?v=wf23",
-    "./js/sr/hot-end.js": "./js/sr/hot-end.js?v=wf23",
-    "./js/sr/input.js": "./js/sr/input.js?v=wf23",
-    "./js/sr/installation.js": "./js/sr/installation.js?v=wf23",
-    "./js/sr/instruments.js": "./js/sr/instruments.js?v=wf23",
-    "./js/sr/interface.js": "./js/sr/interface.js?v=wf23",
-    "./js/sr/landing-lights.js": "./js/sr/landing-lights.js?v=wf23",
-    "./js/sr/layup.js": "./js/sr/layup.js?v=wf23",
-    "./js/sr/linkage.js": "./js/sr/linkage.js?v=wf23",
-    "./js/sr/lubrication.js": "./js/sr/lubrication.js?v=wf23",
-    "./js/sr/machining.js": "./js/sr/machining.js?v=wf23",
-    "./js/sr/marks.js": "./js/sr/marks.js?v=wf23",
-    "./js/sr/mounts.js": "./js/sr/mounts.js?v=wf23",
-    "./js/sr/movie.js": "./js/sr/movie.js?v=wf23",
-    "./js/sr/oil.js": "./js/sr/oil.js?v=wf23",
-    "./js/sr/optical-windows.js": "./js/sr/optical-windows.js?v=wf23",
-    "./js/sr/parachute-pack.js": "./js/sr/parachute-pack.js?v=wf23",
-    "./js/sr/patina.js": "./js/sr/patina.js?v=wf23",
-    "./js/sr/payload.js": "./js/sr/payload.js?v=wf23",
-    "./js/sr/periscope.js": "./js/sr/periscope.js?v=wf23",
-    "./js/sr/photograph.js": "./js/sr/photograph.js?v=wf23",
-    "./js/sr/plates.js": "./js/sr/plates.js?v=wf23",
-    "./js/sr/pose.js": "./js/sr/pose.js?v=wf23",
-    "./js/sr/receiver.js": "./js/sr/receiver.js?v=wf23",
-    "./js/sr/reservoirs.js": "./js/sr/reservoirs.js?v=wf23",
-    "./js/sr/retainer.js": "./js/sr/retainer.js?v=wf23",
-    "./js/sr/retainers.js": "./js/sr/retainers.js?v=wf23",
-    "./js/sr/rotor.js": "./js/sr/rotor.js?v=wf23",
-    "./js/sr/section.js": "./js/sr/section.js?v=wf23",
-    "./js/sr/service-cap.js": "./js/sr/service-cap.js?v=wf23",
-    "./js/sr/services.js": "./js/sr/services.js?v=wf23",
-    "./js/sr/shape.js": "./js/sr/shape.js?v=wf23",
-    "./js/sr/shell.js": "./js/sr/shell.js?v=wf23",
-    "./js/sr/ship.js": "./js/sr/ship.js?v=wf23",
-    "./js/sr/showroom.js": "./js/sr/showroom.js?v=wf23",
-    "./js/sr/sidewall.js": "./js/sr/sidewall.js?v=wf23",
-    "./js/sr/skylight.js": "./js/sr/skylight.js?v=wf23",
-    "./js/sr/starter.js": "./js/sr/starter.js?v=wf23",
-    "./js/sr/stencils.js": "./js/sr/stencils.js?v=wf23",
-    "./js/sr/stratosphere.js": "./js/sr/stratosphere.js?v=wf23",
-    "./js/sr/structure.js": "./js/sr/structure.js?v=wf23",
-    "./js/sr/struts.js": "./js/sr/struts.js?v=wf23",
-    "./js/sr/suit.js": "./js/sr/suit.js?v=wf23",
-    "./js/sr/surface.js": "./js/sr/surface.js?v=wf23",
-    "./js/sr/systems.js": "./js/sr/systems.js?v=wf23",
-    "./js/sr/tail.js": "./js/sr/tail.js?v=wf23",
-    "./js/sr/transfer.js": "./js/sr/transfer.js?v=wf23",
-    "./js/sr/umbilical.js": "./js/sr/umbilical.js?v=wf23",
-    "./js/sr/viewer.js": "./js/sr/viewer.js?v=wf23",
-    "./js/sr/wake.js": "./js/sr/wake.js?v=wf23",
-    "./js/sr/well-doors.js": "./js/sr/well-doors.js?v=wf23",
-    "./js/sr/wet.js": "./js/sr/wet.js?v=wf23",
-    "./js/sr/wheelhouse.js": "./js/sr/wheelhouse.js?v=wf23",
-    "./js/sr/windscreen.js": "./js/sr/windscreen.js?v=wf23",
-    "./js/terrain.js": "./js/terrain.js?v=wf23",
-    "./js/treekinds.js": "./js/treekinds.js?v=wf23",
-    "./js/trees.js": "./js/trees.js?v=wf23",
-    "./js/water.js": "./js/water.js?v=wf23",
-    "./js/weather.js": "./js/weather.js?v=wf23",
-    "./js/yb/aero.js": "./js/yb/aero.js?v=wf23",
-    "./js/yb/plant.js": "./js/yb/plant.js?v=wf23"
+    "./js/air.js": "./js/air.js?v=wf31",
+    "./js/airports.js": "./js/airports.js?v=wf31",
+    "./js/app.js": "./js/app.js?v=wf31",
+    "./js/atmo.js": "./js/atmo.js?v=wf31",
+    "./js/blocks.js": "./js/blocks.js?v=wf31",
+    "./js/bridges.js": "./js/bridges.js?v=wf31",
+    "./js/city.js": "./js/city.js?v=wf31",
+    "./js/clouds.js": "./js/clouds.js?v=wf31",
+    "./js/despike.js": "./js/despike.js?v=wf31",
+    "./js/facade.js": "./js/facade.js?v=wf31",
+    "./js/famous.js": "./js/famous.js?v=wf31",
+    "./js/fill.js": "./js/fill.js?v=wf31",
+    "./js/fly/ad1.js": "./js/fly/ad1.js?v=wf31",
+    "./js/fly/aero.js": "./js/fly/aero.js?v=wf31",
+    "./js/fly/air.js": "./js/fly/air.js?v=wf31",
+    "./js/fly/airfield.js": "./js/fly/airfield.js?v=wf31",
+    "./js/fly/arrive.js": "./js/fly/arrive.js?v=wf31",
+    "./js/fly/body.js": "./js/fly/body.js?v=wf31",
+    "./js/fly/chase.js": "./js/fly/chase.js?v=wf31",
+    "./js/fly/deck.js": "./js/fly/deck.js?v=wf31",
+    "./js/fly/engine.js": "./js/fly/engine.js?v=wf31",
+    "./js/fly/film.js": "./js/fly/film.js?v=wf31",
+    "./js/fly/finish.js": "./js/fly/finish.js?v=wf31",
+    "./js/fly/flight.js": "./js/fly/flight.js?v=wf31",
+    "./js/fly/fx.js": "./js/fly/fx.js?v=wf31",
+    "./js/fly/grading.js": "./js/fly/grading.js?v=wf31",
+    "./js/fly/hall.js": "./js/fly/hall.js?v=wf31",
+    "./js/fly/hangar.js": "./js/fly/hangar.js?v=wf31",
+    "./js/fly/inlet.js": "./js/fly/inlet.js?v=wf31",
+    "./js/fly/input.js": "./js/fly/input.js?v=wf31",
+    "./js/fly/jet.js": "./js/fly/jet.js?v=wf31",
+    "./js/fly/kit/geo.js": "./js/fly/kit/geo.js?v=wf31",
+    "./js/fly/kit/hands.js": "./js/fly/kit/hands.js?v=wf31",
+    "./js/fly/kit/tex.js": "./js/fly/kit/tex.js?v=wf31",
+    "./js/fly/law.js": "./js/fly/law.js?v=wf31",
+    "./js/fly/lens.js": "./js/fly/lens.js?v=wf31",
+    "./js/fly/lighting.js": "./js/fly/lighting.js?v=wf31",
+    "./js/fly/merge.js": "./js/fly/merge.js?v=wf31",
+    "./js/fly/minimap.js": "./js/fly/minimap.js?v=wf31",
+    "./js/fly/nene.js": "./js/fly/nene.js?v=wf31",
+    "./js/fly/onepaint.js": "./js/fly/onepaint.js?v=wf31",
+    "./js/fly/optics.js": "./js/fly/optics.js?v=wf31",
+    "./js/fly/paint.js": "./js/fly/paint.js?v=wf31",
+    "./js/fly/perf.js": "./js/fly/perf.js?v=wf31",
+    "./js/fly/pilot.js": "./js/fly/pilot.js?v=wf31",
+    "./js/fly/props.js": "./js/fly/props.js?v=wf31",
+    "./js/fly/pulqui-crew.js": "./js/fly/pulqui-crew.js?v=wf31",
+    "./js/fly/pulqui-skin.js": "./js/fly/pulqui-skin.js?v=wf31",
+    "./js/fly/pulqui.js": "./js/fly/pulqui.js?v=wf31",
+    "./js/fly/roofs.js": "./js/fly/roofs.js?v=wf31",
+    "./js/fly/roomdata.js": "./js/fly/roomdata.js?v=wf31",
+    "./js/fly/roomlight.js": "./js/fly/roomlight.js?v=wf31",
+    "./js/fly/runs.js": "./js/fly/runs.js?v=wf31",
+    "./js/fly/runway.js": "./js/fly/runway.js?v=wf31",
+    "./js/fly/shop.js": "./js/fly/shop.js?v=wf31",
+    "./js/fly/skin.js": "./js/fly/skin.js?v=wf31",
+    "./js/fly/slim.js": "./js/fly/slim.js?v=wf31",
+    "./js/fly/slimroom.js": "./js/fly/slimroom.js?v=wf31",
+    "./js/fly/sound.js": "./js/fly/sound.js?v=wf31",
+    "./js/fly/specs.js": "./js/fly/specs.js?v=wf31",
+    "./js/fly/split-rudder.js": "./js/fly/split-rudder.js?v=wf31",
+    "./js/fly/surfaces.js": "./js/fly/surfaces.js?v=wf31",
+    "./js/fly/systems.js": "./js/fly/systems.js?v=wf31",
+    "./js/fly/taxi.js": "./js/fly/taxi.js?v=wf31",
+    "./js/fly/thin.js": "./js/fly/thin.js?v=wf31",
+    "./js/fly/thin.worker.js": "./js/fly/thin.worker.js?v=wf31",
+    "./js/fly/wake.js": "./js/fly/wake.js?v=wf31",
+    "./js/fly/wheels.js": "./js/fly/wheels.js?v=wf31",
+    "./js/geo.js": "./js/geo.js?v=wf31",
+    "./js/globe.js": "./js/globe.js?v=wf31",
+    "./js/ground.js": "./js/ground.js?v=wf31",
+    "./js/kit.js": "./js/kit.js?v=wf31",
+    "./js/lab/accessories.js": "./js/lab/accessories.js?v=wf31",
+    "./js/lab/air-data.js": "./js/lab/air-data.js?v=wf31",
+    "./js/lab/air-lines.js": "./js/lab/air-lines.js?v=wf31",
+    "./js/lab/aircraft.js": "./js/lab/aircraft.js?v=wf31",
+    "./js/lab/cabin.js": "./js/lab/cabin.js?v=wf31",
+    "./js/lab/camera.js": "./js/lab/camera.js?v=wf31",
+    "./js/lab/canopy.js": "./js/lab/canopy.js?v=wf31",
+    "./js/lab/cells.js": "./js/lab/cells.js?v=wf31",
+    "./js/lab/cinema.js": "./js/lab/cinema.js?v=wf31",
+    "./js/lab/controls.js": "./js/lab/controls.js?v=wf31",
+    "./js/lab/drawer.js": "./js/lab/drawer.js?v=wf31",
+    "./js/lab/engraving.js": "./js/lab/engraving.js?v=wf31",
+    "./js/lab/fallback.js": "./js/lab/fallback.js?v=wf31",
+    "./js/lab/fittings.js": "./js/lab/fittings.js?v=wf31",
+    "./js/lab/fixtures.js": "./js/lab/fixtures.js?v=wf31",
+    "./js/lab/frame.js": "./js/lab/frame.js?v=wf31",
+    "./js/lab/heat.js": "./js/lab/heat.js?v=wf31",
+    "./js/lab/installation.js": "./js/lab/installation.js?v=wf31",
+    "./js/lab/instrumentation.js": "./js/lab/instrumentation.js?v=wf31",
+    "./js/lab/labels.js": "./js/lab/labels.js?v=wf31",
+    "./js/lab/layout.js": "./js/lab/layout.js?v=wf31",
+    "./js/lab/lod.js": "./js/lab/lod.js?v=wf31",
+    "./js/lab/metal.js": "./js/lab/metal.js?v=wf31",
+    "./js/lab/panel.js": "./js/lab/panel.js?v=wf31",
+    "./js/lab/pivot-mount.js": "./js/lab/pivot-mount.js?v=wf31",
+    "./js/lab/plant.js": "./js/lab/plant.js?v=wf31",
+    "./js/lab/reduction.js": "./js/lab/reduction.js?v=wf31",
+    "./js/lab/rotating-group.js": "./js/lab/rotating-group.js?v=wf31",
+    "./js/lab/start.js": "./js/lab/start.js?v=wf31",
+    "./js/lab/stations.js": "./js/lab/stations.js?v=wf31",
+    "./js/lab/studio.js": "./js/lab/studio.js?v=wf31",
+    "./js/lab/surface-field.js": "./js/lab/surface-field.js?v=wf31",
+    "./js/lab/turbines.js": "./js/lab/turbines.js?v=wf31",
+    "./js/lab/undercarriage.js": "./js/lab/undercarriage.js?v=wf31",
+    "./js/lab/viewer.js": "./js/lab/viewer.js?v=wf31",
+    "./js/land.js": "./js/land.js?v=wf31",
+    "./js/land.worker.js": "./js/land.worker.js?v=wf31",
+    "./js/landmarks.js": "./js/landmarks.js?v=wf31",
+    "./js/maps.js": "./js/maps.js?v=wf31",
+    "./js/maps.worker.js": "./js/maps.worker.js?v=wf31",
+    "./js/net.js": "./js/net.js?v=wf31",
+    "./js/orbit/air.js": "./js/orbit/air.js?v=wf31",
+    "./js/orbit/cloud.js": "./js/orbit/cloud.js?v=wf31",
+    "./js/orbit/earth.js": "./js/orbit/earth.js?v=wf31",
+    "./js/orbit/sky.js": "./js/orbit/sky.js?v=wf31",
+    "./js/orbit/tiles.js": "./js/orbit/tiles.js?v=wf31",
+    "./js/photo.js": "./js/photo.js?v=wf31",
+    "./js/picker.js": "./js/picker.js?v=wf31",
+    "./js/places.js": "./js/places.js?v=wf31",
+    "./js/plan.js": "./js/plan.js?v=wf31",
+    "./js/pmtiles.js": "./js/pmtiles.js?v=wf31",
+    "./js/precip.js": "./js/precip.js?v=wf31",
+    "./js/regions.js": "./js/regions.js?v=wf31",
+    "./js/ridges.js": "./js/ridges.js?v=wf31",
+    "./js/rim.js": "./js/rim.js?v=wf31",
+    "./js/shapes.js": "./js/shapes.js?v=wf31",
+    "./js/skins.js": "./js/skins.js?v=wf31",
+    "./js/skins.worker.js": "./js/skins.worker.js?v=wf31",
+    "./js/skylines.js": "./js/skylines.js?v=wf31",
+    "./js/solid.js": "./js/solid.js?v=wf31",
+    "./js/sr/access.js": "./js/sr/access.js?v=wf31",
+    "./js/sr/aero.js": "./js/sr/aero.js?v=wf31",
+    "./js/sr/aircraft.js": "./js/sr/aircraft.js?v=wf31",
+    "./js/sr/airdata.js": "./js/sr/airdata.js?v=wf31",
+    "./js/sr/apron.js": "./js/sr/apron.js?v=wf31",
+    "./js/sr/batch.js": "./js/sr/batch.js?v=wf31",
+    "./js/sr/bearings.js": "./js/sr/bearings.js?v=wf31",
+    "./js/sr/bezel.js": "./js/sr/bezel.js?v=wf31",
+    "./js/sr/camera.js": "./js/sr/camera.js?v=wf31",
+    "./js/sr/casing.js": "./js/sr/casing.js?v=wf31",
+    "./js/sr/chair.js": "./js/sr/chair.js?v=wf31",
+    "./js/sr/chute-hatch.js": "./js/sr/chute-hatch.js?v=wf31",
+    "./js/sr/coating.js": "./js/sr/coating.js?v=wf31",
+    "./js/sr/cockpit.js": "./js/sr/cockpit.js?v=wf31",
+    "./js/sr/controls.js": "./js/sr/controls.js?v=wf31",
+    "./js/sr/counter.js": "./js/sr/counter.js?v=wf31",
+    "./js/sr/diffuser.js": "./js/sr/diffuser.js?v=wf31",
+    "./js/sr/director.js": "./js/sr/director.js?v=wf31",
+    "./js/sr/drive.js": "./js/sr/drive.js?v=wf31",
+    "./js/sr/dump.js": "./js/sr/dump.js?v=wf31",
+    "./js/sr/ejector.js": "./js/sr/ejector.js?v=wf31",
+    "./js/sr/engine.js": "./js/sr/engine.js?v=wf31",
+    "./js/sr/entry.js": "./js/sr/entry.js?v=wf31",
+    "./js/sr/exposure.js": "./js/sr/exposure.js?v=wf31",
+    "./js/sr/fairing.js": "./js/sr/fairing.js?v=wf31",
+    "./js/sr/finish.js": "./js/sr/finish.js?v=wf31",
+    "./js/sr/flight-suit.js": "./js/sr/flight-suit.js?v=wf31",
+    "./js/sr/fuel.js": "./js/sr/fuel.js?v=wf31",
+    "./js/sr/gas.js": "./js/sr/gas.js?v=wf31",
+    "./js/sr/gear.js": "./js/sr/gear.js?v=wf31",
+    "./js/sr/gloves.js": "./js/sr/gloves.js?v=wf31",
+    "./js/sr/graphics.js": "./js/sr/graphics.js?v=wf31",
+    "./js/sr/grilles.js": "./js/sr/grilles.js?v=wf31",
+    "./js/sr/grip.js": "./js/sr/grip.js?v=wf31",
+    "./js/sr/harness.js": "./js/sr/harness.js?v=wf31",
+    "./js/sr/hatch.js": "./js/sr/hatch.js?v=wf31",
+    "./js/sr/hot-end.js": "./js/sr/hot-end.js?v=wf31",
+    "./js/sr/input.js": "./js/sr/input.js?v=wf31",
+    "./js/sr/installation.js": "./js/sr/installation.js?v=wf31",
+    "./js/sr/instruments.js": "./js/sr/instruments.js?v=wf31",
+    "./js/sr/interface.js": "./js/sr/interface.js?v=wf31",
+    "./js/sr/landing-lights.js": "./js/sr/landing-lights.js?v=wf31",
+    "./js/sr/layup.js": "./js/sr/layup.js?v=wf31",
+    "./js/sr/linkage.js": "./js/sr/linkage.js?v=wf31",
+    "./js/sr/lubrication.js": "./js/sr/lubrication.js?v=wf31",
+    "./js/sr/machining.js": "./js/sr/machining.js?v=wf31",
+    "./js/sr/marks.js": "./js/sr/marks.js?v=wf31",
+    "./js/sr/mounts.js": "./js/sr/mounts.js?v=wf31",
+    "./js/sr/movie.js": "./js/sr/movie.js?v=wf31",
+    "./js/sr/oil.js": "./js/sr/oil.js?v=wf31",
+    "./js/sr/optical-windows.js": "./js/sr/optical-windows.js?v=wf31",
+    "./js/sr/parachute-pack.js": "./js/sr/parachute-pack.js?v=wf31",
+    "./js/sr/patina.js": "./js/sr/patina.js?v=wf31",
+    "./js/sr/payload.js": "./js/sr/payload.js?v=wf31",
+    "./js/sr/periscope.js": "./js/sr/periscope.js?v=wf31",
+    "./js/sr/photograph.js": "./js/sr/photograph.js?v=wf31",
+    "./js/sr/plates.js": "./js/sr/plates.js?v=wf31",
+    "./js/sr/pose.js": "./js/sr/pose.js?v=wf31",
+    "./js/sr/receiver.js": "./js/sr/receiver.js?v=wf31",
+    "./js/sr/reservoirs.js": "./js/sr/reservoirs.js?v=wf31",
+    "./js/sr/retainer.js": "./js/sr/retainer.js?v=wf31",
+    "./js/sr/retainers.js": "./js/sr/retainers.js?v=wf31",
+    "./js/sr/rotor.js": "./js/sr/rotor.js?v=wf31",
+    "./js/sr/section.js": "./js/sr/section.js?v=wf31",
+    "./js/sr/service-cap.js": "./js/sr/service-cap.js?v=wf31",
+    "./js/sr/services.js": "./js/sr/services.js?v=wf31",
+    "./js/sr/shape.js": "./js/sr/shape.js?v=wf31",
+    "./js/sr/shell.js": "./js/sr/shell.js?v=wf31",
+    "./js/sr/ship.js": "./js/sr/ship.js?v=wf31",
+    "./js/sr/showroom.js": "./js/sr/showroom.js?v=wf31",
+    "./js/sr/sidewall.js": "./js/sr/sidewall.js?v=wf31",
+    "./js/sr/skylight.js": "./js/sr/skylight.js?v=wf31",
+    "./js/sr/starter.js": "./js/sr/starter.js?v=wf31",
+    "./js/sr/stencils.js": "./js/sr/stencils.js?v=wf31",
+    "./js/sr/stratosphere.js": "./js/sr/stratosphere.js?v=wf31",
+    "./js/sr/structure.js": "./js/sr/structure.js?v=wf31",
+    "./js/sr/struts.js": "./js/sr/struts.js?v=wf31",
+    "./js/sr/suit.js": "./js/sr/suit.js?v=wf31",
+    "./js/sr/surface.js": "./js/sr/surface.js?v=wf31",
+    "./js/sr/systems.js": "./js/sr/systems.js?v=wf31",
+    "./js/sr/tail.js": "./js/sr/tail.js?v=wf31",
+    "./js/sr/transfer.js": "./js/sr/transfer.js?v=wf31",
+    "./js/sr/umbilical.js": "./js/sr/umbilical.js?v=wf31",
+    "./js/sr/viewer.js": "./js/sr/viewer.js?v=wf31",
+    "./js/sr/wake.js": "./js/sr/wake.js?v=wf31",
+    "./js/sr/well-doors.js": "./js/sr/well-doors.js?v=wf31",
+    "./js/sr/wet.js": "./js/sr/wet.js?v=wf31",
+    "./js/sr/wheelhouse.js": "./js/sr/wheelhouse.js?v=wf31",
+    "./js/sr/windscreen.js": "./js/sr/windscreen.js?v=wf31",
+    "./js/terrain.js": "./js/terrain.js?v=wf31",
+    "./js/treekinds.js": "./js/treekinds.js?v=wf31",
+    "./js/trees.js": "./js/trees.js?v=wf31",
+    "./js/water.js": "./js/water.js?v=wf31",
+    "./js/weather.js": "./js/weather.js?v=wf31",
+    "./js/yb/aero.js": "./js/yb/aero.js?v=wf31",
+    "./js/yb/film.js": "./js/yb/film.js?v=wf31",
+    "./js/yb/pack.js": "./js/yb/pack.js?v=wf31",
+    "./js/yb/plant.js": "./js/yb/plant.js?v=wf31",
+    "./js/yb/rig.js": "./js/yb/rig.js?v=wf31",
+    "./js/yb/ship.js": "./js/yb/ship.js?v=wf31",
+    "./js/yb/skin.js": "./js/yb/skin.js?v=wf31",
+    "./js/yb/smoke.js": "./js/yb/smoke.js?v=wf31",
+    "./js/yb/sound.js": "./js/yb/sound.js?v=wf31",
+    "./js/yb/unpack.worker.js": "./js/yb/unpack.worker.js?v=wf31"
   }
 }
 </script>
@@ -648,29 +666,36 @@
 <link rel="modulepreload" href="./vendor/three.module.js">
 <link rel="modulepreload" href="./vendor/three.core.js">
 <template id="hangarAssets">
-<link rel="modulepreload" href="./js/app.js?v=wf23">
-<link rel="modulepreload" href="./js/fly/pulqui.js?v=wf23">
-<link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.json?v=6">
-<link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.json?v=7">
-<link rel="preload" as="fetch" crossorigin href="./assets/pulqui/pulqui-lo.bin.gz?v=6">
-<link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.bin.gz?v=6">
-<link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.bin.gz?v=7">
-<link rel="preload" as="fetch" crossorigin href="./assets/inspect/shell-lo.aoz?v=4">
+<link rel="modulepreload" href="./js/app.js?v=wf31">
+<link rel="modulepreload" href="./js/fly/pulqui.js?v=wf31">
+<link rel="modulepreload" href="./js/yb/pack.js?v=wf31" data-lot="wing">
+<link rel="preload" as="fetch" crossorigin href="./assets/yb49/yb49-lo.json?v=2" data-lot="wing">
+<link rel="preload" as="fetch" crossorigin href="./assets/yb49/yb49-lo.bin.gz?v=2" data-lot="wing">
+<link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.json?v=6" data-lot="four">
+<link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.json?v=7" data-lot="four">
+<link rel="preload" as="fetch" crossorigin href="./assets/pulqui/pulqui-lo.bin.gz?v=6" data-lot="four">
+<link rel="preload" as="fetch" crossorigin href="./assets/ad1/ad1-lo.bin.gz?v=6" data-lot="four">
+<link rel="preload" as="fetch" crossorigin href="./assets/jet/jet-lo.bin.gz?v=7" data-lot="four">
+<link rel="preload" as="fetch" crossorigin href="./assets/inspect/shell-lo.aoz?v=4" data-lot="four">
 <link rel="preload" as="fetch" crossorigin href="./assets/hall/light.webp?v=79b69681">
 </template>
 <script>
 (function(){
   var Q=new URLSearchParams(location.search);
   window.openStudioFirst=Q.get('plane')==='sr71' && ['exterior','cutaway','engine','cockpit'].includes(Q.get('inspect'));
+  // the YB-49 stands in the hall alone: a page that opens with it asks for that one first, and for the other four afterwards
+  var first=Q.get('plane');try{first=first||localStorage.getItem('world.aircraft3')}catch(e){}
   window.preloadHangar=function(){
-    document.head.append(document.getElementById('hangarAssets').content);
+    var links=document.getElementById('hangarAssets').content;
+    window.otherLot=[].map.call(links.querySelectorAll(first==='yb49'?'[data-lot="four"]':'[data-lot="wing"]'),function(link){link.remove();return link.getAttribute('href')});
+    document.head.append(links);
   };
   if(!window.openStudioFirst)window.preloadHangar();
 })();
 </script>
 <link rel="stylesheet" href="./js/fly/deck.css?v=pu35">
 <meta property="og:title" content="World Flight">
-<meta property="og:description" content="Inspect and fly the SR-71A Blackbird, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">
+<meta property="og:description" content="Inspect and fly the SR-71A Blackbird, Northrop YB-49, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">
 <meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp?v=pu46">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a2c30'/%3E%3Cg fill='%23e9ebee'%3E%3Crect x='7' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='7' y='17.5' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='17.5' width='7.5' height='7.5' rx='2' fill='%23ffb44f'/%3E%3C/g%3E%3C/svg%3E">
 </head>
@@ -719,6 +744,7 @@
         <button class="chip" data-p="ad1" data-name="NASA AD-1" data-country="UNITED STATES" data-year="1979" data-summary="See the oblique wing drive and twin turbojets, then fly over Edwards, California."><b>NASA AD-1</b><i>Oblique wing</i></button>
         <button class="chip" data-p="katy" data-name="Payen Katy" data-country="FRANCE" data-year="1954" data-summary="Explore the wooden delta wing and Palas turbojet, then fly over Melun-Villaroche, France."><b>Payen Katy</b><i>Delta wing</i></button>
         <button class="chip" data-p="sr71" data-name="SR-71A Blackbird" data-country="UNITED STATES" data-year="1964" data-summary="Explore the twin J58 engines and high-altitude cameras, then fly over Edwards, California."><b>SR-71A</b><i>Blackbird</i></button>
+        <button class="chip" data-p="yb49" data-name="Northrop YB-49" data-country="UNITED STATES" data-year="1947" data-summary="A bomber that is all wing, 52 metres from tip to tip. See its eight jets start, then fly over Edwards, California."><b>YB-49</b><i>Flying wing</i></button>
       </div>
       <div class="starts">
         <button id="start" disabled><i></i><svg width="15" height="16" viewBox="0 0 15 16" fill="currentColor" aria-hidden="true"><path d="M2 1l12 7L2 15z"/></svg><b id="startT">LOADING</b></button>
@@ -741,7 +767,7 @@
     <div id="gCard">
       <button id="gClose" aria-label="Close">×</button>
       <h3 id="gName"></h3><p id="gSub"></p>
-      <div class="pick" id="gPlanes" role="group" aria-label="Aircraft"><button class="chip on" data-p="pulqui"><b>Pulqui II</b></button><button class="chip" data-p="ad1"><b>NASA AD-1</b></button><button class="chip" data-p="katy"><b>Payen Katy</b></button><button class="chip" data-p="sr71"><b>SR-71A</b></button></div>
+      <div class="pick" id="gPlanes" role="group" aria-label="Aircraft"><button class="chip on" data-p="pulqui"><b>Pulqui II</b></button><button class="chip" data-p="ad1"><b>NASA AD-1</b></button><button class="chip" data-p="katy"><b>Payen Katy</b></button><button class="chip" data-p="sr71"><b>SR-71A</b></button><button class="chip" data-p="yb49"><b>YB-49</b></button></div>
       <label id="filmChoice"><input id="gCinema" type="checkbox" checked> Play <span id="filmSubject">Pulqui II</span> film before flight</label>
       <div id="gGo"></div>
     </div>
@@ -779,7 +805,7 @@
       <div id="cols">
       <div class="sec">
       <h3>AIRCRAFT</h3>
-      <div class="row" id="planes"><button class="opt on" data-p="pulqui">FMA Pulqui II</button><button class="opt" data-p="ad1">NASA AD-1 oblique wing</button><button class="opt" data-p="katy">Payen Katy</button><button class="opt" data-p="sr71">SR-71A Blackbird</button></div>
+      <div class="row" id="planes"><button class="opt on" data-p="pulqui">FMA Pulqui II</button><button class="opt" data-p="ad1">NASA AD-1 oblique wing</button><button class="opt" data-p="katy">Payen Katy</button><button class="opt" data-p="sr71">SR-71A Blackbird</button><button class="opt" data-p="yb49">Northrop YB-49</button></div>
       </div>
       <div class="sec">
       <h3>WHERE</h3>
@@ -830,7 +856,7 @@
   var el = function (id) { return document.getElementById(id); };
   var note = el('note'), img = el('posterImg');
   // Selection is available even on a slow connection. The game takes
-  // over these handlers once it has all four aircraft.
+  // over these handlers once it has the aircraft.
   var Q = new URLSearchParams(location.search), stored = 'pulqui';
   try { stored = localStorage.getItem('world.aircraft3') || stored; } catch (e) {}
   var choices = el('tPlanes').querySelectorAll('button'), summaries = el('aircraftInfo').textContent;
@@ -846,12 +872,12 @@
     {
       var direct = Q.has('apt') || Q.has('lat');
       var skip = Q.get('film') === '0' || (!Q.has('film') && matchMedia('(prefers-reduced-motion: reduce)').matches);
-      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : pulqui ? 'Córdoba' : data.p==='ad1'||data.p==='sr71'?'Edwards':'Melun-Villaroche') + '.';
-      else if (direct) description = 'See inside the '+(pulqui?'Nene II turbojet':data.p==='sr71'?'twin J58 engines':data.p==='ad1'?'twin TRS 18 turbojets':'Palas turbojet')+', then fly from your chosen location.';
+      if (skip) description = Q.has('apt') ? 'Start on the runway, or choose another location.' : 'Take the controls over ' + (direct ? 'your destination' : pulqui ? 'Córdoba' : data.p==='ad1'||data.p==='sr71'||data.p==='yb49'?'Edwards':'Melun-Villaroche') + '.';
+      else if (direct) description = data.p==='yb49' ? 'See its eight J35 jets start, then fly from your chosen location.' : 'See inside the '+(pulqui?'Nene II turbojet':data.p==='sr71'?'twin J58 engines':data.p==='ad1'?'twin TRS 18 turbojets':'Palas turbojet')+', then fly from your chosen location.';
     }
     el('airOrigin').textContent = data.country; el('airYear').textContent = data.year;
     el('aircraftName').textContent = data.name; el('aircraftInfo').textContent = description;
-    el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : data.p === 'sr71' ? 'SR-71A' : 'Katy') + ' ';
+    el('inspectPu').firstChild.nodeValue = 'Inspect ' + (pulqui ? 'Pulqui II' : data.p === 'ad1' ? 'AD-1' : data.p === 'sr71' ? 'SR-71A' : data.p === 'yb49' ? 'YB-49' : 'Katy') + ' ';
     el('inspectPu').hidden = false;
     el('srCruise').hidden = data.p !== 'sr71';
     if (!el('start').disabled) el('startT').textContent = 'Start flight';

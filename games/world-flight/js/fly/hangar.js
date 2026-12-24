@@ -258,7 +258,8 @@ export class Hangar {
   // where the aircraft stand now: each brings its own shade on the floor and under its wings along
   track(planes) {
     let key = this.light.key + this.gap + this.env.texture.uuid;                // everything that changes the picture besides the camera (lens.js)
-    for (const id in planes) { const r = planes[id].jet.root, p = r.position; this.light.stand(id, p.x, p.z, r.visible && !this.exhibit); key += `|${p.x},${p.y},${p.z},${r.rotation.x},${r.visible},${planes[id].jet.active?.lod}`; }
+    let turned = false; for (const id in planes) { const r = planes[id].jet.root, p = r.position, on = r.visible && !!r.parent; turned = this.light.stand(id, p.x, p.z, on && !this.exhibit) || turned; key += `|${p.x},${p.y},${p.z},${r.rotation.x},${on},${planes[id].jet.active?.lod}`; }       // (no parent: it has come, but its shaders are still being built)
+    if (turned) { this.relight(); key = key.replace(/^[^|]*/, this.light.key + this.gap + this.env.texture.uuid); }
     if (this.beam && key !== this.stageKey) this.sun.shadow.needsUpdate = this.renderer.shadowMap.needsUpdate = true;       // what stands in the sun has changed
     this.stageKey = key;
   }

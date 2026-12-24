@@ -10,11 +10,11 @@
 // A vector tile is a protocol-buffer file: layers of features, each a list of drawing commands in whole numbers on
 // a 4096-wide grid. Nothing here touches the page, so a tile arriving cannot hold up a frame.
 
-import { buildings } from './shapes.js?v=wf23';
-import { gather, toner } from './photo.js?v=wf23';
-import { inside } from './plan.js?v=wf23';
-import { fill, sparse, lonely } from './fill.js?v=wf23';
-import { region } from './regions.js?v=wf23';
+import { buildings } from './shapes.js?v=wf31';
+import { gather, toner } from './photo.js?v=wf31';
+import { inside } from './plan.js?v=wf31';
+import { fill, sparse, lonely } from './fill.js?v=wf31';
+import { region } from './regions.js?v=wf31';
 
 /* ------------------------------------------------------------------ protocol buffers, just enough */
 class Pbf {

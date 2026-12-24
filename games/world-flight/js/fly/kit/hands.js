@@ -99,6 +99,11 @@ const smoothMesh = (raw, levels) => {
   if (!c[levels]) { let m = weld(raw); for (let i = 0; i < levels; i++) m = loop(m); m.nBind = vertexNormals(m.pos, m.tris); c[levels] = m; }
   return c[levels];
 };
+// the same ahead of time, one step at a time with a pause (`rest`) after each: it is a fifth of a second in one piece
+export async function smoothAhead(raw, rest, levels = DETAIL.hand) {
+  let c = cache.get(raw); if (!c) { c = {}; cache.set(raw, c); } if (c[levels]) return;
+  let m = weld(raw); for (let i = 0; i < levels; i++) { await rest(); m = loop(m); } await rest(); m.nBind = vertexNormals(m.pos, m.tris); c[levels] ||= m;
+}
 
 // Wrap the hand round a straight bar and put it where the caller wants it.
 //   o.G     where the bar centre under the middle finger goes        o.axis  bar direction, little finger towards index

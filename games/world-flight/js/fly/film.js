@@ -7,9 +7,10 @@ import { neneFlowSpeed } from './nene.js';
 import { CITIES } from '../places.js';
 import { dirOf } from '../globe.js';
 
-const D2R = Math.PI / 180, clamp = THREE.MathUtils.clamp;
-const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1), ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
-const pace = (k) => 0.3 * k + 0.7 * ease(k);              // already moving when the shot begins, still moving when it ends
+export const D2R = Math.PI / 180;
+const clamp = THREE.MathUtils.clamp;
+export const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1), ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
+export const pace = (k) => 0.3 * k + 0.7 * ease(k);              // already moving when the shot begins, still moving when it ends
 
 const LEN = {
   first: 8.0, edge: 6.6, marble: 5.6, glint: 5.2,
@@ -17,7 +18,7 @@ const LEN = {
   fall: 5.2,
 };
 const EARTH = new Set(['first', 'edge', 'marble', 'glint', 'fall']);
-function timeline(seconds){
+export function timeline(seconds){
   const at = {seconds, order:Object.keys(seconds)};
   let t=0;
   for(const k of at.order){at[k]=t; t+=seconds[k]}
@@ -63,7 +64,7 @@ const ROLL_A = 1.7, STOP = 0.074, DIP = 0.55;
 const SEAS = [[0, -140], [-22, -112], [18, -162], [-14, -24], [24, -46], [-22, 80], [-32, 62], [8, 160], [-36, -150], [34, -160], [-8, -90], [-40, -20], [-38, 100], [12, 62], [-18, 176]];              // m/s2 out of the hangar; how far the lens closes for daylight; seconds to and from black
 
 const curve3 = (pts) => new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal');
-const move = (pos, look, lens, lens1 = lens) => ({ pos: curve3(pos), look: curve3(look), lens, lens1 });
+export const move = (pos, look, lens, lens1 = lens) => ({ pos: curve3(pos), look: curve3(look), lens, lens1 });
 // hangar moves, in metres from the ground point under an aircraft's centre of gravity (x right, y up, z aft; the nose
 // points at -z, towards the doors). `on` says which aircraft: 'a' the AD-1, 'k' the Katy, 'w' the hangar itself.
 const SHOTS = {
@@ -131,13 +132,15 @@ export class Film {
   // hero(): which one was picked ('ad1' | 'katy'); home(): { lat, lon, dist } the globe's view the film ends on
   constructor({ hangar, globe, planes, sound, hero = () => 'pulqui', home = () => ({ lat: 25, lon: 0, dist: 3.3 }) }) {
     Object.assign(this, { hangar, globe, planes, sound, hero, home });
+    this.scripts = {};                                  // an aircraft with a film of its own (js/yb/film.js) puts it here: its marks, its sounds and its part in the hangar
     this.t = 0; this.playing = false; this.reel = null; this.fired = new Set(); this.rolled = 0;
     this.state = { stage: false, exposure: 1, bars: 1, done: false, look: { cloud: 1, night: 1, dim: 0, stars: 1, air: 1, glint: 1, flare: 1 } };
     this._p = new THREE.Vector3(); this._l = new THREE.Vector3(); this._u = new THREE.Vector3(); this._a = new THREE.Vector3(); this._b = new THREE.Vector3();
     this.S = new THREE.Vector3(); this.E = new THREE.Vector3(); this.N = new THREE.Vector3(); this.psi = 0;
   }
 
-  get marks(){return this.hero()==='pulqui'?T:EXPERIMENTAL}
+  get script(){return this.scripts[this.hero()]}
+  get marks(){return this.script?.marks||(this.hero()==='pulqui'?T:EXPERIMENTAL)}
   get end(){return this.marks.end}
   start() { this.t = this.marks.dark; this.playing = true; this.fired.clear(); this.rolled = 0; this.frame(); }
   skip() { this.t = this.end; }
@@ -170,7 +173,8 @@ export class Film {
     const t0 = this.t; this.t = Math.min(this.t + dt, this.end);
     const cross = (at, fn) => { if (t0 <= at && this.t > at && !this.fired.has(at)) { this.fired.add(at); fn(); } };
     T.lamps.forEach((at) => cross(at, () => this.sound.hit('clunk')));
-    if(this.hero()==='pulqui'){
+    if(this.script)this.script.cues(this,cross);
+    else if(this.hero()==='pulqui'){
       cross(T.start, () => this.sound.hit('click'));
       cross(T.band+.42,()=>this.sound.hit('starter'));
     }else{
@@ -273,7 +277,7 @@ export class Film {
     const close = !pulqui && t>=T.pivot && t<T.vertigo;
     // The studio owns an independent aircraft and clock. No cut or
     // inspection pose is ever applied to the flyable aircraft.
-    if(close&&this.reel?.ready){
+    if(close&&this.reel?.ready&&this.reel.shows(name)){
       const take=this.reel.pose(name,k,t);
       if(take){
         st.studio=true;st.shot=heroName+'-'+name;st.caption=take.label;
@@ -300,11 +304,14 @@ export class Film {
     const d = t > T.roll ? .5 * ROLL_A * (t - T.roll)**2 : 0;
     for (const P of Object.values(PL)) {
       const own = P === hero, z = P.at.z - (own ? d : 0);
-      P.jet.root.position.set(P.at.x, P.gearH, z); P.jet.root.quaternion.identity();
-      P.jet.root.visible = own || !isolated;
-      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || ((pulqui||sr) && name === 'helmet')));
+      P.jet.root.position.set(P.at.x, P.gearH, z); if (P.tilt) P.jet.root.quaternion.copy(P.tilt); else P.jet.root.quaternion.identity();
+      P.jet.root.visible = (own || !isolated) && !P.alone === !hero.alone;
+      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || ((pulqui||sr) && name === 'helmet') || sr && close));
       if (!own) { P.jet.uHeat.value = 0; P.jet.uLamp.value = 0; }
     }
+    // the lens stops down as the doors let the day in; over the last moments the picture dips to black
+    st.exposure = H.exposure * mix(1.5, 1, dawn) * Math.pow(STOP, noon) * (1 - ease(seg(t, T.fall - 0.8, T.fall - 0.05)));
+    if (this.script) { this.script.stage(this, { name, k, t, dt, st, d, dawn, noon }); return; }
     // engine: lit in the dolly zoom, idling by the long take, a little more to roll
     const spool = pulqui?introDrive(t,T):Math.max(introDrive(t,T),.33*ease(seg(t,T.ignition,T.flame+.1)));
     hero.jet.uHeat.value = 0.4 * Math.pow(spool / 0.54, 1.5); hero.jet.uLamp.value = 0.9 * seg(t, T.start - 0.4, T.start);
@@ -336,7 +343,7 @@ export class Film {
         sweep:ad&&isHero?sweep:0,throttle:isHero?spool/.72:0,
         parked:isHero?1-seg(t,T.start+.4,T.start+1.4):1,wheel:isHero?d-this.rolled:0,look:0});
     };
-    for (const P of Object.values(PL)) poseOf(P, P === hero); this.rolled = d;
+    for (const P of Object.values(PL)) if (!P.alone) poseOf(P, P === hero); this.rolled = d;
     const e = pace(k), L = this._l;
     let fov, wideShot = false;
     if (name === 'vertigo') {
@@ -374,8 +381,6 @@ export class Film {
     // Maintain a finite field of view on phones and keep both ends of the engine in frame.
     cam.fov = wideShot ? fov : 2*Math.atan(Math.tan(.5*D2R*fov)*Math.max(1,(track ? 1.68 : 1.5)/Math.max(cam.aspect,.32)))/D2R;
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    // the lens stops down as the doors let the day in; over the last moments the picture dips to black
-    st.exposure = H.exposure * mix(1.5, 1, dawn) * Math.pow(STOP, noon) * (1 - ease(seg(t, T.fall - 0.8, T.fall - 0.05)));
     if (isolated) st.exposure = 1.34;
     if (!pulqui&&name==='vertigo'){
       st.shot=heroName+'-roll';

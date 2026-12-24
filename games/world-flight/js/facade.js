@@ -25,7 +25,7 @@ let skinsAsked = false;
 // the wall and roof materials, made in a worker the first time a city is shown
 export function loadSkins(size, aniso = 8) {
   if (skinsAsked) return; skinsAsked = true;
-  const w = new Worker(new URL('./skins.worker.js?v=wf23', import.meta.url), { type: 'module' });
+  const w = new Worker(new URL('./skins.worker.js?v=wf31', import.meta.url), { type: 'module' });
   w.onmessage = (e) => { const t = new THREE.DataArrayTexture(e.data.data, e.data.size, e.data.size, LAYERS); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.colorSpace = THREE.NoColorSpace; t.onUpdate = () => { t.image.data = null; }; t.needsUpdate = true; const old = SHARED.tSkin.value; SHARED.tSkin.value = t; old.dispose(); w.terminate(); };
   w.onerror = (e) => { console.warn('wall materials', e.message); w.terminate(); };
   w.postMessage({ size });

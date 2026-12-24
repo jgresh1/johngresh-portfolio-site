@@ -18,13 +18,14 @@ const AREA = 371.6, SPAN = 52.43, CHORD = 7.988, MASS = 60586;
 
 export const YB49 = {
   eight: true, mass: MASS, S: AREA, span: SPAN, gearH: 3.198, airStart: 130, dry: 42726,          // the weight the published climbs are for: 42,726 kg ready to fly with its crew, the rest fuel
-  aStall: 20 * D, aMax: 16 * D, vStall: 44, flapV: 0.034, flapStall: 3.2 * D,        // vStall: PUBLISHED at this weight (42.5 m/s with the landing flaps: flapV is the share they take off); flapStall: how much sooner it lets go with them
+  aStall: 20 * D, aMax: 17.3 * D, vStall: 44, flapV: 0.034, flapStall: 2.4 * D,        // vStall: PUBLISHED at this weight (42.5 m/s with the landing flaps: flapV is the share they take off); flapStall: how much sooner it lets go with them
   vMost: 168, mMost: 0.68, yMost: 13000,                         // just inside the PUBLISHED limits: 177 m/s at sea level, Mach 0.70; it climbs to 13,780 m
   thrust: 142320, CD0: 0.0112, k: 0.0539, lapse: 0.0006,         // (fx.js works out the top speed from these)
   pMax: 0.5, qMax: 0.24, rMax: 0.16, nMax: 2.6, nMin: 0.05,      // the sheet allows 2.0 g at 96,866 kg; at this weight the same load on the wing is 3.2. EST: a careful pilot's share of it
-  qRef: 0.5 * 1.225 * 84 * 84, bankEasy: 48 * D, bankMost: 57 * D, easyKa: 2.6, easyLead: 0.3, pitchK: 0.75, yawK: 0.5, pathK: 1.0, rollK: 1.9,
-  climb: [-6, 26, 1.0, 1.9],                                     // easy: the steepest path, degrees, from this at c times the stall speed to that at d times: it is heavy, and has little thrust for a zoom
-  rotMax: 11, rotV: [45, 60], pullAt: 185, pullThin: 0.7,        // PUBLISHED: nose wheel up at 44.7 m/s, off at 51.4. Pulled a little later it goes in one movement
+  qRef: 0.5 * 1.225 * 84 * 84, bankEasy: 48 * D, bankMost: 57 * D, easyKa: 3.6, easyLead: 0.6, pitchK: 0.75, yawK: 0.22, pathK: 1.0, rollK: 1.9,
+  climb: [-6, 26, 0.97, 1.75],                                     // easy: the steepest path, degrees, from this at c times the stall speed to that at d times: it is heavy, and has little thrust for a zoom
+  rotMax: 12.5, rotV: [45, 60], pullAt: 172, pullThin: 0.7,        // PUBLISHED: nose wheel up at 44.7 m/s, off at 51.4. Pulled a little later it goes in one movement
+  pullUpS: 5,                                                    // the page says PULL UP this many seconds before the ground: from a steep fast dive it needs four and a half
   boost: 1.2,                                                    // easy flying: a fifth more thrust, or it is a long wait after every mistake
   engines: [-10.662, -9.658, -8.655, -7.652, 7.652, 8.655, 9.658, 10.662].map((y) => ({ y, z: -0.03, H: 12000 })),      // H: EST for the J35's rotor
   I: { xx: MASS * 9.27 ** 2, yy: MASS * 3.12 ** 2, zz: MASS * 9.74 ** 2, xz: 0 },          // PUBLISHED radii of gyration (the middle one inferred)
@@ -55,7 +56,7 @@ const OUT = 0.21;                                                            // 
 export class WingAir {
   constructor() {
     this.sep = [0, 0]; this.lop = 1;
-    this.o = { X: 0, Y: 0, Z: 0, L: 0, M: 0, N: 0, CL: 0, CD: 0, lift: 0, drag: 0, stall: 0, stallL: 0, stallR: 0, buffet: 0, Lda: 1, Mde: 1, Ndr: 1, CLa: 1, wake: 0, alpha: 0, V: 0, Q: 0 };
+    this.o = { X: 0, Y: 0, Z: 0, L: 0, M: 0, N: 0, CL: 0, CD: 0, lift: 0, drag: 0, stall: 0, stallL: 0, stallR: 0, buffet: 0, Lda: 1, Mde: 1, Ndr: 1, CLa: 1, clean: 1, wake: 0, alpha: 0, V: 0, Q: 0 };
   }
   reset() { this.sep.fill(0); }
   // the same call as Airframe.eval in ../fly/aero.js; s.plant is the aircraft's systems (the slots are theirs)
@@ -77,14 +78,14 @@ export class WingAir {
     for (let j = 0; j < 2; j++) {
       const side = j ? 1 : -1, a = al + side * 0.45 * p * b2, el = de - side * da, add = DE * de + DT * dt + DF * df;
       // PUBLISHED: 1.34 clean and 1.45 with flaps, in trim. An elevon that goes down on a wing about to let go makes it let go: there the stick works backwards
-      const top = 1.45 + 0.02 * slot + 0.0026 * df + 0.0032 * dt + DE * Math.min(de, 4), at = ZERO + (top - DE * el - DT * dt - DF * df) / a1 - side * this.lop * 0.3 * D;
-      const want = Math.max(1 / (1 + Math.exp(-((a - at) / (0.6 * D) - 0.9))), 1 / (1 + Math.exp((a + 13 * D) / (0.6 * D))));
+      const top = 1.462 + 0.02 * slot + 0.0040 * df + DT * dt + DE * Math.min(de, 4), at = ZERO + (top - DE * el - DT * dt - DF * df) / a1 - side * this.lop * 0.3 * D;
+      const want = Math.max(1 / (1 + Math.exp(-((a - at) / D - 1.5) / 0.4)), 1 / (1 + Math.exp((a + 13 * D) / (0.6 * D))));
       if (h < 0) this.sep[j] = want; else if (h > 0) this.sep[j] += (want - this.sep[j]) * (1 - Math.exp((-h * V) / ((want > this.sep[j] ? 4 : 7) * CHORD)));
-      const e = this.sep[j], lin = a1 * (a - ZERO) + add, soft = top - 0.10, full = lin > soft ? soft + (lin - soft) / (1 + (lin - soft) * 2.2) : lin, c = full * (1 - e) + 1.05 * Math.sin(2 * a) * e;
+      const e = this.sep[j], lin = a1 * (a - ZERO) + add, soft = top - 0.06, full = lin > soft ? soft + (lin - soft) / (1 + (lin - soft) * 2.2) : lin, c = full * (1 - e) + 1.05 * Math.sin(2 * a) * e;
       C += 0.5 * c; tilt -= 0.5 * side * OUT * (c - lin); lost += 0.5 * side * e; st += 0.5 * e;
       if (j) o.stallR = e; else o.stallL = e;
     }
-    if (h > 0) { if (st > 0.6) this._was = true; else if (st < 0.02 && this._was) { this._was = false; this.lop = -this.lop; } }        // which wing goes first is not the same every time
+    if (h > 0) { if (st > 0.35) this._was = true; else if (st < 0.02 && this._was) { this._was = false; this.lop = -this.lop; } }        // which wing goes first is not the same every time
 
     /* drag */
     const Mcr = 0.670 - 0.063 * C - 0.063 * Math.max(C - 0.35, 0), k = Math.min(m / Mcr, 1.25), k2 = k ** 10, rise = 1 + 0.08 * k2 + 0.01 * k2 * k2 + 0.001 * k2 ** 5;
@@ -92,9 +93,9 @@ export class WingAir {
     const CD = (0.01119 - 0.001494 * C + 0.0539 * C * C * (1 - near) + 0.000058 * de * de) * rise + 0.019 * s.gear + 0.0014 * 50 * s.flap + 0.017 * (dL + dR) * D + 0.0025 * slot + st * plate + 0.14 * sb * sb;        // flaps EST
 
     /* pitch. The wing is only just stable (5 % of the chord), and less and less so slow: past this lift the nose wants up by itself */
-    const from = 0.7 + 0.2 * slot, up = 0.083 * Math.max(0, Math.min(C, 1.45) - from) ** 2 * (1 - st), dip = h > 0 && P && !P.slotUp && slot > 0 ? -0.01 * 4 * slot * (1 - slot) : 0;        // PUBLISHED: as the slots shut the nose drops, and comes back. How much: EST
+    const from = 0.7 + 0.2 * slot, up = 0.083 * Math.max(0, Math.min(C, 1.45) - from) ** 2 * (1 - st), dip = h > 0 && P && !P.slotUp && slot > 0 ? -0.006 * 4 * slot * (1 - slot) : 0;        // PUBLISHED: as the slots shut the nose drops, and comes back. How much: EST
     const hold = 1 - 0.55 * st;
-    const Cm = 0.013 - 0.050 * C - 0.0046 * de * hold - 0.0025 * dt - 0.0010 * df + 0.011 * s.gear - 1.56 * qh + up + dip - 0.012 * near * C
+    const Cm = 0.013 - 0.050 * C - 0.0046 * de * hold - 0.0025 * dt - 0.0010 * df + 0.011 * s.gear - 1.56 * qh + up + dip - 0.005 * near * C
       - st * (0.05 * Math.sign(al) + 0.16 * sa * Math.abs(sa)) - 0.10 * Math.max(0, m - 0.70);                          // past the stall the nose drops; how hard, and what the ground does: EST
 
     /* sideways */
@@ -108,6 +109,8 @@ export class WingAir {
     o.L = QS * SPAN * (Cl * ca - Cn * sa); o.M = QS * CHORD * Cm; o.N = QS * SPAN * (Cn * ca + Cl * sa);
     o.lift = lift; o.drag = drag; o.CL = C; o.CD = CD; o.alpha = al; o.V = V; o.Q = Q; o.stall = st;
     o.Lda = QS * SPAN * roll * ca; o.Mde = QS * CHORD * 0.0046 * R * hold; o.Ndr = QS * SPAN * foot * ca; o.CLa = a1;
+    // how fast it can roll with the rudders still holding the nose on its way: rolling swings the nose back, the more so the slower it is
+    o.clean = (foot * 60 * D) / ((0.391 / den) * -SKEW(c) + 0.0775 * c + 0.005) / b2;
     // PUBLISHED: no shake warns of the stall. It shakes in it, with the rudders open, and past its Mach limit
     o.buffet = Math.min(1.4, 1.1 * smooth(0.15, 0.7, st) * Math.min(Q / 900, 1) + 0.2 * s.brake * Math.min(Q / 4300, 1.4) + 0.9 * smooth(0.70, 0.78, m));
     this.dL = dL; this.dR = dR; this.dt = dt;

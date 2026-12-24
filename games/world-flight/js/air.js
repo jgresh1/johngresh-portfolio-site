@@ -18,27 +18,43 @@ export const BO = [3.976e-6, 1.776e-6, 0];                    // what ozone take
 export const HUE = [0.818, 1.025, 1.313];                     // the haze's extinction by colour, times uHaze
 export const SUN0 = [1.297, 1.303, 1.571];                    // sunlight above the air, where paper in the midday sun is 1
 export const HR = 8000, HM = 1400, SSA = 0.97;                // the heights gas and haze thin over; how much of what haze stops it sends on
+// Over the weather a trace of fine dust hangs in the still air to well above 20 km. By day it hardly shows; to somebody up
+// there at sunset it is what makes the band over the horizon wide and pale, where clean gas alone gives a hard-edged spectrum.
+const DUST = 2.4e-6, HD = 9000;                               // what it stops at sea level, 1/m; the height it thins over
 const STD = 5.0e-5;                                           // the haze the light scattered many times is worked out with
+// How the air is printed. Worked out strictly, the last degrees over the horizon come out grey-brown by day and orange
+// towards the sun, more than a camera's picture has them: haze lit by haze is left short, and a camera's film and white
+// balance hold the horizon near white. So by day the air is lifted where the haze is deep, and where its light is redder
+// than PALE (red over blue) most of the excess goes. After sunset the green that three bands leave between the blue
+// above and the yellow below is taken back, and evening keeps its reds; the more so from high up, where the whole run of
+// colours stands within two degrees. tau: the haze looked through; mu: the sine of the sun's height; h: the camera's height.
+const PALE = 0.70;
+const printed = (c, tau, mu, h) => {
+  const s = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, day = s(0.09, 0.27, mu), eve = s(0.07, -0.03, mu), up = 1 + 0.42 * day * (1 - Math.exp(-tau)), high = s(3000, 14000, h);
+  const q = Math.pow(Math.max(c[0] / Math.max(c[2] * PALE, 1e-12), 1), 0.34 * day), m = Math.sqrt(Math.max(c[0] * c[2], 0)) * 1.02, g = c[1] + (m - c[1]) * (c[1] > m ? (0.42 + 0.33 * high) * eve : 0.9 * day);
+  c[0] *= up / q; c[1] = g * up; c[2] *= up * q;
+  const y = 0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2], w = 0.30 * high * eve; for (let k = 0; k < 3; k++) c[k] += (y - c[k]) * w; return c;
+};
 const N = 3, clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 const ozone = (h) => Math.max(0, 1 - Math.abs(h - 25000) / 15000);
 
 /* ------------------------------------------------------------------ how much air lies between a height and space */
 // Laid out as Bruneton does: the rows by height, the columns by the length of the way out, so the horizon is sharp.
 const DW = 96, DH = 32, Hh = Math.sqrt(R1 * R1 - R0 * R0);
-const depth = new Float32Array(DW * DH * 4);                  // gas and ozone together (r, g, b); metres of sea-level haze (a), in 10 km
+const depth = new Float32Array(DW * DH * 4);                  // gas, ozone and high dust together (r, g, b); metres of sea-level haze (a), in 10 km
 function buildDepth() {
   const n = 32;
   for (let j = 0; j < DH; j++) {
     const rho = Hh * (j / (DH - 1)), r = Math.sqrt(rho * rho + R0 * R0), d0 = R1 - r, d1 = rho + Hh;
     for (let i = 0; i < DW; i++) {
       const d = d0 + (i / (DW - 1)) * (d1 - d0), mu = d < 1 ? 1 : clamp((Hh * Hh - rho * rho - d * d) / (2 * r * d), -1, 1);
-      let g = 0, m = 0, o = 0, at = 0;
+      let g = 0, m = 0, o = 0, f = 0, at = 0;
       for (let s = 0; s < n; s++) {
         const e = ((s + 1) / n) ** 2 * d, t = (at + e) / 2, ds = e - at, h = Math.max(Math.sqrt(r * r + t * t + 2 * r * t * mu) - R0, 0);
-        g += Math.exp(-h / HR) * ds; m += Math.exp(-h / HM) * ds; o += ozone(h) * ds; at = e;
+        g += Math.exp(-h / HR) * ds; m += Math.exp(-h / HM) * ds; o += ozone(h) * ds; f += Math.exp(-h / HD) * ds; at = e;
       }
       const k = (j * DW + i) * 4;
-      for (let c = 0; c < N; c++) depth[k + c] = BR[c] * g + BO[c] * o;
+      for (let c = 0; c < N; c++) depth[k + c] = BR[c] * g + BO[c] * o + DUST * f;
       depth[k + 3] = m / 1e4;
     }
   }
@@ -108,17 +124,17 @@ export function skylight(h, el, az, mu, haze, out = [0, 0, 0], steps = 24) {
   const r = R0 + Math.max(h, 1), ce = Math.sqrt(Math.max(1 - el * el, 0)), cs = Math.sqrt(Math.max(1 - mu * mu, 0)), nu = ce * cs * Math.cos(az) + el * mu;
   const b = r * el, q = b * b - r * r + R0 * R0; let len = -b + Math.sqrt(b * b - r * r + R1 * R1); if (el < 0 && q > 0) len = -b - Math.sqrt(q);
   const pR = (3 / (16 * Math.PI)) * (1 + nu * nu), pM = hazePhase(nu), vx = ce * Math.cos(az), vz = ce * Math.sin(az);
-  out[0] = out[1] = out[2] = 0; _T.fill(1); let at = 0;
+  out[0] = out[1] = out[2] = 0; _T.fill(1); let at = 0, hz = 0;
   for (let s = 0; s < steps; s++) {
     const e = ((s + 1) / steps) ** 2 * len, t = (at + e) / 2, ds = e - at; at = e;
     const px = vx * t, py = r + el * t, pz = vz * t, rr = Math.sqrt(px * px + py * py + pz * pz), hh = Math.max(rr - R0, 0), m = (px * cs + py * mu) / rr;
-    const g = Math.exp(-hh / HR), a = Math.exp(-hh / HM) * haze, o = ozone(hh), up = upSun(hh, m); depthAt(hh, m, _s); multiAt(hh, m, _q);
+    const g = Math.exp(-hh / HR), a = Math.exp(-hh / HM) * haze, o = ozone(hh), f = DUST * Math.exp(-hh / HD), up = upSun(hh, m); depthAt(hh, m, _s); multiAt(hh, m, _q); hz += a * ds;
     for (let c = 0; c < N; c++) {
-      const sR = BR[c] * g, sM = SSA * a * HUE[c], ex = sR + a * HUE[c] + BO[c] * o, x = Math.exp(-ex * ds), w = _T[c] * (ex > 1e-12 ? (1 - x) / ex : ds);
-      out[c] += SUN0[c] * w * (up * Math.exp(-_s[c] - _s[3] * 1e4 * haze * HUE[c]) * (sR * pR + sM * pM) + (sR + sM) * _q[c]); _T[c] *= x;
+      const sR = BR[c] * g, sM = SSA * a * HUE[c], ex = sR + a * HUE[c] + f + BO[c] * o, x = Math.exp(-ex * ds), w = _T[c] * (ex > 1e-12 ? (1 - x) / ex : ds);
+      out[c] += SUN0[c] * w * (up * Math.exp(-_s[c] - _s[3] * 1e4 * haze * HUE[c]) * ((sR + f) * pR + sM * pM) + (sR + f + sM) * _q[c]); _T[c] *= x;
     }
   }
-  return out;
+  return printed(out, hz, mu, h);
 }
 
 /* ------------------------------------------------------------------ the picture on the card */
@@ -217,6 +233,12 @@ export class Air {
           return texture2D( tMulti, ( q * vec2( ${MW - 1}.0, ${MH - 1}.0 ) + 0.5 ) / vec2( ${MW}.0, ${MH}.0 ) ).rgb;
         }
         float upSun( float h, float mu ) { return smoothstep( - 0.0055, 0.0055, mu + sqrt( h * ( 2.0 * R0 + h ) ) / ( R0 + h ) ); }
+        // (printed, above)
+        vec3 printed( vec3 c, float tau ) {
+          float day = smoothstep( 0.09, 0.27, uMu ), eve = 1.0 - smoothstep( - 0.03, 0.07, uMu ), deep = 1.0 - exp( - tau ), up = 1.0 + 0.42 * day * deep, high = smoothstep( 3000.0, 14000.0, uH ), m = 1.02 * sqrt( max( c.r * c.b, 0.0 ) );
+          float q = pow( max( c.r / max( c.b * ${PALE.toFixed(2)}, 1e-12 ), 1.0 ), 0.34 * day ); c.g = mix( c.g, m, c.g > m ? ( 0.42 + 0.33 * high ) * eve : 0.9 * day );
+          c *= up * vec3( 1.0 / q, 1.0, q ); return mix( c, vec3( dot( c, vec3( 0.3, 0.55, 0.15 ) ) ), 0.30 * high * eve );
+        }
         vec3 sunAt( float h, float mu ) {
           vec4 d = depthTo( h, mu ); if ( uLift > 1.0 ) d.a = depthTo( max( h - uLift, 0.0 ), mu ).a;
           return SUN0 * upSun( h, mu ) * exp( - d.rgb - d.a * 1e4 * uB * HUE );
@@ -243,12 +265,12 @@ export class Air {
             float t = 0.5 * ( at + e ), ds = e - at; at = e;
             // the height at t, and the sun's height over the horizon there
             float up2 = r2 + t * ( t + 2.0 * b ), h = max( up2 / ( R0 + sqrt( max( R0 * R0 + up2, 0.0 ) ) ), 0.0 ), m = ( t * ce * ca * cs + ( r + t * el ) * uMu ) / ( R0 + h );
-            float g = exp( - h / ${HR}.0 ), a = exp( - max( h - uLift, 0.0 ) / uHM ), o = max( 0.0, 1.0 - abs( h - 25000.0 ) / 15000.0 );
-            vec3 sR = BR * g, sM = ${SSA} * uB * a * HUE, ex = sR + uB * a * HUE + BO * o, xx = exp( - ex * ds ), w = T * mix( ( 1.0 - xx ) / max( ex, 1e-12 ), vec3( ds ), step( ex * ds, vec3( 1e-4 ) ) ), S = sunAt( h, m );
-            L += haze ? S * sM * w : ( S * sR * pR + SUN0 * ( sR + sM ) * multiAt( h, m ) ) * w;
+            float g = exp( - h / ${HR}.0 ), a = exp( - max( h - uLift, 0.0 ) / uHM ), o = max( 0.0, 1.0 - abs( h - 25000.0 ) / 15000.0 ), f = ${DUST.toExponential(3)} * exp( - h / ${HD}.0 );
+            vec3 sR = BR * g, sM = ${SSA} * uB * a * HUE, ex = sR + uB * a * HUE + f + BO * o, xx = exp( - ex * ds ), w = T * mix( ( 1.0 - xx ) / max( ex, 1e-12 ), vec3( ds ), step( ex * ds, vec3( 1e-4 ) ) ), S = sunAt( h, m );
+            L += haze ? S * sM * w : ( S * ( sR + f ) * pR + SUN0 * ( sR + f + sM ) * multiAt( h, m ) ) * w;
             T *= xx; col += vec2( g, a ) * ds;
           }
-          vec4 c = vec4( L, 1.0 );
+          L = printed( L, uB * col.y ); vec4 c = vec4( L, 1.0 );
           if ( front ) {
             // as if the air in front stopped everything; and the ratio between a straight line's air and the true way's
             float h1 = max( ( r2 + len * ( len + 2.0 * b ) ) / ( 2.0 * R0 ), 0.0 ), lo = min( uH, h1 ), hi = max( uH, h1 ), sp = hi - lo;

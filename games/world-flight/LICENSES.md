@@ -44,6 +44,10 @@ The two viewers use World Flight’s existing aircraft models and new procedural
 - The air data model draws on NASA Glenn’s [pitot-static explanation](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/pitot-static-tube-speedometer/) and [atmospheric model](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/earth-atmosphere-equation-metric/).
 
 
+## Northrop YB-49
+
+The flying wing's shapes, surfaces, film, smoke and sound are made in code, from the same parts as the separate YB-49 page. No photographs, scans, outside models or recordings are in it. Published drawings, reports and photographs of the time were read for sizes and looks; what is a guess is marked as one in that page's own notes. The name and the markings of the time identify the subject. This is an independent simulation, not connected with Northrop Grumman or the U.S. Air Force.
+
 ## SR-71A Blackbird
 
 The Blackbird uses original geometry, procedural surface textures, instrument artwork and animations generated from the JavaScript sources in `site/js/sr`. The inspector shares the World Flight environment, materials and synthesized audio. Public photographs, museum objects, the flight manual and research reports informed the reconstruction. No reference photographs, manual scans, external aircraft models or engine audio recordings are included. Aircraft names, the serial number and period markings identify the subject. This is an independent simulation.

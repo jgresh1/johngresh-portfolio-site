@@ -78,7 +78,8 @@ function release(scene,mats){
   scene.clear();
 }
 
-export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,lite,software}){
+// most: a shot that takes more draws than this is left to the exterior camera (a phone would stutter through it)
+export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,lite,software,most=Infinity}){
   const bird=id==='sr71'?(await import('../sr/movie.js')).blackbirdCut(T):null;
   const ad=id==='ad1',p=bird?.p||new JetPlant(id),run=bird?.run||action(p,T);
   const due=performance.now()+930;
@@ -211,6 +212,13 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
     mic.aft=ray.x;mic.gain=.685;mic.dist=cam.userData.focus*1.5;
     return take;
   }
+  let shadowOf='',shadowAge=0;
+  const heavy=new Set();
+  // draw, and once more without the shadow where that was a lot: only what the shot itself takes counts
+  function prime(key){
+    r.render(scene,cam);if(r.info.render.calls<=most)return;
+    r.render(scene,cam);if(r.info.render.calls>most)heavy.add(key);
+  }
   function usingStudio(exposure,fn){
     const sm=r.shadowMap,save=[r.toneMapping,r.toneMappingExposure,sm.enabled,sm.autoUpdate,sm.needsUpdate];
     const dst=r.getRenderTarget(),clipped=r.localClippingEnabled;
@@ -218,7 +226,10 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
       if(bird)r.localClippingEnabled=true;
       r.toneMapping=THREE.ACESFilmicToneMapping;
       r.toneMappingExposure=exposure;
-      sm.enabled=!software;sm.autoUpdate=false;sm.needsUpdate=!software&&sun.shadow.needsUpdate;
+      sm.enabled=!software;sm.autoUpdate=false;
+      // (with a limit on draws, on a phone: the shadow of parts that slowly come apart is drawn anew every third picture)
+      sm.needsUpdate=!software&&sun.shadow.needsUpdate&&(most===Infinity||shadowOf!==cacheShadow||++shadowAge%3===0);
+      if(sm.needsUpdate)shadowOf=cacheShadow;
       cheap?.();return fn();
     }finally{
       r.localClippingEnabled=clipped;
@@ -274,12 +285,12 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
         pose(key,.64,T[key]+T.seconds[key]*.64);
         usingStudio(.85,()=>{
           r.setRenderTarget(buffer);
-          if(buffer){r.render(scene,cam);return}
+          if(buffer){prime(key);return}
           const enabled=r.getScissorTest();
           r.getScissor(previous);
           try{
             r.setScissor(0,0,0,0);r.setScissorTest(true);
-            r.render(scene,cam);
+            prime(key);
           }finally{
             r.setScissor(previous);r.setScissorTest(enabled);
           }
@@ -289,6 +300,6 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
     }finally{buffer?.dispose()}
     if(signal.aborted){dispose();return}
     ready=true;cacheShadow='';run(T.pivot);
-    return {get ready(){return ready},pose,draw,dispose,air,scene,cam,plant:p,view:v};
+    return {get ready(){return ready},shows:name=>!heavy.has(name),pose,draw,dispose,air,scene,cam,plant:p,view:v};
   }catch(e){dispose();throw e}
 }

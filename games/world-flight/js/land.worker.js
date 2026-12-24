@@ -84,7 +84,7 @@ const gray = (v) => `rgb(${v},${v},${v})`;
 const ROAD = { motorway: 26, trunk: 20, primary: 14, secondary: 12, tertiary: 10, minor: 8, service: 6, track: 4, path: 2.5, rail: 9, transit: 7, pier: 4, ferry: 0, aerialway: 0 };
 // how thickly the woods stand in each class of land
 const WOOD = { wood: 255, forest: 255 };
-const GROUND = { grass: 40, farmland: 80, rock: 120, sand: 160, ice: 200, wetland: 240, wood: 40 };
+const GROUND = { grass: 40, farmland: 80, rock: 120, sand: 160, ice: 200, wetland: 240, wood: 40 }, GROUND_SUB = { scrub: 100, shrubbery: 100, heath: 60, fell: 60, tundra: 60 };
 
 // A lamp every 45 m along both sides of a taxiway, 12 m from its middle line (the map gives no width: a guess), and
 // none where that is on an apron, a runway or another taxiway. In shares of the square, x and y by turns.
@@ -134,7 +134,7 @@ self.onmessage = async (e) => {
     grab(out, 0);
     /* the ground itself */
     clear(); scale();
-    for (const f of all.landcover || []) if (f.type === 3) { const v = GROUND[f.props.class]; if (v) { cx.fillStyle = gray(v); area(f); } }
+    for (const f of all.landcover || []) if (f.type === 3) { const v = GROUND_SUB[f.props.subclass] ?? GROUND[f.props.class]; if (v) { cx.fillStyle = gray(v); area(f); } }
     grab(out, 1);
     /* no trees here */
     clear(); scale(); cx.fillStyle = cx.strokeStyle = '#fff'; cx.lineCap = cx.lineJoin = 'round';

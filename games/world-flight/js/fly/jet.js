@@ -514,7 +514,7 @@ export class Jet {
 // the first place's are ready; the other place's follow behind, slowly.
 export async function prebuild(renderer, m, placesNow) {
   const seen = new Set(), meshes = [], done = new Set();
-  m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy || Array.isArray(o.material)) return; const k = o.material.uuid + (o.receiveShadow ? 'r' : ''); if (!seen.has(k)) { seen.add(k); meshes.push(o); } });
+  m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy || !o.layers.mask || Array.isArray(o.material)) return; const k = o.material.uuid + (o.receiveShadow ? 'r' : ''); if (!seen.has(k)) { seen.add(k); meshes.push(o); } });
   // Match the actual render target while requesting a shader. The hangar
   // camera resolves an HDR texture, whereas direct flight goes to the canvas.
   const request = (P, obj, asyncBuild) => {

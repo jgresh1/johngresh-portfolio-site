@@ -70,9 +70,9 @@ export function sunAt(hour, dayOfYear) {
 
 export const SUN = 3.3;                 // the scene's strength of light that turns white paper in the midday sun to 1.05 (the picture is exposed for that)
 const CLEAR_HAZE = 4.0e-5;              // a clear day's haze at the ground, 1/m: about 75 km to the far hills
-const NIGHT_Z = [0.0035, 0.0055, 0.013], NIGHT_H = [0.030, 0.024, 0.022];       // the night sky's own light, overhead and low down over lit country
+const NIGHT_Z = [0.0035, 0.0055, 0.013], NIGHT_H = [0.030, 0.024, 0.022], NIGHT_HI = [0.010, 0.0125, 0.019];       // the night sky's own light, overhead and low down over lit country
 const lum3 = (c) => 0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2], ramp = (a, b, x) => { x = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const L_ = { sun: [0, 0, 0], low: [0, 0, 0], zen: [0, 0, 0], hor: [0, 0, 0], zenC: [0, 0, 0], horC: [0, 0, 0], q: [0, 0, 0], g: [0, 0, 0] };
+const L_ = { sun: [0, 0, 0], low: [0, 0, 0], zen: [0, 0, 0], hor: [0, 0, 0], zenC: [0, 0, 0], horC: [0, 0, 0], q: [0, 0, 0], g: [0, 0, 0], nh: [0, 0, 0] };
 
 // What the light is, at the camera's height and the sun's: worked out from the air itself (air.js), and how far the
 // camera opens for it. A camera opens up as the day goes, but never all the way: evening still looks like evening.
@@ -87,17 +87,23 @@ function light() {
   const hc = Math.min(h, 1800); skylight(hc, 1, 0, mu, b, L_.zenC, 16); L_.horC[0] = L_.horC[1] = L_.horC[2] = 0;
   for (let i = 0; i < 3; i++) { skylight(hc, 0.14, (0.7 + 0.85 * i), mu, b, L_.q, 16); for (let c = 0; c < 3; c++) L_.horC[c] += L_.q[c] / 3; }
   const sky = 0.62 * lum3(L_.zen) + 0.38 * lum3(L_.hor), flat = lum3(L_.sun) * Math.max(mu, 0) + Math.PI * sky;       // what level ground gets
-  const seen = 0.30 * lum3(L_.hor) + 0.15 * lum3(L_.zen) + 0.077 / Math.PI * (lum3(L_.sun) * (0.25 + 0.75 * Math.max(mu, 0)) + Math.PI * sky);
-  const open = Math.min(1.42 * Math.pow(0.056 / Math.max(seen, 1e-7), 0.88), 420) * (1 - 0.3 * ramp(2, -5, el)), n = ramp(-1, -11, el);
+  const seen = 0.30 / (1 + 0.36 * ramp(0.09, 0.27, mu)) * lum3(L_.hor) + 0.15 * lum3(L_.zen) + 0.077 / Math.PI * (lum3(L_.sun) * (0.25 + 0.75 * Math.max(mu, 0)) + Math.PI * sky);
+  const open = Math.min(1.42 * Math.pow(0.056 / Math.max(seen, 1e-7), 0.88), 420) * (1 - 0.30 * ramp(5, 0.5, el) - 0.20 * ramp(0.5, -3, el))
+    * (1 - 0.45 * ramp(4000, 16000, h) * ramp(4, -2, el)), n = ramp(-1, -11, el);        // (from high up the evening's bright band fills the picture, and it is set for that)
+  // (the lit country's brown glow stays below: from high up the night horizon is blue-grey)
+  const up = ramp(3000, 14000, h), NH = L_.nh; for (let c = 0; c < 3; c++) NH[c] = NIGHT_H[c] + (NIGHT_HI[c] - NIGHT_H[c]) * up;
   // the camera's colour balance follows the light, but less than half of the way: evening stays warm and dusk blue, neither all over
   const G = L_.g; for (let c = 0; c < 3; c++) G[c] = L_.sun[c] * Math.max(mu, 0.12) + Math.PI * (0.62 * L_.zen[c] + 0.38 * L_.hor[c]) + 1e-7;
   const gl = lum3(G); for (let c = 0; c < 3; c++) G[c] = SUN * open * Math.pow(gl / G[c], 0.42);
   const gw = lum3(G) / (SUN * open); for (let c = 0; c < 3; c++) G[c] /= gw;
   U.uGain.value.setRGB(G[0], G[1], G[2]);
-  U.uNightZ.value.setRGB(NIGHT_Z[0] * n, NIGHT_Z[1] * n, NIGHT_Z[2] * n); U.uNightH.value.setRGB(NIGHT_H[0] * n, NIGHT_H[1] * n, NIGHT_H[2] * n);
-  K.zen.setRGB(...L_.zen.map((v, c) => v * G[c] + NIGHT_Z[c] * n)); K.hor.setRGB(...L_.hor.map((v, c) => v * G[c] + NIGHT_H[c] * n));
-  K.zenC.setRGB(...L_.zenC.map((v, c) => v * G[c] + NIGHT_Z[c] * n)); K.horC.setRGB(...L_.horC.map((v, c) => v * G[c] + NIGHT_H[c] * n));
-  const sr = L_.sun[0] * G[0], sg = L_.sun[1] * G[1], sb = L_.sun[2] * G[2], m = Math.max(sr, sg, sb, 1e-9);
+  U.uNightZ.value.setRGB(NIGHT_Z[0] * n, NIGHT_Z[1] * n, NIGHT_Z[2] * n); U.uNightH.value.setRGB(NH[0] * n, NH[1] * n, NH[2] * n);
+  K.zen.setRGB(...L_.zen.map((v, c) => v * G[c] + NIGHT_Z[c] * n)); K.hor.setRGB(...L_.hor.map((v, c) => v * G[c] + NH[c] * n));
+  K.zenC.setRGB(...L_.zenC.map((v, c) => v * G[c] + NIGHT_Z[c] * n)); K.horC.setRGB(...L_.horC.map((v, c) => v * G[c] + NH[c] * n));
+  let sr = L_.sun[0] * G[0], sg = L_.sun[1] * G[1], sb = L_.sun[2] * G[2];
+  // (what the sun lights is balanced further than the sky is: by day a camera shows snow in the sun as white, and its shade as blue)
+  const wh = 0.55 * ramp(0.05, 0.21, mu), sl = 0.3 * sr + 0.55 * sg + 0.15 * sb; sr += (sl - sr) * wh; sg += (sl - sg) * wh; sb += (sl - sb) * wh;
+  const m = Math.max(sr, sg, sb, 1e-9);
   K.sun.setRGB(sr / m, sg / m, sb / m); K.light = ATMO.sunLight = m < 6e-3 ? 0 : m / SUN; K.haze = b;
   K.all = flat * SUN * open / Math.PI;
   // the ground far below a high aircraft gets a lower, redder sun than the aircraft does
@@ -107,8 +113,15 @@ function light() {
 // The sun as something at height h gets it, in the camera's present opening: its strength (the midday sun's is 1) and, in
 // `col`, its colour. Clouds are lit after the sun has set on the ground, and those far below a high aircraft before it rises on them.
 export function sunOver(h, col) {
-  const g = U.uGain.value, q = sunlight(Math.max(h, 0), Math.sin(ATMO.sunEl * D2R), CLEAR_HAZE, L_.q), r = q[0] * g.r, y = q[1] * g.g, b = q[2] * g.b, m = Math.max(r, y, b, 1e-9);
+  const g = U.uGain.value, q = sunlight(Math.max(h, 0), Math.sin(ATMO.sunEl * D2R), CLEAR_HAZE, L_.q), r = q[0] * g.r, b = q[2] * g.b, t = q[1] * g.g, y = t + Math.min(1.06 * Math.sqrt(r * b) - t, 0) * 0.55 * ramp(6, 1, ATMO.sunEl), m = Math.max(r, y, b, 1e-9);        // (the low sun's green is taken back as the sky's is)
   col.setRGB(r / m, y / m, b / m); return m < 6e-3 ? 0 : m / SUN;
+}
+// The bright band low in the sky where the sun has just gone, or is about to come, taken as one lamp for a cloud at
+// height h: its strength and, in `col`, its colour. It shines level, so it lights the sides and undersides turned to it.
+export function glowOver(h, col) {
+  const g = U.uGain.value, mu = Math.sin(ATMO.sunEl * D2R), q = L_.q; let r = 0, y = 0, b = 0;
+  for (let i = 0; i < 2; i++) { skylight(Math.max(h, 0), 0.012 + 0.032 * i, 0.35, mu, CLEAR_HAZE, q, 14); r += q[0] * g.r; y += q[1] * g.g * 0.84; b += q[2] * g.b; }
+  const m = Math.max(r, y, b, 1e-9); col.setRGB(r / m, y / m, b / m); return 0.4 * m * 1.3 / SUN;
 }
 // The camera has climbed or gone down: true when the light was worked out afresh for its height.
 export function relight(h) {
@@ -225,6 +238,8 @@ vec3 apHazed( vec3 col, vec3 wp ) {
   vec2 longer; vec3 air = airFront( ray, dist, longer );
   float sp = abs( a1 - uCamAlt ), lo = min( a1, uCamAlt ), gas = sp > 8.0 ? 8000.0 * exp( - lo / 8000.0 ) * ( 1.0 - exp( - sp / 8000.0 ) ) / sp : exp( - lo / 8000.0 );
   vec3 T = exp( - AIR_BR * ( gas * dist * longer.x ) - AIR_HUE * ( apLayer( uHaze, uHazeH, dist, a1 ) * longer.y ) );
+  // (the sun in a far lake by day is white to a camera, not the orange that is left of it here: as in printed(), air.js)
+  T = mix( T, vec3( dot( T, vec3( 0.3, 0.55, 0.15 ) ) ), 0.75 * smoothstep( 0.08, 0.26, uSunDir.y ) * smoothstep( 0.9, 2.6, max( col.r, col.g ) ) );
   col = mix( mix( air, uOver * vec3( 0.93, 0.97, 1.03 ), uGrey ) + uNightH, col, T );
   if ( far > 0.0 ) col = mix( col, apSky( ray ), far );
   #endif
@@ -314,7 +329,8 @@ export function patch(material, key, parts = {}, extraUniforms = {}) {
 export const MOONLIGHT = 0.30;        // the moon's direct light, where the midday sun's is 3.3 (the picture is also exposed 1.45 times brighter at night)
 
 /* ------------------------------------------------------------------ cascaded sun shadows */
-// One sun, several shadow maps: each fragment takes the first (finest) map that contains it.
+// One sun, several shadow maps: each fragment takes the first (finest) map of the ground's that contains it, and the aircraft's own
+// (always the first in the list) on top of that: the aircraft moves in every frame, the ground's maps are drawn anew only now and then.
 let baseLights = null;
 export function installCascades() {
   const C = THREE.ShaderChunk;
@@ -335,8 +351,8 @@ export function installCascades() {
 			vec2 csmE = abs( csmC.xy - 0.5 );
 			if ( max( csmE.x, csmE.y ) < 0.485 && csmC.z > 0.0 && csmC.z < 1.0 ) {
 				directionalLightShadow = directionalLightShadows[ i ];
-				csmShadow = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
-				csmDone = 1.0;
+				csmShadow = min( csmShadow, getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) );
+				if ( UNROLLED_LOOP_INDEX > 0 ) csmDone = 1.0;
 			}
 		}
 	}
@@ -355,7 +371,7 @@ export function installCascades() {
 
 export class SunShadows {
   // near: { size, radius } adds one more map held tight round a moving object (the aircraft). It is listed first,
-  // so anything inside it takes its shadow from there: the aircraft shades itself crisply at any height.
+  // and holds the aircraft, which the others leave out (merge.js) as long as this one is on: it shades itself crisply at any height.
   constructor(scene, { radii = [320, 1300, 5200], sizes = [4096, 4096, 4096], near = null } = {}) {
     this.lights = []; this.keys = []; this.base = radii; this.sizes = sizes; this.scale = 1;
     this.right = new THREE.Vector3(); this.up = new THREE.Vector3();
@@ -385,7 +401,7 @@ export class SunShadows {
       l.castShadow = true;
       l.shadow.mapSize.set(sizes[i], sizes[i]);
       l.shadow.autoUpdate = false; l.shadow.needsUpdate = true;
-      l.shadow.radius = 1.4;
+      l.shadow.radius = 1.4; l.shadow.camera.userData.ground = true;
       scene.add(l); scene.add(l.target);
       this.lights.push(l); this.keys.push('');
     });
@@ -395,16 +411,19 @@ export class SunShadows {
 
   get all() { return this.near ? [this.near, ...this.lights] : this.lights; }
 
-  // keep the tight map on a point (call every frame the object moves)
-  follow(p) {
+  // keep the tight map on a point (call every frame the object moves). `reach`: from there to the object's farthest end; `height`: over
+  // the ground, so that its shade down there is in the map too (as far as 900 m along the light)
+  follow(p, reach = 7, height = 0) {
     const l = this.near; if (!l) return;
+    const own = this.nearShadow && this.nearOn && this.lit; for (const g of this.lights) g.shadow.camera.userData.alone = own;
     if (this.nearShadow && (!this.nearOn || !this.lit)) {  // parked: it only has to go on pointing the sun's way
       if (!this.nearParked) { this.park(l); this.nearParked = true; }
       l.position.copy(l.target.position).addScaledVector(ATMO.sunDir, 10); l.updateMatrixWorld();
       return;
     }
-    if (this.nearParked) {
-      const R = this.nearR; Object.assign(l.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 2 * R + 50 }); l.shadow.camera.updateProjectionMatrix();
+    if (this.nearShadow) {
+      const R = this.nearR = Math.max(7, reach), C = l.shadow.camera, far = Math.round(2 * R + 50 + Math.min(900, Math.max(0, height) / Math.max(ATMO.sunDir.y, .05)));
+      if (this.nearParked || C.right !== R || C.far !== far) { Object.assign(C, { left: -R, right: R, top: R, bottom: -R, near: 1, far }); C.updateProjectionMatrix(); l.shadow.bias = -.0384 / far; l.shadow.normalBias = .002 * R; }
       this.nearParked = false;
     }
     l.target.position.copy(p); l.position.copy(p).addScaledVector(ATMO.sunDir, this.nearR + 25);

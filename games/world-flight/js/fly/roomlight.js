@@ -42,26 +42,36 @@ export const PADS = [
   { id: 'ad1', foot: { x: 203, y: 312, w: 175, h: 198, lo: [-7, -8.3], st: 0.08 }, air: { x: 0, y: 312, n: [29, 7, 33], lo: [-5.6, 0.1, -6.9], st: [0.4, 0.36, 0.4] } },
   { id: 'katy', foot: { x: 641, y: 174, w: 132, h: 137, lo: [-4.62, -5.2], st: 0.07 }, air: { x: 378, y: 374, n: [19, 9, 21], lo: [-3.06, 0.1, -3.9], st: [0.34, 0.34, 0.34] } },
 ];
+// The YB-49 stands alone, so its tables need no room beside the others': they are a picture of their own (assets/hall/wing.webp,
+// `node tools/bake_hall.mjs --wing`), as large as the whole atlas, fetched with the aircraft and laid over theirs while it
+// stands there. It has the first one's lamp too, at twice the strength to tell the two apart.
+export const WING = { id: 'yb49', own: true, foot: { x: 0, y: 0, w: 624, h: 260, lo: [-31.2, -12], st: 0.1 }, air: { x: 0, y: 262, n: [80, 9, 32], lo: [-27.65, 0.15, -9.4], st: [0.7, 0.75, 0.7] } };
 
+// a picture that holds numbers: read point by point, given back to the browser once it is on the graphics card
+const table = (im) => { const t = new THREE.Texture(im); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; t.premultiplyAlpha = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; t.onUpdate = () => { im.close?.(); t.onUpdate = null; }; return t; };
 const f = (v) => { const s = String(+v.toFixed(5)); return /[.e]/.test(s) ? s : s + '.'; };
 const vec = (...a) => `vec${a.length}(${a.map(f).join(',')})`;
 const A = ATLAS, PROBE = [0, 1.5, -1];                       // where the hall's own reflections were taken from (hangar.js)
 // own: the model knows how much of the open air each of its points sees, but nothing of the floor it stands on. What this
 // table says is both, so there it counts for a part only.
-const pad = (P, i) => { const own = (s) => P.own ? `pow( ${s}, .6 )` : s, v = P.air, g = P.foot, hi = v.n.map((n, k) => v.lo[k] + (n - 1) * v.st[k]); return `
+const pad = (P, i) => {
+  const own = (s) => P.own ? `pow( ${s}, .6 )` : s, two = i === 0, W = two ? WING : P, top = (v) => v.n.map((n, k) => v.lo[k] + (n - 1) * v.st[k]);
+  const g = P.foot, G = W.foot, v = P.air, V = W.air, pick = (a, b) => two && a !== b ? `( w ? ${b} : ${a} )` : a;
+  const solid = (q, n) => `hlSolid( ${q}, ${n}, lo, st, ${pick(vec(...v.n), vec(...V.n))}, ${pick(vec(v.x, v.y), vec(V.x, V.y))} )`;
+  return `
     if ( spotLights[ ${i + 1} ].color.r > 0. ) {
-      vec3 q = p - hlWorld( spotLights[ ${i + 1} ].position );
+      vec3 q = p - hlWorld( spotLights[ ${i + 1} ].position );${two ? ` bool w = spotLights[ ${i + 1} ].color.r > 1.5;` : ''}
       #ifdef HALL_FLOOR
-      vec2 t = ( q.xz - ${vec(...g.lo)} ) * ${f(1 / g.st)}, e = min( t, ${vec(g.w, g.h)} - t );
-      if ( min( e.x, e.y ) > .5 ) sh *= mix( 1., hlAt( t + ${vec(g.x, g.y)} ).a, smoothstep( 0., 9., min( e.x, e.y ) ) );
+      vec2 t = ( q.xz - ${pick(vec(...g.lo), vec(...G.lo))} ) * ${pick(f(1 / g.st), f(1 / G.st))}, e = min( t, ${pick(vec(g.w, g.h), vec(G.w, G.h))} - t );
+      if ( min( e.x, e.y ) > .5 ) sh *= mix( 1., hlAt( t + ${pick(vec(g.x, g.y), vec(G.x, G.y))} ).a, smoothstep( 0., 9., min( e.x, e.y ) ) );
       #else
-      vec3 e = min( q - ${vec(...v.lo)}, ${vec(...hi)} - q );
-      float in_ = min( min( e.x, e.z ), e.y + ${f(v.st[1])} );
+      vec3 lo = ${pick(vec(...v.lo), vec(...V.lo))}, st = ${pick(vec(...v.st.map((s) => 1 / s)), vec(...V.st.map((s) => 1 / s)))}, e = min( q - lo, ${pick(vec(...top(v)), vec(...top(V)))} - q );
+      float in_ = min( min( e.x, e.z ), e.y + ${pick(f(v.st[1]), f(V.st[1]))} );
       if ( in_ > 0. ) {
-        in_ = smoothstep( 0., ${f(v.st[0] * 1.5)}, in_ );
-        sh *= ${own(`mix( 1., hlSolid( q + n * ${f(v.st[0] * 0.55)}, n, ${vec(...v.lo)}, ${vec(...v.st.map((s) => 1 / s))}, ${vec(...v.n)}, ${vec(v.x, v.y)} ), in_ )`)};
+        in_ = smoothstep( 0., ${pick(f(v.st[0] * 1.5), f(V.st[0] * 1.5))}, in_ );
+        sh *= ${own(`mix( 1., ${solid(`q + n * ${f(v.st[0] * 0.55)}`, 'n')}, in_ )`)};
         #ifndef HL_SMALL
-        so *= ${own(`mix( 1., hlSolid( q + ( n + r ) * ${f(v.st[0] * 0.5)}, r, ${vec(...v.lo)}, ${vec(...v.st.map((s) => 1 / s))}, ${vec(...v.n)}, ${vec(v.x, v.y)} ), in_ )`)};
+        so *= ${own(`mix( 1., ${solid(`q + ( n + r ) * ${f(v.st[0] * 0.5)}`, 'r')}, in_ )`)};
         #endif
       }
       #endif
@@ -232,16 +242,16 @@ export class RoomLight {
     this.rt = new THREE.WebGLRenderTarget(A.w, A.h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false });
     const blank = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255]), 1, 1); blank.needsUpdate = true;
     this.w = { value: new Float32Array(A.sets) }; this.tint = { value: Array.from({ length: A.sets }, (_, i) => i === 7 ? new THREE.Color(0xffd3a1) : new THREE.Color(1, 1, 1)) };
-    this.U = { src: { value: blank }, have: { value: 0 }, studio: { value: 0 }, w: this.w, tint: this.tint, scale: { value: DATA.scale.map((s) => new THREE.Vector4(...s)) } };
+    this.U = { src: { value: blank }, have: { value: 0 }, wide: { value: blank }, alone: { value: 0 }, studio: { value: 0 }, w: this.w, tint: this.tint, scale: { value: DATA.scale.map((s) => new THREE.Vector4(...s)) } };
     const m = new THREE.ShaderMaterial({ uniforms: this.U, depthTest: false, depthWrite: false, glslVersion: THREE.GLSL3, vertexShader: 'void main(){ gl_Position = vec4( position.xy, 0., 1. ); }',
-      fragmentShader: `precision highp float; layout(location=0) out vec4 o; uniform sampler2D src; uniform float have, studio, w[${A.sets}]; uniform vec3 tint[${A.sets}]; uniform vec4 scale[${A.sets}];
+      fragmentShader: `precision highp float; layout(location=0) out vec4 o; uniform sampler2D src, wide; uniform float have, alone, studio, w[${A.sets}]; uniform vec3 tint[${A.sets}]; uniform vec4 scale[${A.sets}];
       void main(){
         ivec2 p = ivec2( gl_FragCoord.xy ); vec3 c = vec3( 0. ); float a = 1.;
         bool roof = p.x >= ${A.roof.x} && p.x < ${A.roof.x + A.roof.w} && p.y < ${A.roof.h}, air = p.x >= ${A.air.x} && p.y >= ${A.air.y} && p.y < ${A.left.y};
         vec4 part = p.y >= ${A.left.y} ? vec4( 0., 1., 0., 0. ) : roof ? vec4( 0., 0., 1., 0. ) : air ? vec4( 0., 0., 0., 1. ) : vec4( 1., 0., 0., 0. );
         if ( have > .5 ) {
           for ( int i = 0; i < ${A.sets}; i ++ ) { if ( w[ i ] <= 0. ) continue; vec3 v = texelFetch( src, p + ivec2( 0, i * ${A.h} ), 0 ).rgb; c += v * v * dot( scale[ i ], part ) * tint[ i ] * w[ i ]; }
-          a = texelFetch( src, p + ivec2( 0, ${A.sets * A.h} ), 0 ).g; a *= a * 1.25;
+          a = alone < .5 ? texelFetch( src, p + ivec2( 0, ${A.sets * A.h} ), 0 ).g : alone > 1.5 ? texelFetch( wide, p, 0 ).g : .8944; a *= a * 1.25;
         } else c = vec3( .10, .104, .11 ) * ( w[ 0 ] + w[ 1 ] + w[ 2 ] + w[ 3 ] + w[ 4 ] * 2. ) * .2;
         // the engine by itself in front of a studio sweep: a broad light above, a fill from each side
         if ( studio > .5 ) { int d = ( p.y - ${A.air.y} ) / ${A.air.n[2]}; c = air ? ( d == 2 ? vec3( .92, .95, 1. ) : d == 3 ? vec3( .07, .08, .10 ) : d == 1 ? vec3( .44, .43, .40 ) : vec3( .30, .33, .38 ) ) : c; a = 1.; }
@@ -251,12 +261,23 @@ export class RoomLight {
     const lamp = this.lamp = new THREE.SpotLight(0xffffff, 1); lamp.map = this.rt.texture; lamp.name = 'hall light'; lamp.position.set(0, 10, 0); scene.add(lamp, lamp.target);
     this.marks = PADS.map((p) => { const l = new THREE.SpotLight(0xffffff, 1); l.name = 'stand ' + p.id; scene.add(l); return l; });
     this.ready = fetch('./assets/hall/light.webp?v=' + DATA.v).then((q) => { if (!q.ok) throw Error(q.status); return q.blob(); }).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then((im) => {
-      const t = new THREE.Texture(im); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; t.premultiplyAlpha = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; t.onUpdate = () => { im.close?.(); t.onUpdate = null; };
-      this.U.src.value = t; this.U.have.value = 1; this.key = '';
+      this.U.src.value = table(im); this.U.have.value = 1; this.key = '';
     }).catch((e) => console.warn('hall light', e));
   }
-  // where an aircraft stands (or that it is not there)
-  stand(id, x, z, on = true) { const l = this.marks[PADS.findIndex((p) => p.id === id)]; l.position.set(x, 0, z); l.intensity = on ? 1 : 0; }
+  // the YB-49's own tables: 1 it stands there without them yet, 2 with them. (A copy of the page without the file goes on without.)
+  wing() {
+    return this.wingAsked ||= fetch('./assets/hall/wing.webp?v=' + DATA.wing).then((q) => { if (!q.ok) throw Error(q.status); return q.blob(); }).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then((im) => {
+      this.U.wide.value = table(im); this.wingHere = true;
+    }).catch((e) => console.warn('hall light', e));
+  }
+  // where an aircraft stands (or that it is not there). True if the atlas has to be mixed again for it.
+  stand(id, x, z, on = true) {
+    if (id === WING.id) {
+      const now = on ? this.wingHere ? 2 : 1 : 0, l = this.marks[0], turned = now !== this.U.alone.value; this.U.alone.value = now; if (turned) this.key = '';
+      if (on) { l.position.set(x, 0, z); l.intensity = 2; } return turned;
+    }
+    const l = this.marks[PADS.findIndex((p) => p.id === id)]; l.position.set(x, 0, z); l.intensity = on ? 1 : 0; return false;
+  }
   // w: eight weights. exposure: the camera's, for paint that gives light by itself. Redrawn only when something has moved.
   mix(w, studio = false, exposure = 7.2) {
     const key = w.map((v) => v.toFixed(3)).join() + studio + exposure + this.U.have.value; if (key === this.key) return false;

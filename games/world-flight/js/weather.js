@@ -16,9 +16,11 @@
 // A sky is a list of plain numbers (SKY below), so one sky can be blended into another: a change of weather drifts
 // in over half a minute instead of switching.
 import * as THREE from 'three';
-import { ATMO, sunOver } from './atmo.js';
+import { ATMO, sunOver, glowOver } from './atmo.js';
 import { worldToGeo, geoToWorld } from './geo.js';
 import { WX } from './net.js';
+
+const WHITE = new THREE.Color(1, 1, 1), GLOW = new THREE.Color();
 
 const D2R = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x), lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -51,7 +53,7 @@ export const CONDITIONS = {
   clear: { name: 'Clear', sky: sky({ high: 0.06, vis: 85000 }) },
   few: { name: 'A few clouds', sky: sky({ low: 0.17, lowBase: 1150, lowTop: 2000, high: 0.2, vis: 64000 }) },
   scattered: { name: 'Scattered cloud', sky: sky({ low: 0.40, lowBase: 1050, lowTop: 2350, mid: 0.08, high: 0.3, vis: 46000, turb: 0.2 }) },
-  broken: { name: 'Broken cloud', sky: sky({ low: 0.72, lowKind: 0.6, lowBase: 950, lowTop: 1950, lowErode: 0.34, mid: 0.3, high: 0.3, vis: 26000, turb: 0.2, dark: 0.1 }) },
+  broken: { name: 'Broken cloud', sky: sky({ low: 0.72, lowKind: 0.6, lowBase: 950, lowTop: 1950, lowErode: 0.48, mid: 0.3, high: 0.3, vis: 26000, turb: 0.2, dark: 0.1 }) },
   overcast: { name: 'Overcast', sky: sky({ ...SHEET, low: 1, lowBase: 650, lowTop: 1300, mid: 0.85, high: 0.3, vis: 16000, dark: 0.3 }) },
   haze: { name: 'Haze', sky: sky({ high: 0.2, vis: 4500, fogTop: 1100 }) },
   mist: { name: 'Mist', sky: sky({ ...SHEET, low: 0.5, lowBase: 240, lowTop: 520, vis: 2400, fogTop: 230, high: 0.15, wind: 1.5, gust: 2 }) },
@@ -151,7 +153,7 @@ export function skyFromModel(p) {
     if (s.lowKind >= 0.9) {
       // heaps: taller where the air is unstable; flatter and wider (stratocumulus) where they cover most of the sky
       const unstable = clamp(p.cape / 1500, 0, 1);
-      if (s.lowKind < 1.2) { s.lowKind = lerp(1, 0.45, smooth(0.55, 0.95, p.low)); s.lowErode = lerp(0.42, 0.3, smooth(0.55, 0.95, p.low)); }
+      if (s.lowKind < 1.2) { s.lowKind = lerp(1, 0.45, smooth(0.55, 0.95, p.low)); s.lowErode = lerp(0.46, 0.36, smooth(0.55, 0.95, p.low)); }
       const deep = s.lowKind >= 1.2 ? s.lowTop - 800 : 700 + 900 * p.low + 2200 * unstable;
       s.lowTop = lcl + deep;
     } else s.lowTop = lcl + (CONDITIONS[key].sky.lowTop - CONDITIONS[key].sky.lowBase);
@@ -412,12 +414,18 @@ export class Weather {
     else { A.uHaze.value = Math.max(K.haze, sig); A.uFog.value.set(0, 120, 0); }
     // the clouds' own light: the sun on them, the sky above them, what comes up from below
     const u = C.u, n = ATMO.night, day = sunOver(lerp(S.lowBase, S.lowTop, 0.7) + A.uLift.value, u.uSunCol.value);
-    u.uSunE.value = 1.22 * day + 0.26 * (ATMO.moon || 0);          // (the moon's share: a seventh of the sun's)
-    { const hi = sunOver(S.highAlt + A.uLift.value, u.uSunHi.value); u.uSunHi.value.multiplyScalar(1.22 * hi); if (ATMO.moon > 0 && hi === 0) u.uSunHi.value.setRGB(0.56, 0.70, 1.0).multiplyScalar(0.26 * ATMO.moon); }
+    // By day the camera's balance is set for a white cloud, so the sun's yellow is only partly kept. With the sun down (or
+    // not yet up) the red band it leaves low in the sky lights the clouds level and from below, after the sun itself has let go of them.
+    const SC = u.uSunCol.value, el = ATMO.sunEl, dusk = smooth(3, -0.5, el) * smooth(-6, -4.7, el) * (1 - 0.75 * g), glow = dusk > 0 ? dusk * glowOver(lerp(S.lowBase, S.lowTop, 0.7) + A.uLift.value, GLOW) : 0, lit = day + glow;
+    // (looked down on from high up they are small and lie on dark ground: with the whole of the low sun's red they glowed like embers)
+    const above = smooth(4000, 14000, ATMO.eye) * smooth(8, 1, el); SC.lerp(WHITE, Math.max(0.62 * smooth(3, 13, el), 0.42 * above));
+    if (glow > 0) SC.multiplyScalar(day / lit).add(GLOW.multiplyScalar(glow / lit));
+    u.uSunE.value = 1.22 * lit * (1 - 0.35 * above) + 0.26 * (ATMO.moon || 0);          // (the moon's share: a seventh of the sun's)
+    { const hi = sunOver(S.highAlt + A.uLift.value, u.uSunHi.value); u.uSunHi.value.lerp(WHITE, 0.45 * smooth(3, 13, el)).multiplyScalar(1.22 * Math.min(hi, 2.6)); if (ATMO.moon > 0 && hi === 0) u.uSunHi.value.setRGB(0.56, 0.70, 1.0).multiplyScalar(0.26 * ATMO.moon); }
     const ah = 0.58;
     u.uAmbHi.value.setRGB(ah * lerp(K.zenC.r * 0.55 + K.horC.r * 0.6, ov * 0.9, g * 0.5) + 0.004, ah * lerp(K.zenC.g * 0.55 + K.horC.g * 0.6, ov * 0.92, g * 0.5) + 0.005, ah * lerp(K.zenC.b * 0.5 + K.horC.b * 0.6, ov * 0.97, g * 0.5) + 0.008);
     const lumC = 0.3 * K.horC.r + 0.55 * K.horC.g + 0.15 * K.horC.b, bl = Math.min(lum, 1.25 * lumC) * (0.34 - 0.2 * S.dark);                                             // undersides: grey, darker the thicker the sky; at night the city's glow
-    u.uAmbLo.value.setRGB(bl * 0.96 + 0.036 * n, bl * 1.0 + 0.025 * n, bl * 1.08 + 0.017 * n);
+    u.uAmbLo.value.setRGB(bl * 0.96 + 0.036 * n, bl * 1.0 + 0.025 * n, bl * 1.08 + 0.017 * n); if (glow > 0) u.uAmbLo.value.add(GLOW.multiplyScalar(0.20 * lit));
     A.uShadeFar.value.set(1 - 0.85 * here[0], 1 - 0.6 * here[1]);
     A.uEnvCloud.value.set(cl, cm, ch * S.highOp);
     // what the ground gets: the sky's own light holds up under cloud, the picture is opened up a little, a storm is dark

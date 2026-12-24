@@ -54,7 +54,8 @@ export class ShadowProxy extends THREE.Mesh {
     super(geometry, material);
     this.isShadowProxy = true; this.name = 'shadow'; this.castShadow = true; this.receiveShadow = false; this.layers.set(0);
   }
-  onBeforeShadow() { this.geometry.setDrawRange(0, Infinity); }
+  // (an aircraft with a shadow map of its own is left out of the ground's: those are drawn anew only now and then, atmo.js)
+  onBeforeShadow(r, o, view, light) { this.geometry.setDrawRange(0, light?.userData.ground && light.userData.alone ? -1 : Infinity); }
   onBeforeRender() { this.geometry.setDrawRange(0, -1); }
 }
 

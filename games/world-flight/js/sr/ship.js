@@ -69,7 +69,7 @@ export async function loadSR(jet,lod='lo',progress=()=>{}){
   const near=lod==='hi'&&jet.close!==false;
   const model=new T.Group();
   model.name='sr71-'+lod;model.matrix.copy(jet.toBody);model.matrixAutoUpdate=false;
-  const lite=lod==='lo',slice=lite?40:4,rest=lite?next:frame;
+  const lite=lod==='lo',fast=lite&&!jet.hold,slice=fast?40:4,rest=fast?next:frame;
   const ready=await pictures(lite,slice,rest);
   const materials=[],inst=createBlackbird({parent:model,lite,flight:true,near,ready});
   await rest();

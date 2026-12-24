@@ -160,6 +160,8 @@ uniform vec4 uDrift;         // how far the wind has carried the low layer (x, z
 uniform vec2 uShiftC;        // how far the page has moved its origin so far: added to scene metres, a pattern stays over the same ground
 uniform float uEvo;          // the clouds' own slow change: a height the noise is read at
 const float SHAPE = 1.0 / 9600.0, DETAIL = 1.0 / 1100.0;       // the detail's cells: 275, 137 and 69 m across
+// (the second set is read turned: laid along the first one's axes, its smallest cells lined up into level dashes)
+const mat3 TURN = mat3( 0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60 );
 const float EMEAN = 0.47;                                       // the detail's average value
 float sat( float x ) { return clamp( x, 0.0, 1.0 ); }
 // The shape is one block of noise 9.6 km across, laid end to end. Read level, it showed: from high up the same heap
@@ -198,7 +200,9 @@ float lowShape( vec3 p, vec4 wx, float lod ) {
   vec2 q = p.xz + uShiftC + uDrift.xy;
   // a sheet's lumps are flatter than they are wide; a tower's run up through it, so it stands as one column
   vec3 un = unrepeat( q, 0.0 );
-  vec4 n = textureLod( tShape, vec3( un.xy, p.y * mix( mix( 0.5, 1.0, cu ), 0.6, cb ) + uEvo + un.z ) * SHAPE, lod );
+  // (A heap is read a little blurred, and stretched upwards. Read sharp, every small peak of the noise became a scrap
+  // of cloud of its own, and a lump that changed quickly with height came apart into level slices.)
+  vec4 n = textureLod( tShape, vec3( un.xy, p.y * mix( mix( 0.5, 0.62, cu ), 0.6, cb ) + uEvo + un.z ) * SHAPE, max( lod, 1.35 * cu * ( 1.0 - cb ) ) );
   float open = 1.0 - c;
   // a sheet: the slab filled between a soft base and a soft top
   float sheet = n.r * smoothstep( 0.0, 0.10, h ) * ( 1.0 - smoothstep( 0.72, 1.0, h ) ) - open;
@@ -207,13 +211,13 @@ float lowShape( vec3 p, vec4 wx, float lod ) {
   float tv = textureLod( tVary, ( un.yx * vec2( 1.0, -1.0 ) + 2300.0 * vec2( sin( q.x * 1.1004e-4 + 0.7 ), sin( q.y * 1.4996e-4 + 2.9 ) ) ) / 7300.0, 0.0 ).g;
   float top = mix( 1.0, mix( 0.42, 1.0, tv ), uLow2.w );
   // (a heap is widest a little above its base: it bulges out over it)
-  float heap = n.r - open - c * 0.93 * pow( sat( h / top ), 1.7 ) - 0.07 * c * ( 1.0 - smoothstep( 0.0, 0.22, h ) ) - ( 1.0 - smoothstep( 0.0, 0.03, h ) );
+  float heap = n.r - open - c * 0.93 * pow( sat( h / top ), 1.7 ) - 0.22 * c * ( 1.0 - smoothstep( 0.0, 0.30, h ) ) - ( 1.0 - smoothstep( 0.0, 0.085, h - 0.05 * n.g - 0.05 * n.b ) );
   // towers: wide at the foot, drawn in higher up, spread out again under the lid into an anvil
   float anvil = uLow2.y * smoothstep( 0.70, 0.84, h ) * ( 1.0 - smoothstep( 0.93, 1.0, h ) );
   float tower = n.r * smoothstep( 0.0, 0.03, h ) * max( 1.0 - 0.42 * smoothstep( 0.04, 0.6, h ), anvil * 1.2 ) - open;
   float x = mix( mix( sheet, heap, cu ), tower, cb );
   // billows: cells 1.2 km and 600 m across push the surface out and in
-  x += ( n.b * 0.6 + n.a * 0.4 - 0.5 ) * mix( 0.07, 0.24, cu ) * smoothstep( 0.0, 0.08, c ) * ( 1.0 - 0.6 * smoothstep( 0.85, 1.0, c ) );
+  x += ( n.b * 0.6 + n.a * 0.4 - 0.5 ) * mix( 0.07, 0.24 + 0.08 * smoothstep( 0.12, 0.45, h ) * smoothstep( -0.16, 0.06, x ), cu ) * smoothstep( 0.0, 0.08, c ) * ( 1.0 - 0.6 * smoothstep( 0.85, 1.0, c ) );
   // This is the surface as it is on average once the small bulges and wisps are cut (cloudAt): what the sun's
   // light and the shadow are measured through. Measured through the uncut shape, every surface that is seen lay
   // deep inside it, in the dark, and the clouds came out as even grey lumps.
@@ -221,40 +225,49 @@ float lowShape( vec3 p, vec4 wx, float lod ) {
 }
 float midShape( vec3 p, vec4 wx, float lod ) {
   float h = ( p.y - uMid.x ) / ( uMid.y - uMid.x );
-  float c = wx.g * smoothstep( 0.04, 0.16, wx.g );                     // a trace of middle cloud is no cloud, not specks
+  float c = wx.g * smoothstep( 0.10, 0.45, wx.g );                     // a trace of middle cloud is no cloud, not specks or one lone lump
   if ( h <= 0.0 || h >= 1.0 || c < 0.01 ) return -1.0;
   vec2 q = p.xz + uShiftC + uDrift.zw;
   vec3 un = unrepeat( q * 1.7, 2.1 );
-  vec4 n = textureLod( tShape, vec3( un.xy, p.y * 1.3 + uEvo * 0.6 + un.z ) * SHAPE + 0.37, lod + 0.4 );
-  // cells: rounded pads 1.4 km, 700 m and 350 m across with gaps between them (altocumulus); a sheet has none
-  float u = mix( n.r, n.g * 0.45 + n.b * 0.35 + n.a * 0.2, 0.8 * uMid.z );
-  float g = smoothstep( 0.0, 0.22, h ) * ( 1.0 - smoothstep( 0.55, 1.0, h ) );
-  return u * g - ( 1.0 - c );
+  vec4 n = textureLod( tShape, vec3( un.xy, p.y * 2.3 + uEvo * 0.6 + un.z ) * SHAPE + 0.37, lod + 0.4 );
+  // cells: rounded pads 1.4 km, 700 m and 350 m across with gaps between them (altocumulus); a sheet has none. Each
+  // pad draws in towards its top. (Without that, and read as tall as they are wide, they stood as upright blocks.)
+  float u = mix( n.r, n.g * 0.32 + n.b * 0.40 + n.a * 0.28, 0.8 * uMid.z );
+  float g = smoothstep( 0.0, 0.16, h + 0.10 * n.a - 0.05 ) * ( 1.0 - ( 1.0 - uMid.z ) * smoothstep( 0.55, 1.0, h ) );
+  return u * g - ( 1.0 - c ) - 0.55 * uMid.z * c * pow( h, 1.6 );
 }
-// how much light a metre of air stops at p (1/m). fine = with the wisps at the edges eaten out
-float cloudAt( vec3 p, vec4 wx, float lod, bool fine ) {
+// how much light a metre of air stops at p (1/m). fine = with the wisps at the edges eaten out, finest = and the threads
+float cloudAt( vec3 p, vec4 wx, float lod, bool fine, bool finest ) {
   float xl = lowShape( p, wx, lod ), xm = midShape( p, wx, lod );
-  // (a bulge stands out past the average surface by this much at most)
-  if ( fine ? xl <= -0.34 * uLow2.x && xm <= -0.05 : xl <= 0.0 && xm <= 0.0 ) return 0.0;
-  float cu = sat( uLow.z ), hl = sat( ( p.y - uLow.x ) / ( uLow.y - uLow.x ) );
+  // (a bulge, or a veil, stands out past the average surface by this much at most)
+  if ( fine ? xl <= -0.34 * uLow2.x && xm <= -0.11 : xl <= 0.0 && xm <= 0.0 ) return 0.0;
+  float cu = sat( uLow.z ), hl = sat( ( p.y - uLow.x ) / ( uLow.y - uLow.x ) ), veil = 0.0;
   if ( fine && lod < 2.5 ) {
     // The small shapes, pushed out and cut in about the average surface: bulges 275, 137 and 69 m across, and
     // close to a second set half that size. On top and on the sides each cell is a bulge (cauliflower); under
     // the cloud the cells are holes and what is left between them is wisps.
     vec3 dn = textureLod( tDetail, vec3( p.xz + uShiftC + uDrift.xy * 1.2, p.y - uEvo * 2.0 ) * DETAIL, lod ).rgb;
-    float hf = dn.r * 0.6 + dn.g * 0.4, k = 1.0 - lod / 2.5;
-    float topness = sat( hl * 4.0 );
+    float hf = dn.r * 0.50 + dn.g * 0.32 + dn.b * 0.18, k = 1.0 - lod / 2.5;
+    // (The one is the other turned inside out, so half of each is nothing at all: where the change from wisps to bulges
+    // was drawn out over the lower third, a heap's flanks were as smooth as foam. It is short, and uneven.)
+    float topness = sat( ( ( xl > xm ? hl : ( p.y - uMid.x ) / ( uMid.y - uMid.x ) ) - 0.11 ) * 12.0 + ( dn.g - EMEAN ) * 3.0 );
     float e = ( mix( hf, 1.0 - hf, topness ) - EMEAN ) * k;
-    if ( lod < 0.9 ) {
-      vec3 d2 = textureLod( tDetail, vec3( p.xz + uShiftC + uDrift.xy * 1.3, p.y - uEvo * 3.0 ).yzx * ( DETAIL * 2.3 ) + 0.31, 0.0 ).rgb;
-      float h2 = d2.r * 0.55 + d2.g * 0.45;
-      e += ( mix( h2, 1.0 - h2, topness ) - EMEAN ) * 0.42 * ( 1.0 - lod / 0.9 );
+    if ( finest && lod < 1.5 ) {
+      // (read a little aside by what the first set says there, so its cells are drawn out into curls and threads)
+      vec3 d2 = textureLod( tDetail, TURN * vec3( p.xz + uShiftC + uDrift.xy * 1.3, p.y - uEvo * 3.0 ) * ( DETAIL * 2.3 ) + 0.31 + ( dn - EMEAN ) * 0.16, lod ).rgb;
+      float h2 = d2.r * 0.40 + d2.g * 0.33 + d2.b * 0.27;
+      e += ( mix( h2, 1.0 - h2, topness ) - EMEAN ) * mix( 0.78, 0.35, topness ) * ( 1.0 - lod / 1.5 );       // (less on top: as strong as below it made fleece of a deck seen from above)
     }
-    xl -= e * uLow2.x * 0.50; xm -= ( hf - EMEAN ) * 0.10 * k;
+    // thin veils hang about a heap and between two that stand close: rags of it that are drying up
+    veil = sat( 1.0 + xl * 7.0 ); veil *= veil * cu * smoothstep( 0.42, 0.70, dn.g ) * 0.035 * ( 1.0 - 0.7 * hl ) * k;
+    // (cut in deeper than it is pushed out: the rim is eaten into rags, the bulges stay bulges, and no
+    // bulge stands by itself in clear air)
+    xl -= e * uLow2.x * ( e > 0.0 ? 0.74 : 0.50 * sat( 1.0 + xl * 11.0 ) ); xm -= e * ( e > 0.0 ? 0.55 : 0.30 * sat( 1.0 + xm * 9.0 ) );
   }
-  // a heap's edge is sharp: full cloud within some tens of metres of clear air
-  float lo = sat( xl / mix( 0.12, 0.026, cu ) ), mi = sat( xm / 0.13 );
-  return lo * uLow.w * mix( 1.0, 0.55 + 0.75 * hl, cu ) + mi * uMid.w;
+  // A heap's edge: thin at the very rim, then thickening within some tens of metres on top, where it boils up,
+  // and over a longer way at the sides and underneath, where it is drying up.
+  float lo = sat( xl / ( mix( 0.12, mix( 0.080, 0.036, sat( hl * 3.0 ) ), cu ) + 0.028 * lod ) ); lo *= mix( 1.0, 0.45 + 0.55 * lo, cu ); float mi = sat( xm / 0.15 ); mi *= 0.35 + 0.65 * mi;
+  return max( lo * mix( 1.0, 0.55 + 0.75 * hl, cu ), veil ) * uLow.w + mi * uMid.w;
 }`;
 
 /* ------------------------------------------------------------------ the picture of the clouds */
@@ -322,17 +335,23 @@ void main() {
   vec2 sA = slab( b, lowFrom, uLow.y, tMax ), sB = slab( b, uMid.x, uMid.y, tMax );
   int nA = ( STEPS * 7 ) / 10, nB = STEPS - nA;
   if ( sB.y > sB.x && ( sA.y <= sA.x || sB.x < sA.x ) ) { vec2 s = sA; sA = sB; sB = s; int n = nA; nA = nB; nB = n; }
-  float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + uFrame * vec2( 32.665, 11.815 ), vec2( 0.06711056, 0.00583715 ) ) ) );
+  // Each point starts its strides at another depth, and its short steps at another again, both new every frame: the
+  // two numbers never fall into step with each other, so a few frames cover all depths evenly. (Both start from the
+  // same even grain, read at two places, and move on by the square root of two and by the golden section. Other
+  // pairs left fine ribs, a comb two points wide, on the tops of a cloud deck.)
+  float ign = 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) );
+  float jit = fract( ign + uFrame * 0.41421356 );
+  float jitF = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + vec2( 31.0, 57.0 ), vec2( 0.06711056, 0.00583715 ) ) ) + uFrame * 0.61803399 );
   float cosT = dot( rd, uSunDir ), pixA = 2.0 * length( uRayY ) / uRes.y;      // (the angle one point of this picture covers)
   // Light scattered on towards the eye. Straight from the sun it goes mostly onwards (the bright rim of a cloud in
   // front of the sun) and a little straight back; each time it has bounced off another drop it has forgotten more
   // of where it came from. Four lots: bounced never, once, a few times, many times.
   vec4 phase = vec4( dual( cosT, 1.0 ), dual( cosT, 0.5 ), dual( cosT, 0.25 ), 1.0 );
-  vec3 sunL = uSunCol * ( uSunE * 0.46 );
+  vec3 sunL = uSunCol * ( uSunE * 0.42 );
   // Looking towards the sun we see a cloud's far side: its body is dark against the light, lit by the sky behind us
   // (dimmer and bluer), and only the thin edges shine. Most of all with a low sun.
   float back = smoothstep( 0.15, 0.95, cosT ) * mix( 1.0, 0.35, smoothstep( 0.15, 0.6, dot( uSunDir, uUp ) ) );
-  vec4 tauK = vec4( 1.0, 0.42, 0.176, 0.074 ) * ( 1.0 + 2.2 * back ); vec3 ambK = mix( vec3( 1.0 ), vec3( 0.42, 0.55, 0.80 ), back );
+  vec4 tauK = vec4( 1.0, 0.50, 0.25, 0.125 ) * ( 1.0 + 2.2 * back ); vec3 ambK = mix( vec3( 1.0 ), vec3( 0.42, 0.55, 0.80 ), back );
   float sunUp = dot( uSunDir, uUp );
   vec3 sdir = vec3( uSunDir.x, sunUp, uSunDir.z );
   // the light of the air in front of a cloud, near and far along this line of sight
@@ -380,14 +399,17 @@ void main() {
     // in long ones, so nothing is left out.
     int nC = ( n * 11 ) / 20, fineLeft = n - nC, miss = 0; bool fine = false;
     float kC = max( ${o.kmin}, pow( t1 / max( t0, 700.0 ), 1.0 / float( nC ) ) - 1.0 );
-    float t = t0 + max( ${o.dtmin} * 3.0, t0 * kC ) * jit;
-    vec4 wx, vary; float wxAtT = -1e9, tWalked = t0;
+    float t = t0 + max( ${o.dtmin} * 3.0, t0 * kC ) * jit, thin = 1.0;
+    vec4 wx, vary; float tWalked = t0;
     for ( int i = 0; i < n; i ++ ) {
       if ( t >= t1 || T < 0.012 ) break;
-      float dtC = max( ${o.dtmin} * 3.0, t * kC ), dtF = min( max( ${o.dtmin}, t * ${o.kf} ), dtC ), dt = fine ? dtF : dtC;
+      float dtC = max( ${o.dtmin} * 3.0, t * kC ), dtF = min( max( ${o.dtmin}, t * ${o.kf} ) * thin, dtC ), dt = fine ? dtF : dtC;
       float alt = uCamAlt + mu * t + t * t * ( 1.0 - mu * mu ) / ( 2.0 * Ra );
       vec3 p = vec3( uCam.x + rd.x * t, alt, uCam.z + rd.z * t );
-      if ( abs( t - wxAtT ) > 1500.0 ) { placeAt( p.xz, wx, vary ); wxAtT = t; }           // the report changes over kilometres, not steps
+      // (Asked at every step. Asked only every 1500 m along the ray, a cloud's outline depended on where the steps
+      // before it had fallen: each line of the picture cut it off at another place, which was its level slices, and
+      // it changed its shape as one flew towards it. The answer costs next to nothing.)
+      placeAt( p.xz, wx, vary );
       // How fine the cloud's shapes are read: as fine as a point of this picture is wide at that distance. A step
       // longer than the shapes still reads them (each frame at a different depth, and the frames are blended):
       // reading them blurred to the step's length is what made a cloud a few kilometres off a soft lump.
@@ -397,11 +419,14 @@ void main() {
         // (blurred to the stride's length, but never so far that a lone heap is blurred away)
         // (and with less to spare the sharper the question: short steps spent in clear air beside a cloud are
         // short steps the cloud does not get; ground already walked in short steps is not walked again)
+        // (The first short step is never at the slab's own edge exactly. It was, for every cloud near the top of the
+        // slab, and all the steps after it then lay at the same heights: the heap was cut into level slices.)
         float lodC = min( log2( dtC / 110.0 ) + 1.2, 3.3 ), spare = -0.03 - 0.07 * sat( ( lodC - 1.2 ) / 1.6 );
-        if ( max( lowShape( p, wx, lodC ) + 0.274 * uLow2.x, midShape( p, wx, lodC ) ) > spare ) { fine = true; miss = 0; t = max( max( t - dtC + dtF * jit, tWalked ), t0 ); continue; }
+        if ( max( lowShape( p, wx, lodC ) + 0.274 * uLow2.x, midShape( p, wx, lodC ) ) > spare ) { fine = true; miss = 0; t = max( max( t - dtC, t0 ) + dtF * jitF, tWalked ); continue; }
         t += dt; continue;
       }
-      float sig = cloudAt( p, wx, lod, true );
+      float sig = cloudAt( p, wx, lod, true, true );
+      thin = sig < 0.12 * uLow.w ? 1.25 : 1.0;                      // (thin cloud, and the clear air beside one, is walked a little faster; much faster, and the next rim is stepped over)
       // rain under the cloud: a grey veil where the cloud above is thick
       float rain = 0.0;
       if ( uLow2.z > 0.0 && alt < uLow.x + 300.0 && wx.a > 0.02 ) {
@@ -417,11 +442,13 @@ void main() {
           // so one bulge shades the next and the creases between them are dark)
           float tau = 0.0;
           if ( uSunE > 0.002 ) {
-            float ls = ${o.ls}, s0 = 0.0;
-            for ( int j = 0; j < LIGHT; j ++ ) {
-              if ( j == LIGHT - 1 ) ls *= 2.0;
+            // (a veil or a thin rim has little of itself in the way, and there is much of it: half the stretches do)
+            float ls = ${o.ls}, s0 = 0.0; int nl = sig < 0.10 * uLow.w ? ( LIGHT + 1 ) / 2 : LIGHT, nf = nl < LIGHT ? LFINE / 2 : LFINE;
+            if ( nl < LIGHT ) ls *= 1.6;
+            for ( int j = 0; j < nl; j ++ ) {
+              if ( j == nl - 1 ) ls *= 2.0;
               vec3 lp = p + sdir * ( s0 + ls * ( 0.3 + 0.4 * jit ) );
-              tau += cloudAt( lp, wx, lod + float( j ) * 0.55, j < LFINE ) * ls;
+              tau += cloudAt( lp, wx, lod + float( j ) * 0.55, j < nf, false ) * ls;
               s0 += ls; ls *= 2.0;
             }
           }
@@ -435,13 +462,16 @@ void main() {
           float open = exp( - tau * 0.12 );
           // (a side that the sun's path reaches freely also sees the sky: its shade is blue-grey, not the grey of the base)
           vec3 amb = mix( uAmbLo * ( 0.5 + 0.5 * open ), uAmbHi * ( 0.35 + 0.65 * open ), max( hh * sqrt( hh ), 0.75 * open ) );
-          S = ( sunL * sun + amb * ambK ) * sig;
+          S = sunL * sun + amb * ambK;
+          // (against the sun a cloud is far lighter than paper: held back above white, so its shape stays to be seen)
+          float hot = max( dot( S, vec3( 0.3, 0.55, 0.15 ) ) - 0.72, 0.0 ); S *= sig * ( 0.72 + hot / ( 1.0 + 1.5 * hot ) ) / ( 0.72 + hot );
           if ( uFlash.w > 0.0 ) { vec3 fd = rd * t - uFlash.xyz; S += vec3( 0.75, 0.82, 1.0 ) * sig * uFlash.w / pow( 1.0 + dot( fd, fd ) * 1.6e-7, 1.5 ); }
         }
         S += rain * ( uAmbLo * 0.9 + uAmbHi * 0.35 );
         float Tr = exp( - ext * dt );
         vec3 Si = ( S - S * Tr ) / ext;
-        C += T * mix( AIR_J( t ) * ( 1.0 - Tr ), Si, airT( t, alt ) );
+        vec3 aT = airT( t, alt ); aT = mix( aT, vec3( dot( aT, vec3( 0.3, 0.55, 0.15 ) ) ), 0.6 * smoothstep( 0.08, 0.26, sunUp ) );        // (by day far clouds stay white, as the air in front of them does: printed(), air.js)
+        C += T * mix( AIR_J( t ) * ( 1.0 - Tr ), Si, aT );
         float w = T * ( 1.0 - Tr );
         zW += w * ( t + 0.5 * dt ); wSum += w;
         if ( seg == 0 ) { lw.x += w; lz.x += w * ( t + 0.5 * dt ); } else { lw.y += w; lz.y += w * ( t + 0.5 * dt ); }
@@ -449,7 +479,10 @@ void main() {
         zLast = t + dt;
         T *= Tr;
       }
-      if ( fine ) { fineLeft --; tWalked = t + dt; if ( sig > 0.0 ) miss = 0; else if ( ++ miss >= 4 ) fine = false; if ( fineLeft <= 0 ) fine = false; }
+      if ( fine ) { fineLeft --; tWalked = t + dt; if ( sig > 0.0 ) miss = 0; else if ( ++ miss >= 4 ) fine = false; if ( fineLeft <= 0 ) fine = false;
+        // (back to long strides: from another depth each frame again. From the end of the short steps they fell at the same
+        // depths every time, and a cloud behind another was met on one line of the picture and missed on the next)
+        if ( ! fine ) t += dtC * jit; }
       t += dt;
     }
   }
@@ -521,8 +554,10 @@ void main() {
     float w = ( i == 0 ? 2.0 : 1.0 ) * ( j == 0 ? 2.0 : 1.0 ) / 16.0; vec2 q = uv + vec2( float( i ), float( j ) ) * uPx;
     a += texture( tA, q ) * w; b += texture( tB, q ) * w;
   }
-  // (how much of the blur is used: all of it where few rays are drawn, less where there are many)
-  oC = mix( texture( tA, uv ), a, uSoft ); oZ = mix( texture( tB, uv ), b, uSoft );
+  // (how much of the blur is used: all of it where few rays are drawn, less where there are many. All of it too inside
+  // a cloud nothing is seen through: it has no edge there to lose)
+  float k = mix( 1.0, uSoft, smoothstep( 0.01, 0.20, a.a ) );
+  oC = mix( texture( tA, uv ), a, k ); oZ = mix( texture( tB, uv ), b, k );
 }`;
 
 // rays as a share of the screen each way, steps along a ray, steps towards the sun (and how many of those see the
@@ -660,7 +695,7 @@ export class Clouds {
     // what lights them: the sun; once it is well down, the moon (atmo.js), from where the moon is, in its colour.
     // Lit by nothing, a cloud deck seen from above at night was one flat tone with holes cut in it.
     if (ATMO.moon > 0 && ATMO.sunLight < 1e-3) { U.uSunDir.value.copy(ATMO.sunDir); U.uSunCol.value.setRGB(0.56, 0.70, 1.0); }
-    else { U.uSunDir.value.copy(A.uSunDir.value); }                  // (its colour and strength at the clouds' own height: weather.js)
+    else { const D = U.uSunDir.value.copy(A.uSunDir.value); if (D.y < -0.05) { D.y = -0.05; D.normalize(); } }                  // (its colour and strength at the clouds' own height: weather.js)
     this.shadow(camera);
     const jump = this.prevPos.distanceTo(camera.position) > 220;
     const burst = this.reset || jump || !this.hist ? 6 : 1;

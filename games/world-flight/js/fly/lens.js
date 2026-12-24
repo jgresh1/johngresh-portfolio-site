@@ -152,12 +152,13 @@ export class Lens {
 
   // room: { scene, camera, reflection }, key: everything besides the camera that changes the picture, as text
   draw(room, key, { blur = 3.7, exposure = 1, con = .85, plain = false, keep = null } = {}) {
-    const { r, rt } = this, c = room.camera, prev = r.getRenderTarget(), w = rt.width, h = rt.height, full = !this.light && !plain && this.ready, U = room.reflection.U, lamp = room.light.lamp, sun = Math.floor(lamp.distance); this.fit(w, h);
+    const { r, rt } = this, c = room.camera, prev = r.getRenderTarget(), w = rt.width, h = rt.height, full = !this.light && !plain && this.ready, U = room.reflection?.U, lamp = room.light?.lamp, sun = lamp ? Math.floor(lamp.distance) : 0; this.fit(w, h);
     const O = this.out.uniforms; O.px.value.set(1 / w, 1 / h); O.lens.value.set(c.near, c.far, c.userData.focus || 15, full ? blur : 0); O.depth.value = rt.depthTexture; O.ex.value = exposure; O.con.value = con; O.keep.value.set(...(keep || [0, 0, .25]));
     if (!full) {
-      U.hgLens.value.w = 0; this.n = 0; O.colour.value = rt.texture; O.glow.value = rt.texture; O.glare.value = 0;
+      // (a cutaway of the film stands alone: no room around it, so neither its reflections nor its lamp)
+      if (U) U.hgLens.value.w = 0; this.n = 0; O.colour.value = rt.texture; O.glow.value = rt.texture; O.glare.value = 0;
       // panes far past white would leave the bars in front of them jagged: held to just past it here
-      room.cap.value = 2.4 / exposure; try { r.setRenderTarget(rt); r.render(room.scene, c); } finally { r.setRenderTarget(prev); room.cap.value = 1e3; } this.pass(this.out, prev); return;
+      if (room.cap) room.cap.value = 2.4 / exposure; try { r.setRenderTarget(rt); r.render(room.scene, c); } finally { r.setRenderTarget(prev); if (room.cap) room.cap.value = 1e3; } this.pass(this.out, prev); return;
     }
     c.updateMatrixWorld(); this.P.copy(c.projectionMatrix); this.W.multiplyMatrices(this.P, c.matrixWorldInverse);
     const G = this.gather.uniforms, moved = this.n === 0 ? 9 : this.W.elements.reduce((s, x, i) => s + Math.abs(x - this.last.elements[i]), 0), cut = this.n === 0 || !this.where || this.where.distanceTo(c.position) > 1.2, same = key === this.key;

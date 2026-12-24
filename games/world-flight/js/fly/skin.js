@@ -39,7 +39,9 @@ const FRAG_PARS = (baked) => /* glsl */`
   // the ground below against the plain grey the sky picture has there
   vec3 acGround( vec2 xz, float wide ){ vec2 u = ( xz - uGndX.xy ) * uGndX.z + 0.5; vec2 dx = dFdx( u ), dy = dFdy( u );
     float lod = max( 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1e-12 ) ) + 9.0, log2( max( wide * uGndX.z * 512.0, 1.0 ) ) );
-    vec2 e = smoothstep( vec2( 0.5 ), vec2( 0.40 ), abs( u - 0.5 ) ); return mix( vec3( 1.0 ), clamp( textureLod( uGnd, u, lod ).rgb * 5.6, 0.12, 2.6 ), e.x * e.y * uGndX.w ); }`;
+    vec2 e = smoothstep( vec2( 0.5 ), vec2( 0.40 ), abs( u - 0.5 ) ); vec3 g = max( textureLod( uGnd, u, lod ).rgb * 5.6, 0.12 ); g *= min( 1.0, 2.6 / max( g.r, max( g.g, g.b ) ) );      // (held as a whole: channel by channel, pale desert came back as yellow)
+    g = mix( vec3( dot( g, vec3( 0.3, 0.59, 0.11 ) ) ), g, 0.5 );      // the ground as it is shown is about half as strong in colour as the pictures it is made of
+    return mix( vec3( 1.0 ), g, e.x * e.y * uGndX.w ); }`;
 const OPEN = (open) => /* glsl */`
   { float n = clamp( normalize( vSn ).z * faceDirection, -1.0, 1.0 ), su = 0.5 + 0.5 * n;
     ${open ? `vec2 s = vec2( ${open[0].toFixed(3)}, ${open[1].toFixed(3)} ) * vec2( su, 1.0 - su );` : 'vec2 s = vSh.xy;'}

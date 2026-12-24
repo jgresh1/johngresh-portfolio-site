@@ -5,12 +5,12 @@
 // arch), which is built here whole in place of the map's blocks; and what a building is faced with, which is given
 // here for a few that everyone knows. Heights and widths are the published ones, rounded; the ironwork is made up to
 // look right, it is not a survey.
-import { clamp, earcut } from './plan.js?v=wf23';
-import { cross, unit, bar, away, sideOf, along, ring, paint } from './blocks.js?v=wf23';
-import { freedom, mast, crown, liberty, redeemer, sails, panes } from './famous.js?v=wf23';
-import { SPANS } from './bridges.js?v=wf23';
-import { deck, prism, lathe, cone, domeProf, SURF as S } from './solid.js?v=wf23';
-import { C, MAT, COVER } from './regions.js?v=wf23';
+import { clamp, earcut } from './plan.js?v=wf31';
+import { cross, unit, bar, away, sideOf, along, ring, paint } from './blocks.js?v=wf31';
+import { freedom, mast, crown, liberty, redeemer, sails, panes } from './famous.js?v=wf31';
+import { SPANS } from './bridges.js?v=wf31';
+import { deck, prism, lathe, cone, domeProf, SURF as S } from './solid.js?v=wf31';
+import { C, MAT, COVER } from './regions.js?v=wf31';
 
 /* ------------------------------------------------------------------ an iron lattice tower on four legs */
 function lattice(o, it, m, least) {

@@ -56,7 +56,7 @@ def world(src):
     html = open(os.path.join(wf, 'index.html'), encoding='utf-8').read()
     menu = '<script src="../../assets/site-menu.js" data-corner="tr" data-dock="#top" defer></script>\n'
     head = ('<meta property="og:title" content="World Flight">\n'
-            '<meta property="og:description" content="Inspect and fly the SR-71A Blackbird, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">\n'
+            '<meta property="og:description" content="Inspect and fly the SR-71A Blackbird, Northrop YB-49, FMA Pulqui II, NASA AD-1 and Payen Katy. Explore working engines and aircraft cutaways, then fly over real terrain in live weather.">\n'
             '<meta property="og:image" content="https://johngresh.org/assets/home/world-hero.webp?v=pu46">\n'
             f'<link rel="icon" href="{ICON}">\n')
     assert '</body>' in html and '<meta charset="utf-8">' in html and '</head>' in html

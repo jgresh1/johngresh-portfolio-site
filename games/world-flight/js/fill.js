@@ -8,7 +8,7 @@
 //            (how busy it is, how green, how bright) and the map (streets, what the land is used for)
 //   plots    houses, blocks and sheds in rows along the streets, then behind them, of the sizes and gaps usual in
 //            that part of the world, wherever a patch is likely, nothing stands and no road, runway or water is
-import { ih, area2, clamp, lerp } from './plan.js?v=wf23';
+import { ih, area2, clamp, lerp } from './plan.js?v=wf31';
 
 const N = 64;                                   // patches along a square's side
 const G = 512;                                  // dots of the photograph the survey reads, along a side

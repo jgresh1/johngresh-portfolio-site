@@ -34,7 +34,7 @@ export class Land {
       // (what the ground is is a number that stands for a kind, so it is taken from the nearest dot, never from between two)
       fragmentShader: 'uniform sampler2D t; varying vec2 vQ; void main() { vec4 c = texture2D( t, vQ ); c.g = texelFetch( t, ivec2( vQ * vec2( textureSize( t, 0 ) ) ), 0 ).g; gl_FragColor = c; }' });
     this.uvAttr = uv;
-    this.worker = new Worker(new URL('./land.worker.js?v=wf31', import.meta.url), { type: 'module' });
+    this.worker = new Worker(new URL('./land.worker.js?v=wf33', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => this.arrived(e.data); this.worker.onerror = (e) => console.warn('land worker', e.message);
     mapReady().then((ok) => { this.ready = !!ok; });
     renderer.domElement.addEventListener('webglcontextrestored', () => { this.dirty = true; });

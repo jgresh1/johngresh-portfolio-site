@@ -13,7 +13,7 @@ export class Maps {
     this.jobs = new Map(); this.queue = []; this.busy = 0; this.next = 1; this.max = 14;
     this.names = new Map();                    // 'name|lat|lon' -> { n, lat, lon, k (kind), r (rank), c (code) }
     this.namesRev = 0; this.stats = { tiles: 0, bytes: 0, failed: 0 }; this.maskMax = 2048;
-    this.workers = Array.from({ length: workers }, () => { const w = new Worker(new URL('./maps.worker.js?v=wf31', import.meta.url), { type: 'module' }); w.onmessage = (e) => this.arrived(e.data); w.onerror = (e) => console.warn('map worker', e.message); return w; });
+    this.workers = Array.from({ length: workers }, () => { const w = new Worker(new URL('./maps.worker.js?v=wf33', import.meta.url), { type: 'module' }); w.onmessage = (e) => this.arrived(e.data); w.onerror = (e) => console.warn('map worker', e.message); return w; });
     this.ready = mapReady();
   }
 

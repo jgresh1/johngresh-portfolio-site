@@ -53,7 +53,7 @@ function fits(mat) {
 const workers = [], waiting = []; let jobs = 0;
 export function ask(job) {
   if (!workers.length) for (let i = 0; i < ((navigator.hardwareConcurrency || 4) > 4 ? 2 : 1); i++) {
-    const w = new Worker(new URL('./thin.worker.js?v=wf31', import.meta.url), { type: 'module' }), me = { w, now: null }; workers.push(me);
+    const w = new Worker(new URL('./thin.worker.js?v=wf33', import.meta.url), { type: 'module' }), me = { w, now: null }; workers.push(me);
     w.onmessage = ({ data }) => { const n = me.now; me.now = null; next(); if (data.error) n?.no(new Error(data.error)); else n?.yes(data.out); };
     w.onerror = (e) => { const n = me.now; me.now = null; me.dead = true; n?.no(new Error(e.message || 'thin.worker')); if (workers.every((x) => x.dead)) for (const x of waiting.splice(0)) x.no(new Error('thin.worker')); };
   }

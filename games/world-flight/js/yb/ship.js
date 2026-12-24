@@ -48,7 +48,7 @@ export class YB49Jet extends Jet {
 const BASE = './assets/yb49/', frame = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
 async function unpack(lod, progress) {
   const at = BASE + 'yb49-' + lod, [J, buf] = await Promise.all([grab(at + '.json?v=' + VERSION).then((b) => JSON.parse(new TextDecoder().decode(b))), fetchBin(at + '.bin.gz?v=' + VERSION, (g, t) => progress(Math.min(1, g / (t || (lod === 'hi' ? 14e6 : 3e6))) * .8))]);
-  const w = new Worker(new URL('./unpack.worker.js?v=wf31', import.meta.url)); try { return { J, d: await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(Error(data.error)) : ok(data)); w.onerror = (e) => no(Error(e.message || 'worker')); w.postMessage({ buf, J }, [buf]); }) }; } finally { w.terminate(); }
+  const w = new Worker(new URL('./unpack.worker.js?v=wf33', import.meta.url)); try { return { J, d: await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(Error(data.error)) : ok(data)); w.onerror = (e) => no(Error(e.message || 'worker')); w.postMessage({ buf, J }, [buf]); }) }; } finally { w.terminate(); }
 }
 // The buffers go to the graphics card one stretch a frame, by way of a drawing nobody sees: all in the frame that first shows the aircraft would be a stop.
 async function upload(gl, meshes) {

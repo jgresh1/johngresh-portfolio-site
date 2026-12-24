@@ -18,13 +18,13 @@
 // the one that can see all of it (a tile reaches `M` units past its edge). One too large for that is cut at the edge, each
 // square draws its part, and what it looks like is decided from the cut alone, so both parts come out the same.
 // Everything drawn by lot is drawn from the building's place on the Earth, so it is the same on every visit.
-import { ih, rnd, area2, inside, clipBox, axes, frameOf, inset, circle, boxRing, clamp, lerp, tidy, swell, fract } from './plan.js?v=wf31';
-import { outset } from './ridges.js?v=wf31';
-import { Out, skirt, emit, lathe, domeProf, walls, prism, deck, band, cone, spotIn, SURF, ROLE } from './solid.js?v=wf31';
-import { region, draw, C, WALLS, ROOFS, COVER, MAT } from './regions.js?v=wf31';
-import { trimmings, Bits } from './kit.js?v=wf31';
-import { CITIES } from './places.js?v=wf31';
-import { marksIn, within as markHas } from './landmarks.js?v=wf31';
+import { ih, rnd, area2, inside, clipBox, axes, frameOf, inset, circle, boxRing, clamp, lerp, tidy, swell, fract } from './plan.js?v=wf33';
+import { outset } from './ridges.js?v=wf33';
+import { Out, skirt, emit, lathe, domeProf, walls, prism, deck, band, cone, spotIn, SURF, ROLE } from './solid.js?v=wf33';
+import { region, draw, C, WALLS, ROOFS, COVER, MAT } from './regions.js?v=wf33';
+import { trimmings, Bits } from './kit.js?v=wf33';
+import { CITIES } from './places.js?v=wf33';
+import { marksIn, within as markHas } from './landmarks.js?v=wf33';
 
 const pick = (list, r) => list[Math.min(Math.floor(r * list.length), list.length - 1)];
 // the colours the map itself gives for the commonest wall materials, and what each is

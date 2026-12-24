@@ -7,9 +7,9 @@
 // heights are above the sea, not above the ground under the piece (`sea`: city.js), and nothing here can be flown into
 // (facade.js leaves it out of the picture of the heights): that picture knows only the top of a thing, and would take
 // the air under the deck for solid.
-import { SURF as S } from './solid.js?v=wf31';
-import { C, MAT, COVER } from './regions.js?v=wf31';
-import { bar, away, paint, clad, PLAIN } from './blocks.js?v=wf31';
+import { SURF as S } from './solid.js?v=wf33';
+import { C, MAT, COVER } from './regions.js?v=wf33';
+import { bar, away, paint, clad, PLAIN } from './blocks.js?v=wf33';
 
 const RAD = Math.PI / 180, EARTH = 111195;
 // from, to: two places on its line (its middle is `mid`, or half way between them); main, side: the spans; top: the

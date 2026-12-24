@@ -5,10 +5,10 @@
 //
 // A piece: x, z in the square (4 cm), its height above the building's foot (2 cm), which way it is turned; its half
 // sizes (5 mm) and the building's line in the style table (for the height of the ground); colour and kind; its tilt.
-import { clamp, lerp, ih, rnd, inside, inset } from './plan.js?v=wf31';
-import { ROLE, XZ, YU, FOOT, spotIn } from './solid.js?v=wf31';
-import { C, ROOFS, WALLS, MAT, COVER } from './regions.js?v=wf31';
-import { KIND, WIN, GND, groundK } from './shapes.js?v=wf31';
+import { clamp, lerp, ih, rnd, inside, inset } from './plan.js?v=wf33';
+import { ROLE, XZ, YU, FOOT, spotIn } from './solid.js?v=wf33';
+import { C, ROOFS, WALLS, MAT, COVER } from './regions.js?v=wf33';
+import { KIND, WIN, GND, groundK } from './shapes.js?v=wf33';
 
 // what a piece is made of or does (facade.js draws each)
 export const BIT = { PLAIN: 0, BRICK: 1, METAL: 2, GRILLE: 3, GLASS: 4, SOLAR: 5, RAIL: 6, PANE: 7, TILE: 8, CLOTH: 9, WOOD: 10, PLASTIC: 11, STONE: 12, POT: 13, SIGN: 14, LEAF: 15, PANEL: 16, WALLED: 17 };

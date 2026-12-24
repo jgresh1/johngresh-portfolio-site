@@ -68,6 +68,7 @@ const WORLD = {
   high: { bFar: 14000, bSky: 46000, bMB: 280, bpx: 3, bFine: true, bKit: 750, bSkin: 512, maxZ: 20, around: 6000, aroundK: 2, aniso: 16, demZ: 13, cloudZ: 4, nightZ: 4, jobs: 10 },
 };
 
+if (window.__boot) window.__boot.mark = '&v=wf33'.slice(3);          // (the version this program is; the page compares it with its own: index.html)
 async function boot() {
   const GFX = graphicsDevice(), tierName = pickTier(Q, GFX), tier = TIERS[tierName], W = WORLD[tierName];
   // the close-range surface finishes of the aircraft (finish.js): not on phones or the low tier, which get the plain materials
@@ -806,6 +807,7 @@ async function boot() {
     wanted = name; if (mode !== 'fly') chips(); else hint('The ' + PLANES[name].name + ' is on its way.', 4);
     sayComing();
     bringLot(name).then(() => { if (wanted !== name) return; const go = afterwards; forget(); setPlane(name); if (go) { finishChange(); go(); } }, (e) => {
+      BOOT.refetch?.(name);
       console.warn(name, e); if (wanted !== name) return; const go = afterwards; forget(); chips(); if (mode === 'title') note('The ' + PLANES[name].name + ' did not arrive. Choose it again to try once more.'); else if (mode === 'fly') hint('The ' + PLANES[name].name + ' did not arrive.', 4); if (go) go();
     });
   }
@@ -1131,8 +1133,8 @@ async function boot() {
   const startBtn = $('start');
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
   const bench = {sr71:BOOT.studio?.plant||new Blackbird(),ad1:new JetPlant('ad1'),katy:new JetPlant('katy')};
-  const inspectURL = (airborne,view='cutaway') => (plane==='sr71'?blackbirdURL(Q,airborne,view):plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=wf31':
-    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=wf31'+(Q.has('test')?'&test=1':'')+
+  const inspectURL = (airborne,view='cutaway') => (plane==='sr71'?blackbirdURL(Q,airborne,view):plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=wf33':
+    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=wf33'+(Q.has('test')?'&test=1':'')+
     (!airborne&&plane==='ad1'&&view==='cutaway'&&['pivot','fairing'].includes(Q.get('focus'))?'&focus='+Q.get('focus'):''))+
     (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
   const previewed=new Set();

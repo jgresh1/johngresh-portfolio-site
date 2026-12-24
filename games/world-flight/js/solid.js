@@ -13,8 +13,8 @@
 //   2 windows + 16 x ground floor, storey height   6 accent colour (doors, shutters, awnings), flags
 //     (dm), wall material + 16 x frame, share lit  7 window width and height and sill (of a bay, of a storey), height of
 //   3 wall height (2 cm), the building's number      what stands round about (m)
-import { earcut, inside, inset, attic, clipHalf, clamp, circle } from './plan.js?v=wf31';
-import { ridges, outset } from './ridges.js?v=wf31';
+import { earcut, inside, inset, attic, clipHalf, clamp, circle } from './plan.js?v=wf33';
+import { ridges, outset } from './ridges.js?v=wf33';
 
 export const SURF = { WALL: 0, FLAT: 1, SLOPE: 2, BLANK: 3, GABLE: 4, UNDER: 5, SMOOTH: 6, SEATS: 7 };
 export const ROLE = { ANY: 0, FRONT: 1, SIDE: 2, REAR: 3, COURT: 4, PARTY: 5, MAIN: 6, GARAGE: 7 };        // (main: the wall with the front door in its first bay; garage: and with a garage door in the next two)

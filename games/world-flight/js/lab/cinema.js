@@ -3,7 +3,7 @@
 // Scene, jet and starter belong to the film. The renderer and the lens are
 // borrowed only for a synchronous draw, never across an await.
 import * as THREE from 'three';
-import {JetPlant} from './plant.js?v=50';
+import {JetPlant} from './plant.js';
 import {loadAircraft} from './aircraft.js';
 import {lightStage} from './studio.js';
 import {palette,vec,mix,PI} from './metal.js';
@@ -105,11 +105,13 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
   const v=bird?.v||{mode:'cutaway',pilot:false,edges:false,station:'panel',bay:'',gear:0,
     stroke:0,uncover:true,flow:false,unit:0,spread:0,axis:'',section:0,trace:'',openEngine:true};
   let disposed=false,ready=false,cacheShadow='',air,cheap;
+  const jobs=[];                       // shaders being built
   function dispose(){
     if(disposed)return;
     disposed=true;ready=false;
     sweep.removeFromParent();
-    release(scene,mats);
+    // A shader thrown away while the driver is still building it is an error to the driver: let those come to an end first.
+    Promise.allSettled(jobs).then(()=>release(scene,mats));
   }
   const lighting=software?null:lightStage(scene,signal).catch(()=>null);
   const target=vec(),ray=vec();
@@ -239,7 +241,7 @@ export async function screen({id,renderer:r,source,hangar,marks:T,signal,optics,
     pose('pivot',.58,T.pivot+2.73);
     // Compile one material variant at a time in small batches while the
     // lights come on. Avoid waiting on the GPU at a camera cut.
-    const batch=new THREE.Group(),seen=new Set(),jobs=[];
+    const batch=new THREE.Group(),seen=new Set();
     scene.traverse(o=>{
       if(!o.isMesh)return;
       const key=o.material.uuid+(o.isInstancedMesh?'-instances':'');

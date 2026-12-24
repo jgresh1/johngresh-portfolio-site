@@ -1,7 +1,7 @@
 // A closer view of the aircraft already in the world. Control centres come
 // from its moving joints, so changing detail levels needs no separate layout.
 import * as THREE from 'three';
-import { AXES } from './systems.js?v=pu46';
+import { AXES } from './systems.js';
 
 const $ = id=>document.getElementById(id);
 const clamp=THREE.MathUtils.clamp;
@@ -222,7 +222,7 @@ export class FlightDeck {
     if(this.model!==jet.active)this.build();
     const n=Math.max(1,Math.ceil(60*dt));
     for(let i=0;i<n;i++)f.equipment(dt/n);
-    jet.pose(dt,{flight:f, ...this.axis, parked:0, throttle:f.input.throttle, flap:f.flap});
+    jet.pose(dt,{flight:f, surfaces:null, ...this.axis, parked:0, throttle:f.input.throttle, flap:f.flap});
     jet.root.updateMatrixWorld(true);
     const matrix=jet.active.model.matrixWorld;
     const [eye,at,lens,minAspect]=VIEWS[this.view];

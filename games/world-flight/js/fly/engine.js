@@ -40,7 +40,7 @@ export function buildExhaust(uHeat) {
   const mLiner = mat('liner', 0.0, THREE.BackSide), mMetal = mat('hotmetal', 0.05, THREE.DoubleSide), mTurb = mat('turbine', 0.2, THREE.DoubleSide);
   // everything is turned about the pipe's axis: build along +Y (lathe axis), then lay it along X
   const lay = (geo) => geo.rotateZ(-Math.PI / 2).translate(0, 0, ZC);            // lathe y -> aircraft x
-  const lathe = (pts, seg = 72) => lay(new THREE.LatheGeometry(pts.map(([x, r]) => new THREE.Vector2(r, x)), seg));
+  const lathe = (pts, seg = 96) => lay(new THREE.LatheGeometry(pts.map(([x, r]) => new THREE.Vector2(r, x)), seg));
   // liner, with the lip rolled over and the back wall
   const liner = lathe([[X0, 0.001], [X0, R0], [4.45, lerp(R0, R1, 0.49)], [X1 - 0.006, R1], [X1 + 0.002, R1 + 0.0012], [X1 + 0.0045, R1 + 0.004], [X1 + 0.004, R1 + 0.0068]]);
   const m1 = new THREE.Mesh(liner, mLiner); g.add(m1);

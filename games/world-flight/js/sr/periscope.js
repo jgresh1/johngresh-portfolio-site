@@ -42,7 +42,8 @@ export function aftOptic(b,g){
   // Coaxial barrel and ribbed clamping nut immediately below the roof.
   ring(root,'graphite',[[-.086,.047],[-.084,.058],[-.074,.060],[-.042,.06],[-.034,.055],[-.022,.055],[-.015,.066],[-.009,.064],[-.009,.053],[-.028,.046],[-.086,.047]]);
   const sleeve=group(tube,'Sliding barrel',0,0,-.063);
-  ring(sleeve,'steel',[[-.181,.039],[-.164,.043],[-.144,.043],[-.137,.044],[-.004,.044],[0,.043]]);
+  // (in the game the lowered barrel and its eyepiece would hang in the middle of the pilot's view)
+  if(!b.flight&&!b.near)ring(sleeve,'steel',[[-.181,.039],[-.164,.043],[-.144,.043],[-.137,.044],[-.004,.044],[0,.043]]);
   ring(tube,'joint',[[-.07,.044],[-.066,.046],[-.062,.046],[-.06,.044]]);
   // Aft-facing aperture. The edge of the tube turns down into the
   // aperture instead of allowing the outside cylinder through the glass.
@@ -65,7 +66,7 @@ export function aftOptic(b,g){
   }
   ring(tube,'plateLip',[[.004,.044],[.0068,.053],[.009,.053],[.01,.049]]);
   ring(tube,'mag',[[.009,.05],[.0105,.046],[.0119,.043],[.012,.038],[.0117,0]]);
-  if(!b.flight){
+  if(!b.flight&&!b.near){
     for(let i=0;i<6;i++){
       const a=i*TAU/6,spot=at(.01186,a,.0394);
       flushHead(b,tube,spot,[0,0,1],.00246,1.373*i,'lockRing');

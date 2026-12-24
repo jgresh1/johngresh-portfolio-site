@@ -4,6 +4,11 @@ import {T} from './shape.js';
 // deposits along flow, B is the stippled coating, A is local abrasion.
 // All four channels are linear data. They filter to neutral in the distance.
 export function patina(lite=false){
+  const work=weather(lite);
+  for(;;){const {done,value}=work.next();if(done)return value}
+}
+// In steps, for a page that is running.
+export function* weather(lite=false){
   const n=lite?256:512,mask=n-1,bytes=new Uint8Array(n*n*4);
   let seed=61972;
   const random=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/4294967296;
@@ -29,13 +34,13 @@ export function patina(lite=false){
     for(let i=0;i<buf.length;i++)bytes[i*4+channel]=Math.max(0,Math.min(255,128+buf[i]));
     buf.fill(0);
   }
-  for(let i=4,k=127;i<=n;i*=2,k*=.742)field(i,i,k);
-  pack(0);
-  for(let i=8,k=99;i<=n;i*=2,k*=.881)field(Math.max(2,i/8),i,k);
-  pack(1);
-  field(64,64,81);field(128,128,77);
+  for(let i=4,k=127;i<=n;i*=2,k*=.742){field(i,i,k);yield}
+  pack(0);yield;
+  for(let i=8,k=99;i<=n;i*=2,k*=.881){field(Math.max(2,i/8),i,k);yield}
+  pack(1);yield;
+  field(64,64,81);yield;field(128,128,77);yield;
   for(let i=0;i<buf.length;i++)buf[i]+=134*(random()-.5);
-  pack(2);
+  pack(2);yield;
 
   // Pairs of worn / unworn lips, curved cleaning marks and dragged grit.
   // Wrap each sample, including both sides of the seam.

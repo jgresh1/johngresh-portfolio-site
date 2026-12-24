@@ -8,39 +8,44 @@
 // moved along with the aircraft as it flies (`rebase` below), so a flight can go on for as long as the fuel of
 // the imagination lasts.
 import * as THREE from 'three';
-import { ATMO, setTime, installCascades, SunShadows, makeSky, makeEnvironment } from './atmo.js';
-import { Terrain, GroundBake } from './terrain.js?v=pu36';
+import { ATMO, setTime, relight, drawAir, installCascades, SunShadows, makeSky, makeEnvironment } from './atmo.js';
+import { Terrain, GroundBake } from './terrain.js';
+import { Land } from './land.js';
+import { Trees, climate } from './trees.js';
+import { makeGround, dryness } from './ground.js';
+import { Waves } from './water.js';
 import { Clouds } from './clouds.js';
 import { Weather, CONDITIONS, MENU, localNow } from './weather.js';
 import { Precip, Bolt } from './precip.js';
-import { Maps, OsmCity } from './maps.js';
-import { Airports } from './airports.js?v=pu36';
-import { Globe } from './globe.js';
-import { Picker } from './picker.js?v=pu34';
+import { Maps } from './maps.js';
+import { OsmCity } from './city.js';
+import { levelled } from './landmarks.js';
+import { Airports } from './airports.js';
+import { TaxiLamps } from './fly/taxi.js';
+import { Globe, subsolar } from './globe.js';
+import { Picker } from './picker.js';
 import { setOrigin, moveOrigin, worldToGeo, geoToWorld, destination } from './geo.js';
 import { NET, SRC, creditsHtml, creditsText } from './net.js';
 import { TIERS, ORDER, graphicsDevice, pickTier, Governor } from './fly/perf.js';
 import { Jet, loadJet, addLod, GEAR_H, prebuild as buildShaders } from './fly/jet.js';
-import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js?v=pu50';
-import { blackbirdShadow, shadowOffset } from './sr/apron.js';
+import { PulquiJet, loadPulqui, PULQUI_VIEW } from './fly/pulqui.js';
 import { BlackbirdJet, loadSR, SR_VIEW } from './sr/ship.js';
 import { Blackbird, sonic } from './sr/systems.js';
 import { blackbirdURL } from './sr/entry.js';
-import { Flight, SPEC, AD1, PULQUI, SR71 } from './fly/flight.js?v=blackbird61';
-import { JetPlant } from './lab/plant.js?v=50';
-import { loadAD1, AD1_VIEW } from './fly/ad1.js?v=fleet50';
+import { Flight, SPEC, AD1, PULQUI, SR71 } from './fly/flight.js';
+import { JetPlant } from './lab/plant.js';
+import { loadAD1, AD1_VIEW } from './fly/ad1.js';
 import { FINE } from './fly/finish.js';
-import { Effects, heatOf, topSpeed } from './fly/fx.js?v=blackbird61';
-import { Rig } from './fly/chase.js?v=blackbird61';
-import { directBeam } from './fly/lighting.js?v=blackbird61';
-import { FlightDeck } from './fly/deck.js?v=pu46';
-import { Input, padNav } from './fly/input.js?v=pu33';
-import { Sound } from './fly/sound.js?v=blackbird61';
-import { tireContact } from './fly/hall.js?v=blackbird61';
-import { Hangar } from './fly/hangar.js?v=blackbird61';
-import { Optics } from './fly/optics.js?v=fleet50';
-import { Film, T as FILM } from './fly/film.js?v=blackbird61';
-import { Arrival } from './fly/arrive.js?v=blackbird61';
+import { Effects, heatOf, topSpeed } from './fly/fx.js';
+import { Rig } from './fly/chase.js';
+import { directBeam } from './fly/lighting.js';
+import { FlightDeck } from './fly/deck.js';
+import { Input, padNav } from './fly/input.js';
+import { Sound } from './fly/sound.js';
+import { Hangar } from './fly/hangar.js';
+import { Optics } from './fly/optics.js';
+import { Film, T as FILM } from './fly/film.js';
+import { Arrival } from './fly/arrive.js';
 import { Roofs } from './fly/roofs.js';
 import { MiniMap } from './fly/minimap.js';
 
@@ -50,21 +55,21 @@ const clamp = THREE.MathUtils.clamp, D2R = Math.PI / 180;
 const store = { get(k, d) { try { return localStorage.getItem('world.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('world.' + k, v); } catch { /* private window */ } } };
 const hop = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 const REBASE = 12000;                                     // metres from the origin at which it is moved under the aircraft
-// what each level of detail is given of the things only this game has: buildings (everything within `bNear` metres,
-// what shows from far out to `bFar`, how small one may look before it is left out, and whether roofs get their parapets
-// and plant, `bFine`; a phone also keeps less of the middle distance, `bLeast`, for the sake of its memory), and the
-// globe's cloud and light pictures
+// what each level of detail is given of the things only this game has: buildings (how far out they are drawn, `bFar`,
+// how small one may look before it is left out, `bpx`, whether their walls have depth and rooms and small parts,
+// `bFine`, how far out those parts are drawn, `bKit`, and how fine the pictures of the wall materials are, `bSkin`),
+// and the globe's cloud and light pictures
 const WORLD = {
-  phone: { bNear: 1300, bFar: 4200, bpx: 9, bFine: false, bLeast: 22, maxZ: 17, around: 1500, aroundK: 4, demZ: 13, cloudZ: 2, nightZ: 2, jobs: 3 },
-  low: { bNear: 1800, bFar: 6200, bpx: 7, bFine: false, maxZ: 18, around: 2500, aroundK: 4, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 4 },
-  mid: { bNear: 2600, bFar: 9000, bpx: 5.5, bFine: true, maxZ: 19, around: 4000, aroundK: 2, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 5 },
-  high: { bNear: 3600, bFar: 14000, bpx: 4, bFine: true, maxZ: 20, around: 6000, aroundK: 2, aniso: 16, demZ: 13, cloudZ: 4, nightZ: 4, jobs: 6 },
+  phone: { bFar: 4200, bMB: 100, bpx: 8, bFine: false, bKit: 0, bSkin: 128, maxZ: 17, around: 1500, aroundK: 4, demZ: 13, cloudZ: 2, nightZ: 2, jobs: 4 },
+  low: { bFar: 6200, bMB: 140, bpx: 6, bFine: false, bKit: 0, bSkin: 256, maxZ: 18, around: 2500, aroundK: 4, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 5 },
+  mid: { bFar: 9000, bSky: 40000, bMB: 180, bpx: 4.2, bFine: true, bKit: 420, bSkin: 512, maxZ: 19, around: 4000, aroundK: 2, demZ: 13, cloudZ: 3, nightZ: 3, jobs: 8 },
+  high: { bFar: 14000, bSky: 46000, bMB: 280, bpx: 3, bFine: true, bKit: 750, bSkin: 512, maxZ: 20, around: 6000, aroundK: 2, aniso: 16, demZ: 13, cloudZ: 4, nightZ: 4, jobs: 10 },
 };
 
 async function boot() {
   const GFX = graphicsDevice(), tierName = pickTier(Q, GFX), tier = TIERS[tierName], W = WORLD[tierName];
   // the close-range surface finishes of the aircraft (finish.js): not on phones or the low tier, which get the plain materials
-  FINE.on = Q.has('fine') ? Q.get('fine') !== '0' : !(tierName === 'phone' || tierName === 'low');
+  FINE.on = Q.has('fine') ? Q.get('fine') !== '0' : !(tierName === 'phone' || tierName === 'low'); FINE.size = tierName === 'high' ? 1024 : 512;
   const touch = Q.get('touch')==='1' || matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
   document.body.classList.toggle('touch', touch);
   const app = $('app'), view = $('view');
@@ -102,8 +107,10 @@ async function boot() {
   const hourTag = Number(Q.get('t') ?? store.get('hour', 9.5));
   setTime(Number.isFinite(hourTag) ? clamp(hourTag, 0, 24) : 9.5, localNow(0).day);
   const hangar = new Hangar(renderer, tier);
-  const allowLens = Q.has('lens') ? Q.get('lens') !== '0' : tierName === 'high' || tierName === 'mid';
-  const optics = allowLens && renderer.extensions.has('EXT_color_buffer_float') ? new Optics(renderer, tierName === 'high' ? 4 : 2) : null;
+  // Every device photographs the hangar through the lens (one set of shaders for the room, its reflections and the
+  // floor's mirror); phones and weak cards take its plain way.
+  const plainLens = Q.get('lens') === '0' || tierName === 'phone' || tierName === 'low';
+  const optics = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float') ? new Optics(renderer, { high: 4, mid: 2, low: 4, phone: 0 }[tierName] ?? 2, plainLens) : null;
   // Three compiles an entire subtree, including hidden models. Limit the
   // first two passes to the objects that contribute to the reflection map
   // and the title respectively. The target scene supplies the real lights.
@@ -134,11 +141,13 @@ async function boot() {
   const adHolder = new Jet(), puHolder = new PulquiJet(), srHolder = new BlackbirdJet();
   const [,, katyHolder] = await Promise.all([
     loadPulqui(puHolder, 'lo', (g, t) => { got.pulqui = Math.min(g / (t || 1.87e6), 1); tell(); }),
-    loadAD1(adHolder, 'lo', (g, t) => { got.ad1 = Math.min(g / (t || 1.64e6), 1); tell(); }),
-    loadJet('lo', undefined, (g, t) => { got.katy = Math.min(g / (t || 1.3e6), 1); tell(); }),
+    loadAD1(adHolder, 'lo', (g, t) => { got.ad1 = Math.min(g / (t || 1.88e6), 1); tell(); }),
+    loadJet('lo', undefined, (g, t) => { got.katy = Math.min(g / (t || 1.55e6), 1); tell(); }),
     loadSR(srHolder, 'lo', t=>{got.sr71=t;tell()}),
   ]);
   BOOT.stage = 'scene'; note('Setting the scene'); load(0.8);
+  srHolder.close = tier.jet === 'hi';
+  srHolder.gl = renderer; srHolder.ahead = (m) => buildShaders(renderer, m, () => [{ env: envRT?.texture, camera, scene }]);   // the light model's cabin, made in the first seconds of a flight (sr/ship.js)
   srHolder.hold = puHolder.hold = adHolder.hold = katyHolder.hold = FINE.on;           // the full models, when they come, wait for their shaders (jet.js, addModel)
   // Reuse the sculpted gloves from the other airframe for the full model.
   if (katyHolder.hands) { puHolder.hands = katyHolder.hands; puHolder._pilot = null; }
@@ -178,13 +187,13 @@ async function boot() {
     // the title stopped while they were built.
     // A held model's shaders are built before it is shown (jet.js, prebuild): for where it stands now first, then the other place.
     const prebuild = (m) => buildShaders(renderer, m, () => {
-      const S = { env: hangar.env?.texture, camera: hangar.camera, scene: hangar.scene, target: throughLens && !STAGE.lite && STAGE.k >= .99 ? optics.rt : null }, W = { env: envRT?.texture, camera, scene };
+      const S = { env: hangar.env?.texture, camera: hangar.camera, scene: hangar.scene, target: optics ? optics.rt : null }, W = { env: envRT?.texture, camera, scene };
       return onStage() ? [S, W] : [W, S];
     });
     const bringIn = (name) => {
       const P = PLANES[name], m = P.jet.models[P.key('hi')];
       const built = m && m.held ? started.then(() => { fx.fitTo(m); return prebuild(m); }) : Promise.resolve();
-      return built.then(() => { P.jet.release(P.key('hi')); if (onStage() ? stageLod === 'hi' && featured(name,mode==='film') : plane === name && flyLod === 'hi') useLod(name, 'hi'); SW.asked = false; });
+      return built.then(() => { P.jet.release(P.key('hi')); if (onStage() ? stageLod === 'hi' && featured(name,mode==='film') : plane === name && flyLod === 'hi') useLod(name, 'hi'); SW.asked = false; m?.warm?.(renderer); });
     };
     const pending=new Map();
     const fetchModel={
@@ -206,29 +215,20 @@ async function boot() {
     started.then(() => requestFine(plane));
   }
   const stage = new THREE.Group(); hangar.scene.add(stage);
-  for (const P of fleet) {
-    P.shadowOffset=P.jet===srHolder?shadowOffset:.4;
-    P.blob = P.jet===srHolder ? blackbirdShadow(hangar.blob) : P.jet === katyHolder ? hangar.blob : hangar.blob.clone();
-    if(P.jet!==srHolder)P.blob.scale.set(P.wide / 5.55, 1, P.jet === katyHolder ? 1 : 1.88);
-    P.blob.position.set(P.at.x, .012, P.at.z + P.shadowOffset);
-    hangar.scene.add(P.blob);
-    P.contacts = tireContact(P === PLANES.sr71 ? 'sr71' : P === PLANES.pulqui ? 'pulqui' : P === PLANES.ad1 ? 'ad1' : 'katy');
-    hangar.scene.add(P.contacts);
-  }
   const park = () => {
     for (const P of fleet) {
       stage.add(P.jet.root); P.jet.board(false); P.jet.cockpit(false);
       P.jet.root.position.set(P.at.x, P.gearH, P.at.z); P.jet.root.quaternion.identity(); P.jet.root.visible = true;
-      P.jet.pose(0, { parked: 1, gear: 1 }); P.blob.position.z = P.at.z + P.shadowOffset; P.blob.visible = true; P.contacts.visible = true; P.contacts.position.z = P.at.z;
+      P.jet.pose(0, { parked: 1, gear: 1 });
     }
   };
   const stageEnv = (force) => {
     const e = hangar.refreshEnv(stage, force);
     for (const P of fleet) P.jet.setEnv(e, 1);
   };
-  park(); hangar.setLamps(4);
-  await Promise.race([roomReady, new Promise(r => setTimeout(r, 9000))]);
-  stageEnv(true);
+  park(); hangar.morning();
+  await Promise.race([Promise.all([roomReady, hangar.light.ready]), new Promise(r => setTimeout(r, 9000))]);
+  hangar.relight(); stageEnv(true);
 
   /* ---------------------------------------------------------------- the world */
   const scene = new THREE.Scene();
@@ -257,7 +257,8 @@ async function boot() {
   let envRT = null, envDue = 0, exposure = 1;
   const applyLight = () => {
     fill.intensity = 0.30 * ATMO.night;
-    bounce.intensity = 1.35 * (0.25 + 0.75 * ATMO.sunLight) * (1 - 0.8 * ATMO.night) * weather.ambient;
+    bounce.intensity = 0.34 * Math.min(ATMO.clear.all, 1.6) * weather.ambient + 0.0675 * ATMO.night;         // a little of the sun and sky's light from everywhere: what comes off the things around
+    scene.environmentIntensity = 0.9 - 0.45 * ATMO.night;
     exposure = (1.0 + 0.45 * ATMO.night) * weather.exposure;
   };
   // What the sky map is made from, rounded: it is drawn again only when this has changed (the sky's colours by a
@@ -276,21 +277,27 @@ async function boot() {
   const weather = new Weather(clouds, { changed: () => { applyLight(); if (!envDue && skySig() !== envSig) envDue = Math.max(performance.now() + 1500, envAt + 4000); }, report: () => wxUI() });
   let wxUI = () => {};
   { const w = Q.get('wx') || store.get('wx', 'live'); weather.choose(w === 'live' || CONDITIONS[w] ? w : 'live', true); }
-  const refreshEnv = () => { envRT = makeEnvironment(renderer, sky, envRT); scene.environment = envRT.texture; envDue = 0; envSig = skySig(); envAt = performance.now(); if (jet.root.parent === scene) jet.setEnv(envRT.texture, 1.15); };
+  renderer.domElement.addEventListener('webglcontextrestored', () => { envDue = 1; });
+  const airLight = tierName === 'phone' || tierName === 'low';
+  const refreshEnv = () => { drawAir(renderer, airLight); envRT = makeEnvironment(renderer, sky, envRT); scene.environment = envRT.texture; envDue = 0; envSig = skySig(); envAt = performance.now(); if (jet.root.parent === scene) jet.setEnv(envRT.texture, 1.15); };
 
-  const maps = new Maps(); maps.maskMax = tierName === 'phone' ? 1024 : 2048;
+  // (a city is made in the map workers: with cores to spare a third one has it standing sooner)
+  const maps = new Maps({ workers: /^(high|mid)$/.test(tierName) && navigator.hardwareConcurrency >= 8 ? 3 : 2 }); maps.maskMax = tierName === 'phone' ? 1024 : 2048;
   const airports = new Airports(); airports.load();
-  const terrain = new Terrain(renderer);
+  // Standing trees, the grain of the ground close to and a real sea: the two heavier tiers (trees.js, ground.js, water.js), and the picture of what the map says of the ground that they read.
+  const rich = tierName === 'high' || tierName === 'mid', woods = rich && Q.get('trees') !== '0';
+  const terrain = new Terrain(renderer, rich && Q.get('ground') !== '0' ? makeGround(renderer) : null), waves = rich ? new Waves(renderer, tierName === 'high' ? 512 : 256) : null;
   terrain.errPx = tier.terrPx; terrain.maxZ = Math.min(+Q.get('z') || W.maxZ, 20); terrain.demZ = W.demZ; terrain.maxActive = Math.round(tier.terrActive * 1.6); terrain.aniso = W.aniso || tier.aniso;
   terrain.around = W.around; terrain.aroundK = W.aroundK;
-  terrain.water = maps.water; terrain.flatten = airports.flatten; terrain.estimate = airports.estimate;
-  scene.add(terrain.group); scene.add(airports.group);
-  const bake = new GroundBake(renderer, terrain, tier.bake);
+  terrain.water = maps.water; const ground = (lat, lon, h) => levelled(lat, lon, airports.flatten(lat, lon, h)); terrain.flatten = ground; terrain.estimate = airports.estimate;
+  scene.add(terrain.group); scene.add(airports.group); airports.warm();
+  const bake = new GroundBake(renderer, terrain, tier.bake, woods ? [1024, tierName === 'high' ? 2048 : 1024] : null);
+  const land = rich ? new Land(renderer, { res: 2048, jobs: 3 }) : null, trees = woods ? new Trees(renderer, scene, terrain, land, tierName) : null, taxi = rich ? new TaxiLamps(scene, terrain, land, airports) : null;
   let perFrame = tier.tilesPerFrame, cityRev = 0;
   const cityChanged = () => { shadows.invalidate(); roofs.changed = true; cityRev++; };
-  const city = new OsmCity({ maps, camera, px: W.bpx, near: W.bNear, far: W.bFar, fine: W.bFine, least: W.bLeast, shadows: tier.cascades.length > 0, jobs: W.jobs, perFrame: () => perFrame, onChange: cityChanged });
-  const groundGeo = (lat, lon) => { const e = terrain.elevation(lat, lon); return { elev: airports.at(lat, lon) ?? e.elev, z: e.z }; };
-  city.groundAt = groundGeo;
+  const city = new OsmCity({ maps, camera, renderer, px: W.bpx, far: W.bFar, full: W.bFine, kit: W.bKit, skin: W.bSkin, aniso: tier.aniso, shadows: tier.cascades.length > 0, fill: Q.get('fill') !== '0', sky: W.bSky || 0, most: W.bMB, jobs: W.jobs, perFrame: () => perFrame, onChange: cityChanged }); city.start();
+  const groundGeo = (lat, lon) => { const e = terrain.elevation(lat, lon); return { elev: airports.at(lat, lon) ?? levelled(lat, lon, e.elev), z: e.z }; };
+  city.groundAt = groundGeo; if (land) { land.scene.add(city.madeUp); city.onMade = () => { land.dirty = true; }; }          // (no tree stands in a building that was filled in)
   if (Q.get('buildings') !== '0') scene.add(city.group);
   const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), g1 = {};
   const groundY = (x, z) => terrain.heightAt(x, z);
@@ -299,9 +306,9 @@ async function boot() {
     // a runway's own surface where there is one; elsewhere the ground model, shaped as the drawn ground is
     ground(x, z) {
       const g = worldToGeo(v1.set(x, 0, z), g1), on = airports.at(g.lat, g.lon);
-      if (on != null) return { y: geoToWorld(g.lat, g.lon, on, v2).y, water: false };
+      if (on != null) return { y: geoToWorld(g.lat, g.lon, on, v2).y, water: false, paved: true };
       const e = terrain.elevation(g.lat, g.lon);
-      return { y: geoToWorld(g.lat, g.lon, airports.flatten(g.lat, g.lon, e.elev), v2).y, water: e.water };
+      return { y: geoToWorld(g.lat, g.lon, ground(g.lat, g.lon, e.elev), v2).y, water: e.water, paved: false };
     },
     roof(x, y, z) { return roofs.top(x, z); },
   };
@@ -347,7 +354,7 @@ async function boot() {
   // 'title' | 'film' | 'globe' | 'dive' (the place is loading) | 'arrive' | 'fly'
   let paused = false, units = store.get('units', 'm'), hintAt = 0, crashT = 0, clock = 0, flown = false;
   const applyDetail = () => {
-    city.detail = gov.detail; city.reach = W.bFar * gov.reach; city.near = W.bNear * Math.sqrt(gov.reach); terrain.maskNear = Math.min(city.reach, 9000);
+    city.detail = gov.detail; city.reach = W.bFar * gov.reach; city.kitReach = W.bKit * gov.reach; terrain.maskNear = Math.min(city.reach, 9000);
     terrain.errPx = tier.terrPx * gov.detail;
     shadows.setOn(gov.sun, gov.near);
   };
@@ -377,7 +384,7 @@ async function boot() {
     return probe;
   };
 
-  const globe = new Globe(renderer, { clouds: W.cloudZ, nightZ: W.nightZ });
+  const globe = new Globe(renderer, { clouds: W.cloudZ, nightZ: W.nightZ, grade: ORDER.indexOf(tierName) });
   // The photographs changed source (net.js): Esri stopped answering and the free mosaic stands in, or Esri is back. The
   // credit line names the one in use and the globe asks again for what it did not get; when Esri is back the ground
   // also asks again for what the stand-in gave it (lost tiles it asks again for by itself, and so does the map).
@@ -387,7 +394,8 @@ async function boot() {
   const resize = () => {
     const w = view.clientWidth || innerWidth || 1280, h = view.clientHeight || innerHeight || 720;
     const cap = Q.has('dpr') ? +Q.get('dpr') : Math.min(tier.dpr, Math.sqrt(tier.pixels / (w * h)));
-    const k = mode === 'fly' || mode === 'arrive' ? gov.scale : Math.sqrt(gov.scale) * (mode === 'title' || mode === 'film' ? STAGE.k : 1);
+    // (what the governor learnt in flight says little about the hangar, which has a watcher of its own: a strong card draws it at full size)
+    const k = mode === 'fly' || mode === 'arrive' ? gov.scale : mode === 'title' || mode === 'film' ? STAGE.k * (tierName === 'high' ? 1 : Math.sqrt(gov.scale)) : Math.sqrt(gov.scale);
     renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio || 1, cap) * k));
     renderer.setSize(w, h, false);
     renderer.getDrawingBufferSize(size); clouds.setSize(size.x, size.y);
@@ -397,6 +405,7 @@ async function boot() {
   applyTime(); refreshEnv();
 
   /* ---------------------------------------------------------------- drawing */
+  const iris = { v: 1, t: 0 };
   let camAlt = 0, drawN = 0; const upAt = new THREE.Vector3(0, 1, 0);
   function drawWorld(nearJet, expo) {
     directBeam(flight, jet, ATMO.night);
@@ -409,15 +418,23 @@ async function boot() {
     city.eyeHeight = Math.max(alt, 240);
     if (gov.every < 2 || drawN++ % gov.every === 0) city.update();
     bake.update(camera, gy);
+    if (rich) { land.update(camera, airports); taxi.update(camera, performance.now(), renderer.getPixelRatio()); waves.update(clock, flight.wind); }
+    if (trees) { trees.prepare(); trees.update(camera, gy, clock, flight.wind, shadows.scale); }
     shadows.follow(jet.root.position); shadows.update(camera, gy);
     ATMO.uniforms.uTime.value = clock;
     camAlt = cp.y + (cp.x * cp.x + cp.z * cp.z) * 7.848e-8;
     const prev=ATMO.uniforms.uCamAlt.value;
     ATMO.uniforms.uCamAlt.value = camAlt;
     if(Math.abs(camAlt-prev)>4200&&Math.max(camAlt,prev)>5100)envDue=1;
+    if (relight(camAlt)) { shadows.tint(); applyLight(); if (!envDue && skySig() !== envSig) envDue = Math.max(performance.now() + 300, envAt + 4000); }
+    drawAir(renderer, airLight);
     if (envDue && performance.now() > envDue) refreshEnv();
     clouds.render(camera, camAlt, upAt.set(cp.x, cp.y + 6371000, cp.z).normalize());
-    renderer.toneMappingExposure = expo;
+    // a camera closes a little when the sun is in the picture, and opens again when it is not: in about half a second, as they do
+    { const e = camera.matrixWorld.elements, d = ATMO.uniforms.uSunDir.value, a = Math.acos(clamp(-(e[8] * d.x + e[9] * d.y + e[10] * d.z), -1, 1));
+      const want = 1 / (1 + 0.6 * Math.exp(-((a / 0.65) ** 2)) * Math.min(ATMO.sunLight, 1) * (1 - ATMO.uniforms.uGrey.value)), t = performance.now(), k = 1 - Math.exp(-Math.min(t - iris.t, 100) / 350);
+      iris.v += (want - iris.v) * (t - iris.t > 1500 ? 1 : k); iris.t = t; expo *= iris.v; }
+    renderer.toneMappingExposure = expo; ATMO.uniforms.uToe.value = 0.75 * (1 - ATMO.night);
     camera.layers.set(0);
     renderer.render(scene, camera);
     if (jet.root.parent === scene && jet.root.visible) {
@@ -479,17 +496,21 @@ async function boot() {
       renderer.shadowMap.autoUpdate=shadow; hangar.airfield.field.visible=real;
     }
   }
-  function drawStage(expo, still = false) {
-    ATMO.uniforms.uCloudOn.value = 0; ATMO.uniforms.uShadeOn.value = 0;        // no weather indoors
-    stageEnv(false);
+  // still: the title. There the whole aircraft is in focus (span: from its middle to its farthest end) and only what lies well behind it softens
+  // (indoors the sun has the colour the hangar gives it, not the one it had below the last flight: put back afterwards, as flying works it out only when the height changes)
+  const sunLow = new THREE.Vector4();
+  function drawStage(expo, still) { const u = ATMO.uniforms.uSunLow.value; sunLow.copy(u); u.set(1, 1, 1, 0); try { stagePicture(expo, still); } finally { u.copy(sunLow); } }
+  function stagePicture(expo, still = false) {
+    const span = Math.max(-PLANES[plane].nose, PLANES[plane].wide * .5) * 1.15;
+    ATMO.uniforms.uCloudOn.value = 0; ATMO.uniforms.uShadeOn.value = 0; ATMO.uniforms.uToe.value = 0;        // no weather indoors
+    hangar.track(PLANES); stageEnv(false);
     hangar.reflection.draw(hangar,still,!STAGE.lite && STAGE.k >= .75 && expo>.005);
     if (still && hangar.env === STAGE.env && STAGE.hold-- > 0) renderer.shadowMap.autoUpdate = false; else { STAGE.env = hangar.env; STAGE.hold = 30; }
     renderer.toneMappingExposure = expo;
-    const useLens=optics && !STAGE.lite && STAGE.k>=.99 && !renderer.getScissorTest();
-    if (useLens) optics.draw(hangar);
+    if (optics) optics.draw(hangar, { plain: STAGE.lite || STAGE.k < .99, keep: still ? [1e3, span, .06] : null });
     else renderer.render(hangar.scene, hangar.camera);
     if (plane==='pulqui' && !still && expo>.008 && hangar.camera.position.z>jet.root.position.z+3.5) {
-      const depth=useLens && optics.size.x*optics.size.y<=4350000 ? optics.rt.depthTexture : null;
+      const depth=optics ? optics.rt.depthTexture : null;
       fx.drawNene(renderer,hangar.camera,jet,.08,depth);
     }
     renderer.shadowMap.autoUpdate = true;
@@ -528,7 +549,9 @@ async function boot() {
       SW.asked = true; SW.built = false; SW.drawn = 0;
       stageModels(true); stageEnv(true);
       hangar.camera.position.set(-2.6, 1.2, -22.6); hangar.camera.lookAt(0, 1, 0.4); hangar.camera.fov = 44; hangar.camera.updateProjectionMatrix(); hangar.camera.updateMatrixWorld();
+      if (optics) renderer.setRenderTarget(optics.rt);       // built for the picture they are drawn into
       renderer.compileAsync(hangar.scene, hangar.camera).catch((e) => console.warn('precompile', e)).then(() => { SW.built = true; });
+      renderer.setRenderTarget(null);
     }
     if (SW.built && SW.drawn < 2 && film.t > FILM.dark - 0.42) {
       renderer.setViewport(0, 0, 96, 54); renderer.setScissor(0, 0, 96, 54); renderer.setScissorTest(true);
@@ -538,21 +561,11 @@ async function boot() {
   }
   const toStage = () => { if (!onStage()) { park(); stageModels(); fx.clear(); stageEnv(true); resize(); } };
   const toWorld = () => { if (flyLod === 'hi') requestFine(plane); if (jet.root.parent !== scene) { for (const P of Object.values(PLANES)) P.jet.root.parent?.remove(P.jet.root); scene.add(jet.root); jet.board(true); useLod(plane, flyLod); jet.setEnv(envRT.texture, 1.15); resize(); } };
-  // the globe as a place is picked from it: the night side lit as by a full moon, the clouds thinned so the ground reads
-  const PICK = { cloud: 0.55, night: 0.7, dim: 0.5, stars: 0.7, air: 1, glint: 0.8, flare: 0.5 };
+  // the globe as a place is picked from it: as the camera sees it, with moonlight on the night side. How far the clouds
+  // give way and the city lights fade as the view comes in is the globe's own business (globe.js, render).
+  const PICK = { cloud: 1, night: 0.9, dim: 0.6, find: 1, stars: 0.8, air: 1, glint: 1, flare: 0.7 };
   const pickLook = { ...PICK };
-  function drawGlobe(expo = 1) {
-    renderer.getSize(size);
-    // close in, the clouds are let go altogether
-    pickLook.cloud = PICK.cloud * clamp((globe.view.dist - 1.12) / 0.9, 0, 1);
-    // And the city lights: they are a picture made to be seen from orbit (20 km to a dot). From under 2,000 km the
-    // dots show as blocks, and from a few hundred one city's glow fills the screen and nothing of the place can be
-    // read (a place found by the search is looked at from 10 to 40 km). So by night the lights give way to the
-    // moonlit map as the view comes in.
-    const near = 1 - clamp((globe.altKm - 600) / 1800, 0, 1);
-    pickLook.night = PICK.night * (1 - near); pickLook.dim = PICK.dim + (0.92 - PICK.dim) * near;
-    globe.render(size.x, size.y, pickLook, expo);
-  }
+  function drawGlobe(expo = 1) { renderer.getSize(size); globe.render(size.x, size.y, pickLook, expo); }
 
   /* ---------------------------------------------------------------- read-outs */
   const tape = $('tape'), PX = 3.6;
@@ -604,7 +617,7 @@ async function boot() {
           (touch ? ' · Menu › Cockpit controls' : ' · K for cockpit controls');
     }
     if (now - wxAt > 1500) { wxAt = now; wxEl.innerHTML = (weather.mode === 'live' ? '<b>LIVE</b>' : '') + weather.line(units); }
-    const stall = flight.stall > 0.3 && !flight.onGround, low = !flight.onGround && over < 45 && vs < -4;
+    const stall = flight.stall > 0.3 && !flight.onGround, low = !flight.onGround && over < Math.max(45, -(flight.spec.pullUpS || 0) * vs) && vs < -4;      // (a heavy one needs the word earlier: so many seconds before the ground)
     el.alert.textContent = stall ? 'STALL' : 'PULL UP'; el.alert.classList.toggle('on', stall || low);
   }
   const setHud = (k) => { app.style.setProperty('--hud', k.toFixed(3)); $('top').classList.toggle('off', k < 0.5); $('mini').classList.toggle('off', k < 0.5); };
@@ -617,7 +630,7 @@ async function boot() {
   function whereNow(now, force = false) {
     if (!force && now - hereAt < 900) return; hereAt = now;
     worldToGeo(flight.pos, here);
-    ATMO.lat = here.lat; ATMO.lon = here.lon;
+    ATMO.lat = here.lat; ATMO.lon = here.lon; dryness(here.lat, here.lon); if (trees && flight.pos.y > 7000) climate(here.lat, here.lon);      // (other kinds of tree only while none can be seen)
     // the sun: where it really is there now (again every few seconds), or wherever the clock in the menu was put
     if (now - sunAt > 12000 || force) { sunAt = now; if (timeMode === 'live') { const t = localNow(here.lon); setTime(t.hour, t.day); } else setTime(ATMO.hour); applyTime(!force); showHour(); }
     // the weather sits on the ground here, not on the sea: the mean height of the ground some kilometres round
@@ -646,8 +659,9 @@ async function boot() {
     flight.pos.applyMatrix4(M); flight.vel.applyQuaternion(_q); flight.quat.premultiply(_q);
     camera.position.applyMatrix4(M); camera.quaternion.premultiply(_q); rig.q.premultiply(_q); rig.spot.applyMatrix4(M);
     jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat);
-    terrain.rebase(); city.rebase(); airports.rebase(); bake.reset(); roofs.map = null; roofs.at = -1e9;
+    terrain.rebase(); city.rebase(); airports.rebase(); land?.rebase(); trees?.rebase(); taxi?.rebase(); bake.reset(); roofs.map = null; roofs.at = -1e9;
     const dx = flight.pos.x - _old.x, dz = flight.pos.z - _old.z, S = ATMO.uniforms.uShift.value;
+    for (const k of ['uGroundA', 'uGroundB']) { const v = ATMO.uniforms[k].value; v.x += dx; v.y += dz; }          // the pictures of the ground still show where we were until they are redrawn, later in this frame
     weather.rebase(dx, dz); clouds.rebase(M); fx.rebase(M); camPrev.x += dx; camPrev.z += dz; mini.rebase(flight.pos);
     S.x -= dx; S.y -= dz; if (Math.abs(S.x) > 65536) S.x -= Math.sign(S.x) * 131072; if (Math.abs(S.y) > 65536) S.y -= Math.sign(S.y) * 131072;
     shadows.invalidate(); stats.rebases++;
@@ -656,14 +670,14 @@ async function boot() {
 
   /* ---------------------------------------------------------------- flying, crashing, starting again */
   const by = (pad, thumb, keys) => (input.device === 'pad' ? pad : input.device === 'touch' || (touch && input.device !== 'keys') ? thumb : keys);
-  const pullAt = () => flight.spec.pullAt || 130;         // km/h
-  const POWER = () => by(`Hold <b>RT</b> for power (<b>LT</b> takes it off). Pull the stick back at <b>${pullAt()} km/h</b>. The stick steers, <b>A</b> brakes.`, `Push the <b>right lever</b> up to roll. Pull back on the left thumb at <b>${pullAt()} km/h</b>.`, `Hold <b>R</b> for power (<b>F</b> takes it off). Pull back (<b>S</b>) at <b>${pullAt()} km/h</b>. <b>A D</b> steer, <b>Space</b> brakes.`);
+  const pullAt = () => Math.round(flight.pullSpeed() * 3.6);         // km/h
+  const POWER = () => by(`Hold <b>RT</b> for power (<b>LT</b> takes it off). Pull the stick back at <b>${pullAt()} km/h</b>. ${flight.assist === 'real' ? 'The <b>bumpers</b> steer' : 'The stick steers'}, <b>A</b> brakes.`, `Push the <b>right lever</b> up to roll. Pull back on the left thumb at <b>${pullAt()} km/h</b>.`, `Hold <b>R</b> for power (<b>F</b> takes it off). Pull back (<b>S</b>) at <b>${pullAt()} km/h</b>. <b>${flight.assist === 'real' ? 'Q E' : 'A D'}</b> steer, <b>Space</b> brakes.`);
   const FLYING = () => by('<b>Left stick</b> flies · <b>RT</b> more power, <b>LT</b> less · <b>A</b> brake · <b>Y</b> view · <b>right stick</b> looks', '<b>Left thumb</b> flies · <b>right lever</b> is power · drag to look', '<b>A D</b> bank · <b>S</b> nose up, <b>W</b> down · <b>R</b> more power, <b>F</b> less · <b>C</b> view'+' · <b>K</b> cockpit controls'+' · drag to look');
-  let rolled = true;
+  let rolled = true, pullSaid = 0;
   let flightAt = 0;          // when the stick was last handed over (the governor leaves the first seconds alone)
   function beginFlight() {
     flightAt = performance.now();
-    mode = 'fly'; flown = true; toWorld(); document.body.classList.add('flying'); document.body.classList.remove('film');
+    mode = 'fly'; flown = true; toWorld(); optics?.release(); document.body.classList.add('flying'); document.body.classList.remove('film');
     input.enabled = true; input.throttle = flight.input.throttle;
     setHud(1); setBars(0); $('skip').style.display = 'none'; $('warn').style.display = 'none';
     perFrame = tier.tilesPerFrame;
@@ -675,11 +689,15 @@ async function boot() {
   function events(now) {
     for (const e of flight.events) {
       if (e === 'touchdown') { const at = worldToGeo(flight.pos, g1); fx.touchdown(Math.hypot(flight.vel.x, flight.vel.z), airports.at(at.lat, at.lon) != null); sound.hit('touch'); input.buzz(0.7, 110); mini.mark('touchdown'); hint('Down. <b>Brake</b> to stop, or power up and go again.', 5); }
-      else if (e === 'liftoff') hint(by('Airborne. <b>RT</b> is more power, <b>LT</b> less.', 'Airborne.', 'Airborne. <b>R</b> is more power, <b>F</b> less.'), 6);
+      else if (e === 'liftoff') hint(flight.assist === 'real' ? by('Airborne. Ease the stick home: it climbs on by itself.', 'Airborne. Ease off: it climbs on by itself.', 'Airborne. Let go of <b>S</b>: it climbs on by itself.') : by('Airborne. <b>RT</b> is more power, <b>LT</b> less.', 'Airborne.', 'Airborne. <b>R</b> is more power, <b>F</b> less.'), 6);
       else if (e.startsWith('crash')) { sound.hit('crash'); input.buzz(1, 280); mini.mark('crash'); crashT = now; $('fade').classList.add('on'); }
     }
     flight.events.length = 0;
-    if (flight.onGround && !rolled && flight.V > pullAt() / 3.6) { rolled = true; hint(by('<b>Pull the stick back</b> now.', '<b>Pull back</b> now.', '<b>Pull back</b> now (S).'), 4); }
+    // said once, and again if it is still rolling with the power up and nobody pulls
+    const left = flight.onGround && worldToGeo(flight.pos, g1) ? airports.ahead(g1.lat, g1.lon, flight.heading) : Infinity;
+    if (flight.pullNow(left) && (!rolled || (now > pullSaid + 6000 && input.throttle > 0.45 && input.pitch < 0.1 && !input.brake))) {
+      rolled = true; pullSaid = now; const till = flight.assist === 'real' ? ' until it flies, then let go' : ''; hint(by(`<b>Pull the stick back</b> now${till}.`, `<b>Pull back</b> now${till}.`, `<b>Pull back</b> now (S)${till}.`), 4);
+    }
     if (flight.crashed && now - crashT > 1300) { aloft(260, 190); $('fade').classList.remove('on'); hint('Back in the air.', 3); }
   }
   // back in the air where it is: `back` metres behind, `up` metres over whatever is highest there, pointing the same way
@@ -688,7 +706,7 @@ async function boot() {
     let top = Math.max(world.ground(x, z).y, Number.isFinite(roofs.top(x, z)) ? roofs.top(x, z) : -1e9, back ? flight.pos.y : -1e9);
     for (let d = 300; d <= 3600; d += 300) top = Math.max(top, world.ground(x + Math.sin(h) * d, z - Math.cos(h) * d).y);       // and clear of the hill ahead
     flight.place({ x, y: top + up, z, heading: flight.heading, speed: flight.spec.airStart ?? 90, throttle: 0.66 });
-    input.throttle = 0.66; rig.snap(); roofs.map = null; roofs.at = -1e9;
+    input.throttle = 0.66; rig.snap(); roofs.map = null; roofs.at = -1e9; $('fade').classList.remove('on');
   }
 
   /* ---------------------------------------------------------------- which aircraft */
@@ -752,10 +770,12 @@ async function boot() {
     globe.setSun(now);
   }
   function openGlobe(first = false) {
+    $('fade').classList.remove('on');           // a crash may just have blacked the picture out
     if (mode === 'fly') { setPaused(false); const g = worldToGeo(flight.pos, g1); globe.jumpTo(g.lat, g.lon, 1.6); globe.flyTo(g.lat, g.lon, 0.35); }
-    mode = 'globe'; input.enabled = false; setHud(0); setBars(0); sound.suspend?.(false);
+    mode = 'globe'; input.enabled = false; setHud(0); setBars(0); sound.suspend(false); sound.still();
     document.body.classList.remove('flying', 'film'); $('skip').style.display = 'none'; $('title').style.display = 'none';
-    lightGlobe(flown && !first ? here.lon : home().lon); picker.open(flown && !first);
+    if (shown < 2) { shown = 2; $('poster').style.display = 'none'; document.body.classList.add('live'); BOOT.live = performance.now(); }       // opened before the hangar was ever drawn: its still picture must not stand behind the globe
+    lightGlobe(flown && !first ? here.lon : home().zone ?? home().lon); picker.open(flown && !first);
     $('gCinema').checked = !flown && !reducedMotion.matches && Q.get('film') !== '0';
     $('gHangar').hidden = flown && !first;
     resize();
@@ -769,6 +789,7 @@ async function boot() {
     terrain.rebase(); terrain.rootAt = ''; terrain.setRoots(lat, lon);
     city.clear(); for (const id of [...airports.active.keys()]) airports.lift(id); airports.at0.lat = 1e9;
     bake.reset(); roofs.map = null; roofs.at = -1e9; ATMO.uniforms.uShift.value.set(0, 0); camHad = false;
+    if (rich) land.clear(); if (trees) { trees.rebase(); climate(lat, lon); } dryness(lat, lon);
     weather.pos.lat = lat; weather.pos.lon = lon; weather.mapC.set(0, 0); weather.data = null; weather.nextTry = 0; weather._since = 9;
     ATMO.lat = lat; ATMO.lon = lon; sunAt = 0;
     if (timeMode === 'live') { const t = localNow(lon); setTime(t.hour, t.day); } else setTime(ATMO.hour);
@@ -776,10 +797,10 @@ async function boot() {
   }
   // dest: { name, lat, lon, airport (lined up on its runway) | alt, hdg (in the air) }
   function goTo(dest) {
-    lastDeparture = dest;
-    picker.close(); sound.unlock(); $('title').style.display = 'none'; hangar.camera.clearViewOffset();
+    lastDeparture = dest; FINE.quiet = 0;
+    picker.close(); soundOn(); $('title').style.display = 'none'; hangar.camera.clearViewOffset();
     if (mode === 'fly') setPaused(false);
-    mode = 'dive'; input.enabled = false; setHud(0); document.body.classList.remove('flying');
+    mode = 'dive'; input.enabled = false; setHud(0); document.body.classList.remove('flying'); sound.still();
     dive = { dest, t: 0, peak: 1, stage: 'load', at: null };
     warmFlightModels();
     $('diveName').textContent = dest.name || 'Somewhere on Earth'; $('diveNote').textContent = 'Building the ground'; $('dive').classList.add('on'); $('dive').style.setProperty('--k', '0.04');
@@ -811,7 +832,7 @@ async function boot() {
       }
       if (d.at && (d.t - (d.begun ?? -9) > 0.35)) { d.begun = d.t; arrival.begin(d.at); }
       if (d.at) arrival.firstView(camera);
-      loadWorld(); groundY(camera.position.x, camera.position.z);
+      loadWorld(); groundY(camera.position.x, camera.position.z); if (rich) land.update(camera, airports); trees?.prepare();
       const ground = zHere >= 13 && terrain.lastZoom >= 13 && terrain.stats.blurred === 0, most = city.pending <= 3 || d.t > 5;
       if (d.at && d.t > 2.2 && ((ground && most) || d.t > 11)) {
         toWorld(); jet.root.visible = true;
@@ -831,6 +852,7 @@ async function boot() {
         // made ready sooner) on the graphics card; the next ones its shadow maps and the rain. None of that is then
         // left for the first frames that are seen.
         clouds.prime(); arrival.at(0, 0); falling(0, 0.7); drawWorld(0.3, 0.0001);
+        jet.light(renderer, ATMO, flight);          // (after the draw: it copies the picture of this place's ground, which the draw has just made)
         if ((d.drawn = (d.drawn || 0) + 1) < 4) return;
         mode = 'arrive'; setBars(1); $('dive').classList.remove('on'); document.body.classList.add('film'); $('skip').style.display = Q.has('test') ? 'none' : 'block';
         input.ui = { accept: () => arrival.skip(), back: () => arrival.skip(), start: () => arrival.skip() };
@@ -845,7 +867,7 @@ async function boot() {
   const menu = $('menu');
   const setPaused = (on) => {
     if (mode !== 'fly') return;
-    paused = on; menu.classList.toggle('on', on); sound.suspend(on);
+    paused = on; menu.classList.toggle('on', on); sound.suspend(on); if (on) $('fade').classList.remove('on');
     input.ui = on ? menuUI : null; if (on && input.device === 'pad') menuNav.open($('mResume')); else menuNav.close();
     if (on) { gfxUI(); wxUI(); const ap = airports.ready ? airports.near(here.lat, here.lon, 250)[0] : null;
       $('mRunway').textContent = ap ? `Take off from ${ap.a.name} (${km(ap.d * 1000)})` : 'No runway near here'; $('mRunway').disabled = !ap; $('mRunway')._a = ap?.a;
@@ -897,7 +919,7 @@ async function boot() {
     add('live', 'Live: as it is there now'); for (const k of MENU) add(k, CONDITIONS[k].name); }
   wxUI = () => { mark($('wxOpts'), (b) => b.dataset.w === (weather.mode === 'live' ? 'live' : weather.key)); $('wxSrc').textContent = (weather.mode === 'live' ? weather.line(units) + '. ' : '') + weather.source(); };
   const assistUI = () => mark($('assist'), (b) => b.dataset.a === flight.assist);
-  $('assist').querySelectorAll('.opt').forEach((b) => { b.onclick = () => { flight.assist = b.dataset.a; flight.gammaT = flight.pitch; store.set('assist', flight.assist); assistUI(); }; });
+  $('assist').querySelectorAll('.opt').forEach((b) => { b.onclick = () => { flight.setAssist(b.dataset.a); store.set('assist', flight.assist); assistUI(); }; });
   const respUI = () => mark($('resp'), (b) => b.dataset.r === input.response);
   $('resp').querySelectorAll('.opt').forEach((b) => { b.onclick = () => { input.response = b.dataset.r; store.set('response', input.response); respUI(); }; });
   const padUI = () => {
@@ -976,14 +998,21 @@ async function boot() {
   input.on.look = (dx, dy) => { if (mode === 'fly' && !paused) rig.drag(dx, dy); };
   input.on.zoom = (k) => { if (mode === 'fly' && !paused && rig.mode === 'chase') rig.zoom(k); };
   addEventListener('keydown', (e) => { if (e.code === 'KeyG' && mode === 'fly' && !paused && !e.repeat) openGlobe(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'fly' && !Q.has('test')) setPaused(true); });
+  // Nothing is heard from a page nobody sees (a phone in the pocket, a tab behind). Some phones wake a sound only within a tap, so the next tap tries again.
+  const hush = () => document.hidden || paused || (inspection.open && mode === 'fly');
+  document.addEventListener('visibilitychange', () => {
+    if (Q.has('test')) return;
+    if (document.hidden && mode === 'fly') setPaused(true);
+    sound.suspend(hush());
+  });
+  addEventListener('pointerdown', () => { if (sound.ctx && sound.ctx.state !== 'running' && !hush()) sound.suspend(false); }, true);
 
   /* ---------------------------------------------------------------- title and film */
   const startBtn = $('start');
   const inspection = $('inspection'), booth = inspection.querySelector('iframe');
   const bench = {sr71:BOOT.studio?.plant||new Blackbird(),ad1:new JetPlant('ad1'),katy:new JetPlant('katy')};
-  const inspectURL = (airborne,view='cutaway') => (plane==='sr71'?blackbirdURL(Q,airborne,view):plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=pu50':
-    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=blackbird61'+(Q.has('test')?'&test=1':'')+
+  const inspectURL = (airborne,view='cutaway') => (plane==='sr71'?blackbirdURL(Q,airborne,view):plane==='pulqui'?'./assets/pulqui/Pulqui-II.html?view='+view+'&setting=hangar&v=wf23':
+    './assets/inspect/index.html?plane='+plane+'&view='+(airborne?'cockpit':view)+'&v=wf23'+(Q.has('test')?'&test=1':'')+
     (!airborne&&plane==='ad1'&&view==='cutaway'&&['pivot','fairing'].includes(Q.get('focus'))?'&focus='+Q.get('focus'):''))+
     (tierName==='phone'||tierName==='low'||GFX.software?'&quality=lite':'');
   const previewed=new Set();
@@ -1002,6 +1031,8 @@ async function boot() {
     const name=PLANES[plane].name;
     if(airborne){
       input.enabled=false;input.keys.clear();flight.input.brake=0;sound.suspend(true);
+      // held, the surfaces, the nose wheel and the wheels follow the cockpit's own levers again; flying on sets these anew
+      if(flight.plant){flight.plant.surf=null;flight.plant.air.steer=flight.plant.air.groundSpeed=undefined}
     }
     inspection.setAttribute('aria-label',name+' interactive inspection');
     inspection.querySelector('span').textContent='WORLD FLIGHT   /   '+name.toUpperCase()+(airborne?'   ·   FLIGHT HELD':'');
@@ -1066,7 +1097,14 @@ async function boot() {
   }
   setHud(0);
   // the view the film comes down to: the part of the world the visitor's own clock says they are in
-  const home = () => premiere ? { lat: premiere.lat, lon: premiere.lon, dist: 1.8, dim: PICK.dim, cloud: PICK.cloud } : ({ lat: 24, lon: clamp(-new Date().getTimezoneOffset() / 4, -170, 170), dist: 3.35, dim: PICK.dim, cloud: PICK.cloud });
+  // The globe opens on the visitor's own part of the world, by the clock of their computer, with the sun where it is at that
+  // hour. At night it is turned towards the day, by 50 degrees at most: home stays in view, its lights on, with the
+  // edge of the day beside it, where straight over home there would be a dark disc.
+  function home() {
+    if (premiere) return { lat: premiere.lat, lon: premiere.lon, dist: 1.8, dim: PICK.dim, cloud: PICK.cloud };
+    const lon = clamp(-new Date().getTimezoneOffset() / 4, -170, 170), sun = subsolar(new Date(Date.now() + (timeMode === 'set' ? (ATMO.hour - localNow(lon).hour) * 3600000 : 0))), off = ((sun.lon - lon + 540) % 360) - 180;
+    const turn = Math.sign(off) * clamp(Math.abs(off) - 62, 0, 50); return { lat: 24, lon: ((lon + turn + 540) % 360) - 180, zone: lon, dist: 3.35, dim: PICK.dim, cloud: PICK.cloud };
+  }
   const film = new Film({ hangar, globe, planes: PLANES, sound, hero: () => plane, home });
   // Request only the chosen set of internals, after Start. The regular
   // hangar and the cutaway share one WebGL context and one lens target.
@@ -1092,9 +1130,7 @@ async function boot() {
         const k=o.material.uuid+(o.isInstancedMesh?'-batch':'');
         if(!seen.has(k)){surfaces.push(o);seen.add(k)}
       });
-      const lens=throughLens&&!STAGE.lite&&STAGE.k>=.99;
-      const targets=[lens?optics.rt:null];
-      if(!lens&&!STAGE.lite&&hangar.reflection.allow)targets.push(hangar.reflection.tex);
+      const targets=[optics?optics.rt:null];
       for(const target of targets)for(let i=0;i<surfaces.length&&!signal.aborted;i+=3){
         const slice=surfaces.slice(i,i+3);
         await prepareRoom(target,visit=>slice.forEach(o=>visit(o)));
@@ -1119,7 +1155,7 @@ async function boot() {
     const P=PLANES[id];
     const source=()=>stageLod==='hi'&&P.jet.models[P.key('hi')]||P.jet.active;
     prepareDeparture(P,signal).catch(e=>{if(!signal.aborted)console.warn('Rollout warm-up',e)});
-    import('./lab/cinema.js?v=blackbird61').then(async({screen})=>{
+    import('./lab/cinema.js').then(async({screen})=>{
       if(signal.aborted)return;
       const reel=await screen({id,renderer,source,hangar,marks:film.marks,signal,
         optics:optics&&!STAGE.lite?optics:null,
@@ -1145,19 +1181,26 @@ async function boot() {
     mode = 'title'; flown = false; input.enabled = false; input.keys.clear();
     premiere = null; warmedFor = null; captionFilm(null);
     globe.rest(); picker.close(); setHud(0); setBars(0); hangar.showEngine(false);
-    hangar.setDoor(0); hangar.setLamps(4);
+    hangar.morning();
     stageModels(); park(); fx.clear(); stageEnv(true); resize();
     document.body.classList.remove('film','flying'); $('title').style.display = '';
     $('title').classList.remove('off'); $('skip').style.display = 'none';
     $('warn').style.display = 'none'; $('fade').classList.remove('on');
     firstTitleFrame = true; titleP.splice(0,3,...TITLE[plane].pos); titleL.splice(0,3,...TITLE[plane].look);
-    sound.update({spool:0,where:'hangar',speed:0,dist:200,gain:0});sound.music?.(0,.2);
+    sound.still();sound.music?.(0,.2);
     input.ui=titleInput; if (input.device === 'pad') titleNav.open(startBtn);
     chips(); startBtn.focus({preventScroll:true});
   }
   $('gHangar').onclick = $('mHangar').onclick = backToHangar;
+  // The first sound a browser makes starts a service of its own, and `new AudioContext` waits for it: a second or more, in
+  // which nothing moves. So the service is woken while the hangar stands idle (asking for the list of sound devices does it;
+  // the answer is not used), and a click that comes before it is up does not wait: the sound joins a moment later.
+  let heard = false, hearing = null;
+  const hear = () => hearing ||= Promise.resolve(navigator.mediaDevices?.enumerateDevices?.()).catch(() => {}).then(() => new Promise((r) => setTimeout(r, 1200))).then(() => { heard = true; });       // (it answers a little before it is quite awake)
+  // (only where the browser is of Chrome's family, which lets sound begin after a click: Safari wants it begun within the click)
+  const soundOn = () => { if (heard || sound.ctx || !navigator.userAgentData) sound.unlock(); else hear().then(() => sound.unlock()); };
   function leaveTitle() {
-    sound.unlock();
+    soundOn();
     if (touch && !Q.has('test')) {
       try { const p = app.requestFullscreen?.({ navigationUI: 'hide' }); p?.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch { /* not allowed here */ }
       try { navigator.wakeLock?.request('screen').catch(() => {}); } catch { /* not supported */ }
@@ -1194,7 +1237,7 @@ async function boot() {
     if (mode === 'fly') setPaused(false);
     leaveTitle(); picker.close();
     input.enabled = false; setHud(0); document.body.classList.remove('flying'); document.body.classList.add('film');
-    lightGlobe(home().lon);
+    lightGlobe(home().zone ?? home().lon);
     // Respect motion preferences on entry. A checked film option or Replay
     // is an explicit request to watch, even after arriving via a direct link.
     if (!requested && (Q.get('film') === '0' || (reducedMotion.matches && !Q.has('film')))) { finishFilm(); return; }
@@ -1203,6 +1246,7 @@ async function boot() {
   }
   function toGlobe(useLink = false) {
     if (inspection.open) return;
+    FINE.quiet = performance.now() + 4000;       // (the aircraft's shaders wait while the globe opens: finish.js)
     leaveTitle();
     const H = home(); globe.jumpTo(H.lat, H.lon, H.dist); Object.assign(pickLook, PICK);
     openGlobe(true);
@@ -1215,6 +1259,7 @@ async function boot() {
     };
     if (Q.get('apt')) airports.load().then(direct); else direct();
   }
+  for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(e, () => { if (mode === 'globe') FINE.quiet = Math.max(FINE.quiet || 0, performance.now() + 1500); }, { passive: true, capture: true });
   const titleInput = input.ui = { move: (dx, dy) => titleNav.move(dx, dy), accept: () => { if (titleNav.at) titleNav.accept(); else if (!startBtn.disabled) startFilm(); }, start: () => { if (!startBtn.disabled) startFilm(); }, alt: () => toGlobe() };
   startBtn.onclick = () => { if (!startBtn.disabled) startFilm(); };
   $('start2').onclick = () => toGlobe();
@@ -1233,7 +1278,7 @@ async function boot() {
     sr71: { pos: [5.81,8.72,-32.54], look: [23.12,2.32,-6.31] },
     pulqui: { pos: [-2.83, 3.89, -20.64], look: [0, 1.49, -4.14] },
     ad1: { pos: [-21.7, 2.98, -4.31], look: [-9.73, 1.04, 8.68] },
-    katy: { pos: [17.82, 2.56, -5.9], look: [10.42, 1.26, 5.28] },
+    katy: { pos: [6.55, 2.45, -5.6], look: [10.75, 1.22, 5.25] },          // from the side the morning sun is on
   };
   const titleP = [...TITLE[plane].pos], titleL = [...TITLE[plane].look];
   let firstTitleFrame = true;
@@ -1244,7 +1289,8 @@ async function boot() {
     input.update(dt);
     if (!flying) clouds.idle();          // the clouds' noise and first draw, done while no flight is on screen
     if (mode === 'title') {
-      if (frames % 24 === 0) { renderer.getSize(size); film.ahead(frames % 48 ? 6.4 : 1.0, size.y); }       // the film's first shot, ready before START is pressed
+      if (frames % 24 === 0) { const H = home(); lightGlobe(H.zone ?? H.lon); globe.jumpTo(H.lat, H.lon, H.dist); globe.camera.aspect = cv.clientWidth / Math.max(cv.clientHeight, 1); globe.aim(); globe.refine(0, pickLook, false); }       // the globe as it opens, ready before it is asked for
+      globe.warm(drawGlobe);
       // a slow drift around the hangar, favouring the one that is picked
       const TV = TITLE[plane], kk = firstTitleFrame || reducedMotion.matches ? 1 : 1-Math.exp(-dt*2.65), c = hangar.camera;
       const pu = plane === 'pulqui', sr = plane === 'sr71', narrow = c.aspect < 1.17;
@@ -1276,21 +1322,21 @@ async function boot() {
       captionFilm(s);
       if (s.done) finishFilm();
     } else if (mode === 'globe') {
-      globe.update(dt); drawGlobe(1); renderer.getSize(size); picker.update(dt, size.x, size.y);
+      globe.update(dt); drawGlobe(1); renderer.getSize(size); picker.update(dt, size.x, size.y); sound.music(0.55, 0.8);
     } else if (mode === 'dive') {
       diving(dt);
     } else if (mode === 'deck') {
       deck.update(document.hidden&&!Q.has('test')?0:dt);
       drawWorld(.016, exposure);
     } else if (mode === 'arrive') {
-      const s = arrival.update(dt);
+      const s = arrival.update(dt); jet.light(renderer, ATMO, flight);
       setBars(s.bars); setHud(s.hud);
       fxStep(dt, { spool: flight.onGround ? 0.3 : 0.66, g: 1 });
       falling(dt, 0.7); drawWorld(s.near ?? 0.3, exposure * s.exposure); hud(now); whereNow(now);
       if (s.done) beginFlight();
     } else {
       if (!paused) {
-        const I = flight.input; I.roll = input.roll; I.pitch = input.pitch; I.yaw = input.yaw; I.throttle = input.throttle; I.brake = input.brake;
+        const I = flight.input; I.roll = input.roll; I.pitch = input.pitch; I.yaw = input.yaw; I.throttle = input.throttle; I.brake = input.brake; I.thumb = input.device === 'touch';
         const wasOn = flight.onGround, x0 = flight.pos.x, z0 = flight.pos.z;
         const oldGear=flight.gear;
         flight.step(dt);
@@ -1298,9 +1344,10 @@ async function boot() {
         if (!flight.onGround && !flight.crashed) flight.pos.y -= ((flight.pos.x * flight.vel.x + flight.pos.z * flight.vel.z) / 6371000) * dt;       // the Earth curving away under a level path
         if (flight.pos.x * flight.pos.x + flight.pos.z * flight.pos.z > REBASE * REBASE) rebase();
         mini.track(flight, dt);
-        jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat);
+        jet.root.position.copy(flight.pos); jet.root.quaternion.copy(flight.quat); jet.root.position.y -= flight.hang;
         jet.pose(dt, { flight, roll: input.roll, pitch: input.pitch, yaw: input.yaw, throttle: input.throttle, parked: 0, look: clamp(flight.bank * 0.9, -0.8, 0.8), sweep: flight.sweep, flap: flight.flap,
           wheel: flight.onGround || wasOn ? Math.hypot(flight.pos.x - x0, flight.pos.z - z0) : 0 });
+        jet.light(renderer, ATMO, flight);
         jet.uHeat.value = heatOf(flight.spool);
         if(flight.plant)instruments();
         events(now);
@@ -1336,9 +1383,7 @@ async function boot() {
   // The lens renders into a linear HDR target. Building an additional set
   // of direct-to-screen programs here can double the first visit's wait.
   renderer.getDrawingBufferSize(size);
-  const throughLens = optics && size.x * size.y <= 4350000;
-  const titlePasses = [prepareRoom(throughLens ? optics.rt : null)];
-  if (!throughLens && hangar.reflection.allow) titlePasses.push(prepareRoom(hangar.reflection.tex));
+  const titlePasses = [prepareRoom(optics ? optics.rt : null)];
   await Promise.race([Promise.all(titlePasses), new Promise(r => setTimeout(r, 12000))]);
   // The first frame can now be drawn. The globe and exhaust are prepared
   // behind the title, and the first cloud pass stays behind the arrival fade.
@@ -1351,7 +1396,7 @@ async function boot() {
   // Let the title draw before building any optional views. Separate tasks
   // leave room to click Inspect, change aircraft or skip the film.
   requestAnimationFrame(() => {
-    startedDone();
+    startedDone(); optics?.lens.warm();
     const target=Q.get('inspect');
     if (BOOT.studio?.launch) {
       if(plane!=='sr71')setPlane('sr71');
@@ -1360,14 +1405,15 @@ async function boot() {
     const idle = window.requestIdleCallback ? cb => requestIdleCallback(cb,{timeout:1600}) : cb => setTimeout(cb,50);
     idle(() => {
       if (inspection.open || mode!=='title') return;
-      renderer.compileAsync(globe.scene, globe.camera).catch(e => console.warn('precompile', e));
+      globe.prepare(); picker.ready();
+      hear();
       idle(() => { if (mode==='title' && !inspection.open) fx.warm(camera); });
     });
   });
 
   /* ---------------------------------------------------------------- console / test handle */
   window.__fly = {
-    THREE, renderer, scene, camera, hangar, optics, globe, picker, film, arrival, flight, deck, rig, fx, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, SRC, ATMO, get FILM(){return film.marks}, world, weather, clouds, precip, mini, stats, PLANES,
+    THREE, renderer, scene, camera, land, trees, hangar, optics, globe, picker, film, arrival, flight, deck, rig, fx, input, sound, terrain, city, maps, airports, roofs, shadows, gov, tier, tierName, GFX, NET, SRC, ATMO, get FILM(){return film.marks}, world, weather, clouds, precip, mini, stats, PLANES,
     get jet() { return jet; }, get mode() { return mode; }, get fps() { return fps; }, get plane() { return plane; }, get dive() { return dive; }, get stage() { return STAGE; }, get stageLod() { return stageLod; }, get here() { return here; },
     setPlane, goTo, openGlobe, toGlobe, startFilm, setHour, aloft, rebase, setPaused,
     // Set the title camera directly for the two boot posters.

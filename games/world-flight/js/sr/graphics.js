@@ -34,12 +34,13 @@ export function azimuth(c,a,r,s,color,w){
 // Paint each family at the same scale. Coordinates are in the 426-unit
 // plate frame, with 194 units inside the seal. The scale and pointer
 // both use the same f -> angle mapping (including offset-zero dials).
-export function dialFace(c,{text,units,range,digits=0,major=10,minor=5,arc=1.614,base=-.807,red,yellow,index,track,ratio=1,wrap=false},key){
+export function dialFace(c,{text,units,range,digits=0,major=10,minor=5,arc=1.614,base=-.807,red,yellow,index,track,ratio=1,wrap=false},key,lit=false){
   const ivory='#f6f2e6',oat='#dbd9cc';
   const alt=key==='alt',speed=key==='speed',clock=key==='clock',incidence=key==='alpha';
   const r=clock||alt?177:182;
   const small=['clock','egt','flow','rpm','oil','hyd','surf','cabin','fuel','heat','skin'].includes(key);
-  sphere(c,205,['climb','heat','cg'].includes(key)?'#262629':alt||speed?'#222226':'#17181b');
+  // (flat black paint gives back some light: against it the pointers' shadows and the shade of the rim can be seen)
+  sphere(c,205,lit?'#302f2e':['climb','heat','cg'].includes(key)?'#262629':alt||speed?'#222226':'#17181b');
   const a=t=>PI*(base+arc*t);
   const f=t=>mix(range[0],range[1],t)/ratio;
   if(incidence)c.translate(63,30);
@@ -105,10 +106,17 @@ export function dialFace(c,{text,units,range,digits=0,major=10,minor=5,arc=1.614
   if(key==='oil'||key==='hyd'||key==='surf')for(const v of [.27,.78])azimuth(c,a(v),188,165,'#d89969',5.8);
   if(key==='ramp')for(const s of sides)letter(c,s>0?'UP':'DN',s*31,111,16);
 }
+// The face lies a centimetre down a dark tube: its edge is in the shade of the rim, most of all under the top of it.
+export function rimShade(c){
+  const all=c.createRadialGradient(0,14,150,0,4,212);
+  all.addColorStop(0,'#00000000');all.addColorStop(.55,'#00000030');all.addColorStop(1,'#000000a8');
+  ring(c,0,0,212,all);
+}
 // All independent plates and dials share sheets. A sheet is static until
 // a live glass surface in it actually needs a new reading.
 export function sheet(b,name,cols,rows,res,kind='paper'){
-  const w=b.flight?Math.min(res,160):b.lite?Math.ceil(res*.625):res;
+  // In flight the panel is read from a pilot's distance: a dial is up to 300 points wide on a large screen.
+  const w=b.desk?(res===160?160:res<300?Math.round(res*1.35):Math.min(res,name==='Cockpit enamel wear'?256:res>600?640:336)):b.flight?Math.min(res,160):b.lite?Math.ceil(res*.625):res;
   const canvas=document.createElement('canvas');
   canvas.width=w*cols;canvas.height=rows*w;
   const c=canvas.getContext('2d');
@@ -116,7 +124,8 @@ export function sheet(b,name,cols,rows,res,kind='paper'){
   map.colorSpace=T.SRGBColorSpace;map.anisotropy=b.lite?2:8;
   const mat=new T.MeshStandardMaterial({map,color:0xf1f0ee,metalness:.133,roughness:.496,side:T.DoubleSide,emissiveMap:map,emissive:0xffdfba,emissiveIntensity:.03});
   mat.name=name;
-  if(kind==='letters'){mat.alphaTest=.379;mat.polygonOffset=true;mat.polygonOffsetFactor=-1.3;mat.polygonOffsetUnits=-2}
+  if(kind==='letters'&&b.desk)softLetters(mat);
+  else if(kind==='letters'){mat.alphaTest=.379;mat.polygonOffset=true;mat.polygonOffsetFactor=-1.3;mat.polygonOffsetUnits=-2}
   const index=new Map();
   function tile(key,paint,again=false){
     const k=index.get(key)??index.size;
@@ -144,6 +153,47 @@ export function sheet(b,name,cols,rows,res,kind='paper'){
   }
   return {canvas,c,map,mat,index,tile,place};
 }
+// Paint with soft edges, laid over the plate. The clear parts of a canvas are black, and a filtered edge has some of
+// that in it: divided by how much of it is paint, the colour is the paint's again.
+function softLetters(mat){
+  mat.transparent=true;mat.depthWrite=false;mat.alphaTest=.02;
+  mat.polygonOffset=true;mat.polygonOffsetFactor=-1.3;mat.polygonOffsetUnits=-2;mat.forceSinglePass=true;
+  mat.customProgramCacheKey=()=>'sr-soft-letters';
+  mat.onBeforeCompile=sh=>{
+    sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n      diffuseColor.rgb/=max(diffuseColor.a,.04);')
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n      totalEmissiveRadiance/=max(diffuseColor.a,.04);');
+  };
+}
+// The pointers' shadows on the faces below them, with a soft edge. The light comes over the pilot's head, from higher
+// than the eye: otherwise the pointer would hide its own shadow.
+function pointerShade(g,rows){
+  const pos=[],rgba=[],index=[],spans=[];
+  for(const {at,r,a,kind,depth}of rows){
+    const start=pos.length/3,pts=[],high=Math.min(.0062,-depth),soft=.0011+.10*high,dy=-.42*high,dz=-1.3*high;
+    const row=(z,w,k)=>{
+      for(const [y,o]of [[-w-soft/r,0],[-Math.max(0,w-soft/r*.6),k],[Math.max(0,w-soft/r*.6),k],[w+soft/r,0]]){
+        pos.push(at[0]+depth,0,0);rgba.push(.004,.004,.005,o);pts.push([y,z,dy,dz]);
+      }
+    };
+    const strip=(z,w,top,t)=>{
+      const i=pos.length/3;row(z,w,.72);row(top,t,.72);
+      for(let j=i;j<i+3;j++)index.push(j,j+1,j+4,j+1,j+5,j+4);
+    };
+    const shape={flag:[[.12,.014,.743,.014],[.703,.069,.881,.001]],seconds:[[-.212,.015,.835,.008]],stub:[[.04,.099,.609,.087],[.609,.087,.857,.003]],
+      alt:[[-.24,.034,.743,.034],[.743,.034,.885,.008]],saber:[[.208,.051,.68,.031],[.68,.031,.862,.006]],broad:[[.02,.089,.319,.059],[.319,.059,.863,.008]],
+      alpha:[[.023,.096,.372,.059],[.372,.059,.793,.001]]}[kind]||[[.012,.045,.647,.034],[.647,.034,.847,.005]];
+    for(const s of shape)strip(...s);
+    spans.push({start,pts,r,a,at,last:null});
+  }
+  const geo=new T.BufferGeometry(),coords=new T.Float32BufferAttribute(pos,3);
+  coords.setUsage(T.DynamicDrawUsage);geo.setIndex(index);geo.setAttribute('position',coords);geo.setAttribute('color',new T.Float32BufferAttribute(rgba,4));
+  const mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,forceSinglePass:true});
+  mat.name='Pointer shadows';
+  const mesh=object(g,geo,mat);mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=false;
+  // under the glass, which is drawn with the other clear things
+  mesh.renderOrder=-1;
+  return {coords,spans};
+}
 export function needles(g,rows,b){
   const geo=new T.BufferGeometry(),pos=[],rgb=[],index=[];
   const shade=new T.Color(),spans=[];
@@ -165,6 +215,7 @@ export function needles(g,rows,b){
       point(-t,top,-h*.764,'#19191b');point(-t,top,0,tint,.69);point(0,top,w*h,tint);point(t,top,0,tint,.84);point(t,top,-h*.764,'#151516');
       for(let j=i;j<i+4;j++)index.push(j,j+1,j+5,j+1,j+5,j+6);
       index.push(i,i+4,i+5,i+4,i+9,i+5);
+      if(b.desk)return;
       const k=point(-a,z,depth,'#100f12',1,-h*.352,-h*1.846);
       point(a,z,depth,'#100f12',1,-h*.352,-h*1.846);
       point(t,top,depth,'#100f12',1,-h*.352,-h*1.846);
@@ -191,19 +242,24 @@ export function needles(g,rows,b){
   const mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
   mat.name='Instrument pointers';
   const mesh=object(g,geo,mat);mesh.frustumCulled=false;mesh.castShadow=false;
+  const below=b.desk?pointerShade(g,rows):null;
   return (p,k)=>{
-    let dirty=false;
-    for(const row of spans){
-      const theta=row.a(p);
-      if(row.last!==null&&Math.abs(theta-row.last)<.0008)continue;
-      dirty=true;row.last=theta;
-      const u=cos(theta)*row.r,v=sin(theta)*row.r;
-      for(const [i,[dy,dz,w,h]]of row.pts.entries()){
-        coords.setY(row.start+i,row.at[1]+dy*u+dz*v+w);
-        coords.setZ(row.start+i,row.at[2]-dy*v+dz*u+h);
-      }
-    }
-    if(dirty)coords.needsUpdate=true;
+    if(below)turn(below.coords,below.spans,p);
+    turn(coords,spans,p);
     mat.color.setScalar(k);
   };
+}
+function turn(coords,spans,p){
+  let dirty=false;
+  for(const row of spans){
+    const theta=row.a(p);
+    if(row.last!==null&&Math.abs(theta-row.last)<.0008)continue;
+    dirty=true;row.last=theta;
+    const u=cos(theta)*row.r,v=sin(theta)*row.r;
+    for(const [i,[dy,dz,w,h]]of row.pts.entries()){
+      coords.setY(row.start+i,row.at[1]+dy*u+dz*v+w);
+      coords.setZ(row.start+i,row.at[2]-dy*v+dz*u+h);
+    }
+  }
+  if(dirty)coords.needsUpdate=true;
 }

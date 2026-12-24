@@ -1,4 +1,5 @@
 import {T,ground} from './shape.js';
+import {underSky} from './skylight.js';
 
 // The casing and the shallow tread grooves are a single turned profile.
 // Small chamfers at the mould lips keep a highlight while the wheel rolls.
@@ -18,9 +19,9 @@ export function casing(r,w){
 // The main tyres have a pale aluminium-filled compound, the nose pair
 // conventional rubber. Both carry moulded lettering on their own sidewalls.
 export function tyreStock(m,main,r,w){
-  const stock=new T.MeshStandardMaterial({color:main?0x97948e:0x232324,metalness:main?.135:.041,roughness:.731,side:T.DoubleSide});
+  const stock=new T.MeshStandardMaterial({color:main?0x7c7c7b:0x2a2a2a,metalness:main?.135:.041,roughness:.731,side:T.DoubleSide});
   stock.name=main?'Main tyre sidewall':'Nose tyre sidewall';
-  stock.customProgramCacheKey=()=> 'sr-tyre-54';
+  stock.customProgramCacheKey=()=> 'sr-tyre-62';
   stock.onBeforeCompile=sh=>{
     sh.uniforms.srWall={value:m.patina};sh.uniforms.srStamp={value:m.tyreInk.map};
     sh.uniforms.srMain={value:+main};sh.uniforms.srLoad=m.footLoad;
@@ -62,7 +63,7 @@ export function tyreStock(m,main,r,w){
       float raised=(1.-smoothstep(.0013,.0058+fwidth(k),rib))*smoothstep(.93,.97,a);
       float wear=.245*rubbed+.135*buff.b+.12*scaleTyre.r+nick*.28;
       diffuseColor.rgb*=max(.113,1.+wear-.29*drift-.71*well-.11*raised);
-      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.847),vec3(.62,.535,.455),srMain),tread);
+      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.25),vec3(.63,.615,.60),srMain),tread);
       diffuseColor.rgb*=1.-type*mix(.46,.585,srMain);
       diffuseColor.rgb+=.0053*nick;
       diffuseColor.rgb*=1.-.58*load;
@@ -73,6 +74,7 @@ export function tyreStock(m,main,r,w){
       vec3 vx=dFdx(-vViewPosition),vy=dFdy(-vViewPosition),xx=cross(vy,normal),yy=cross(normal,vx);
       float detT=dot(vx,xx);
       normal=normalize(normal-sign(detT)*(xx*dFdx(bump)+yy*dFdy(bump))/max(abs(detT),1.e-10));`);
+    underSky(sh);
   };
   return stock;
 }

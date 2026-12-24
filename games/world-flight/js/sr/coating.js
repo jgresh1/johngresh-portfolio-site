@@ -2,6 +2,7 @@ import {T} from './shape.js';
 import {access} from './access.js';
 import {spray} from './stencils.js';
 import {helpers,layup} from './layup.js';
+import {underSky} from './skylight.js';
 
 // Find the nearest countersunk fastener in the local plate, rather than
 // drawing every screw twice on the visible and hidden sides of a seam.
@@ -166,9 +167,10 @@ const deposits=`
 // A shared physical shader for both inspection and flight. The shader
 // varies by level of detail only. The lay-up is a per-material uniform.
 export function blackTitanium(maps,index,lite,flight){
-  const m=new T.MeshStandardMaterial({color:0x21262c,roughness:.528,metalness:.222,side:T.DoubleSide});
+  const m=new T.MeshStandardMaterial({color:0x34322f,roughness:.545,metalness:.06,side:T.DoubleSide});
   m.name=['Chine panels','Spar covers','Inlet doors','Tail laminate','Canopy fairing','Shock cone','Ejector shingle','Service covers'][index];
-  m.customProgramCacheKey=()=> 'sr-airframe-55-'+(+lite)+'-'+(+flight);
+  m.defines.HL_MATT='';   // how it mirrors the hangar (fly/roomlight.js)
+  m.customProgramCacheKey=()=> 'sr-airframe-62-'+(+lite)+'-'+(+flight);
   m.onBeforeCompile=sh=>{
     if(lite)sh.defines={...sh.defines,SR_LIGHT:1};
     sh.uniforms.birdGrain={value:maps.grain};sh.uniforms.srStyle={value:index};
@@ -216,7 +218,7 @@ export function blackTitanium(maps,index,lite,flight){
         wear+=.058*rub;
       }
       float weather=(wash+.39*streak+.112*fleck)*(1.-.36*smoothstep(.007,.022,px));
-      vec3 tint=vec3(1.)+vec3(.596,.479,.432)*weather+vec3(.367,.306,.265)*tone;
+      vec3 tint=vec3(1.)+vec3(.455,.405,.372)*weather+vec3(.440,.402,.375)*tone;
       tint+=vec3(.139,.114,.076)*fadeCoat;
       tint*=1.+wear*.476+.38*wear*contact-.31*run-.139*contact-.26*surround;
       tint*=1.-.198*composite+.142*inlay+.161*edgeWear;
@@ -231,14 +233,14 @@ export function blackTitanium(maps,index,lite,flight){
         float blue=smoothstep(.21,.41,band)*(1.-smoothstep(.43,.628,band));
         float bronze=smoothstep(.505,.742,band)*(1.-smoothstep(.746,.903,band));
         float smoke=smoothstep(.68,1.01,band);
-        coating=vec3(.038,.04,.046)*tint*1.23;
+        coating=vec3(.0415,.0405,.039)*tint*1.23;
         coating+=vec3(-.003,.004,.013)*blue+vec3(.022,.008,-.004)*bronze;
         coating*=.99-.38*smoke+.467*edgeWear+.717*streak;
         rough-=.093+.024*blue-.061*smoke;
       }else if(pod){
         coating+=heat*vec3(.011,.006,.002)*(.631+.71*streak+.49*wash);
       }else if(spike){
-        coating=mix(coating,vec3(.023,.025,.029)*tint,.54);
+        coating=mix(coating,vec3(.0262,.0255,.0245)*tint,.54);
         rough+=.034;
       }
       ${flight?'':deposits}
@@ -269,8 +271,9 @@ export function blackTitanium(maps,index,lite,flight){
       float glance=1.-max(0.,dot(normal,normalize(vViewPosition)));
       float glare=max(dot(outgoingLight,vec3(.214,.712,.074))-.066,0.);
       float absorb=mix(1.,.364,clamp(alloy+rim+.72*wear+(nozzle?.83:0.),0.,1.));
-      outgoingLight/=1.+glare*(1.02+3.81*glance*glance)*absorb;
+      outgoingLight/=1.+glare*(.55+1.9*glance*glance)*absorb;
       #include <opaque_fragment>`);
+    underSky(sh);
   };
   return m;
 }

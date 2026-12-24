@@ -4,13 +4,13 @@
 // download, nothing large to decode) and colour the roofs from the aerial photo; the two heavy ones stream the
 // photo-textured sets. Everything else scales with it: resolution, how far out buildings are opened, how small
 // a building may get before it is left out, shadow maps, the aircraft model (`jet` while flying; `jetFilm` in the
-// hangar, where the camera is close enough to see the difference).
+// hangar, where the camera is close enough to see the difference, except on a phone's screen: the full one is 8 MB more to load).
 // `px` and `far` are for the built-in city (baked.js): how small a building may look before it is left out (pixels on
 // a 1000-pixel screen) and how far out the skyline is kept. `err`, `fall`, `gb`, `tex`, `near`, `lite`, `reach` are for
 // the survey's streamed tiles, which are now an option (city.js).
 export const TIERS = {
   phone: { drops: 1800, label: 'Lightest', dpr: 2, pixels: 1.25e6, aa: false, err: 38, fall: 36, gb: 0.30, tex: 512, near: 512, lite: true, px: 11, far: 9000, reach: 5200, kinds: ['bldg', 'brid'],
-    terrPx: 2.4, maxZ: 16, aniso: 2, cascades: [], csize: [], jetShadow: 1024, jet: 'lo', jetFilm: 'hi', bake: [2048, 1024], parse: 2, down: 8, terrActive: 8, tilesPerFrame: 1, slowMs: 24 },
+    terrPx: 2.4, maxZ: 16, aniso: 2, cascades: [], csize: [], jetShadow: 1024, jet: 'lo', jetFilm: 'lo', bake: [2048, 1024], parse: 2, down: 8, terrActive: 8, tilesPerFrame: 1, slowMs: 24 },
   low: { drops: 3000, label: 'Low', dpr: 1, pixels: 1.6e6, aa: true, err: 30, fall: 28, gb: 0.6, tex: 1024, near: 1024, lite: true, px: 8, far: 12000, reach: 7000, kinds: ['bldg', 'brid'],
     terrPx: 1.9, maxZ: 17, aniso: 4, cascades: [600], csize: [2048], jetShadow: 1024, jet: 'lo', jetFilm: 'hi', bake: [2048, 1024], parse: 3, down: 10, terrActive: 10, tilesPerFrame: 1, slowMs: 22 },
   mid: { drops: 5500, label: 'Medium', dpr: 1.25, pixels: 2.6e6, aa: true, err: 22, fall: 16, gb: 1.6, tex: 1024, near: 2048, lite: false, px: 5.5, far: 17000, reach: 10000, kinds: ['bldg', 'brid'],
@@ -174,10 +174,23 @@ export class Governor {
     else this.slow = 0;
     return taken.length;
   }
-  up() {
-    const step = this.trail.pop(); if (!step) return false;
-    this[step]--; this.sinceUp = 0; this.last = null; this.changed('room');
+  up(n = 1) {
+    let given = 0;
+    for (; given < n && this.trail.length; given++) this[this.trail.pop()]--;
+    if (!given) return false;
+    this.sinceUp = 0; this.last = null; this.changed('room');
     return true;
+  }
+  // How many of the steps taken away can come back at once and still leave a frame well inside the interval: pixels
+  // cost the card by their number, a step of things to draw is taken for an eighth of either part. Without this a fast
+  // computer that was busy with something else for a moment flew the next minute with half the pixels, a step at a time.
+  fits(budget) {
+    let work = this.work, wait = this.wait, res = this.res, n = 0;
+    for (let i = this.trail.length - 1; i >= 0; i--, n++) {
+      if (this.trail[i] === 'res') { wait *= (RES[res - 1] / RES[res]) ** 2; res--; } else { work *= 1.125; wait *= 1.125; }
+      if (work + wait > budget * 0.6) break;
+    }
+    return n;
   }
 
   // dt: seconds since the last frame; workMs: time this page spent building the frame; gpuDone(): returns once the
@@ -229,7 +242,8 @@ export class Governor {
       // are arriving well inside it, which no measuring of the parts can argue with)
       if (reduced && ((this.samples >= 2 && this.cost < budget * 0.6) || this.ema < SCREEN * 0.62)) {
         this.room += dt;
-        if (this.room > this.patience) this.up();
+        const n = this.patience <= 5 && this.samples >= 2 ? this.fits(budget) : 0;      // (not once something given back had to be taken away again)
+        if (this.room > (n ? 0.8 : this.patience)) this.up(n || 1);
       } else this.room = 0;
     }
   }

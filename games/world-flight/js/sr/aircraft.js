@@ -19,13 +19,14 @@ import {wheelReservoirs} from './reservoirs.js';
 import {seatPad} from './chair.js';
 import {crew} from './suit.js';
 
-function trimCabin(b,root){
+function* trimCabin(b,root){
   const cabin=group(root,'Flight crew'),pilots=group(cabin,'Crew'),set=[];
   brow(b,cabin);
   for(const rear of [false,true]){
     const x=rear?7.573:6.349;
     const seat=group(cabin,'Ejection seat',x,0,0);
-    const pilot=crew(b,group(pilots,'Seat',x,0,0),rear);
+    yield;
+    const pilot=yield* crew(b,group(pilots,'Seat',x,0,0),rear);
     set.push(pilot);
     seatPad(b,seat,rear);
     b.cover(seat,'black',[.073,0,.671],[.157,.387,.719],.042);
@@ -60,30 +61,50 @@ export const standardView=()=>({mode:'cutaway',side:-1,bare:false,frames:true,ro
 // Construct only the requested assemblies for the first frame. Remaining
 // components can be built between frames and share exactly the same hooks
 // with the cinema, ground inspector and in-flight aircraft.
-export function createBlackbird({parent,lite=false,flight=false,refresh}={}){
-  const root=group(parent,'SR-71A • 17972'),plane=group(root,'Airframe'),m=finishes(lite,flight);
-  const b=new Bench(m,lite,flight);
+// `near` is the game's close model: the flight build, with the skin and the wheels in the inspector's lighter detail.
+export function createBlackbird({parent,lite=false,flight=false,near=false,refresh,ready}={}){
+  const root=group(parent,'SR-71A • 17972'),plane=group(root,'Airframe'),m=finishes(lite,flight,ready);
+  const b=new Bench(m,lite,flight);b.near=near;
   const systems=group(root,'Aircraft systems');
   const parts={root,plane,systems,m,b,engines:[null,null],units:[],nozzles:[],sync:[],effect:[]};
   const have=new Set();
+  // Every part is made in steps, so that a page that is being looked at can draw between them. build() makes one at a
+  // stroke, and finishes one that was under way.
+  const under=new Map();
   const build=key=>{
     if(have.has(key))return;
+    for(const _ of steps(key));
+    return parts[key];
+  };
+  const steps=key=>{
+    if(have.has(key))return [].values();
+    if(!under.has(key))under.set(key,making(key));
+    return under.get(key);
+  };
+  const making=function*(key){
+    const close=near&&(key==='shell'||key==='gear');
+    // the cabin of the close model: the flight build's shapes, with the panel finished as the inspector has it
+    b.desk=near&&key==='pit';
+    if(close){b.flight=false;b.lite=true}
     if(!flight&&(key==='gear'||key==='services'))parts.dewars??=wheelReservoirs(b,systems);
     if(key==='shell'){
-      parts.shell=airframe(b,plane);
-      parts.tail=tailKit(b,plane);
-      if(flight)parts.trim=trimCabin(b,plane);
+      parts.shell=yield* airframe(b,plane);
+      parts.tail=yield* tailKit(b,plane);yield;
+      if(flight){
+        b.flight=true;b.lite=lite;
+        parts.trim=yield* trimCabin(b,plane);
+      }
     }else if(key==='gear'){
-      parts.gear=landing(b,plane);
+      parts.gear=yield* landing(b,plane);
     }else if(key==='pit'){
-      parts.pit=cockpit(b,plane);
+      parts.pit=yield* cockpit(b,plane);
     }else if(key==='installation'){
       for(const i of [0,1]){
         b.cavity=16;
-        const unit=installation(b,root,i);
+        const unit=yield* installation(b,root,i);
         const plume=jetEffects(b,unit.passage,faceX+engineLength,i);
         parts.effect.push(plume);parts.units.push(unit);
-        b.flush();b.cavity=0;parts.sync.push(fanInstances(unit.doors),fanInstances(unit.petals));
+        yield* b.flushing();b.cavity=0;parts.sync.push(fanInstances(unit.doors),fanInstances(unit.petals));yield;
       }
     }else if(key==='engine0'||key==='engine1'){
       const i=+key.at(-1),twin=parts.engines[1-i];
@@ -102,13 +123,13 @@ export function createBlackbird({parent,lite=false,flight=false,refresh}={}){
       build('frame');parts.services=services(b,systems,parts.frame);
     }else throw Error('Unknown assembly '+key);
     b.exposed=(key==='gear'||key==='pit')&&!flight;
-    b.flush();
+    yield* b.flushing();
     if(b.exposed&&typeof window!=='undefined'){
       if(key==='gear')parts.bayLight=loadBays(parts.gear,lite,refresh);
       else parts.cabinLight=loadCabin(parts.pit,lite,refresh);
     }
-    b.exposed=false;have.add(key);
-    return parts[key];
+    b.exposed=b.desk=false;have.add(key);under.delete(key);
+    b.flight=flight;b.lite=lite;
   };
   const all=['shell','installation','gear','pit','engine0','frame','fuel','sensors','services','engine1'];
   function request(v){
@@ -211,5 +232,5 @@ export function createBlackbird({parent,lite=false,flight=false,refresh}={}){
     for(const obj of resources)obj?.dispose?.();
     root.removeFromParent();
   }
-  return {parts,root,m,b,all,have,build,request,ensure(v){for(const k of request(v))build(k)},update,dispose};
+  return {parts,root,m,b,all,have,build,steps,request,ensure(v){for(const k of request(v))build(k)},update,dispose};
 }

@@ -122,7 +122,7 @@ function pressure(b,g,rear){
     b.grid(p,'mag',26,1,(u,v)=>{
       const [x,y,z]=f(u,1,s);return [x,y+s*.024*v,z+.009*v];
     });
-    if(b.flight)continue;
+    if(b.flight&&!b.desk)continue;      // (the light model's cabin does without)
     const start=rear?6.865:5.456,end=rear?7.751:6.72;
     for(const k of [.03,.066,.105]){
       const pts=sample(16,t=>{
@@ -185,7 +185,7 @@ function desk(b,g,rear){
     };
     b.grid(g,'blackPaint',n-1,1,(u,v,i)=>point(i,v));
     b.wire(g,'rubber',top.map((_,j)=>point(j,1)),.008,8,26);
-    if(!b.flight){
+    if(!b.flight||b.desk){
       for(let j=1;j<n;j++){
         const [x,y,z]=top[j];
         b.rod(g,'black',[-.044,y,z],[.056,y,z],.007);
@@ -269,25 +269,27 @@ export function pilotsControls(b,front,controls={register(){},animations:[]}){
     }
   }};
 }
-export function cockpit(b,root){
+export function* cockpit(b,root){
   const section=group(root,'Pressure cabins');
-  const controls=levers(b),dials=gauges(b,controls),screens=glassDisplays(b),sets=[];
+  const controls=levers(b);yield;
+  const dials=gauges(b,controls);yield;
+  const screens=glassDisplays(b),sets=[];
   const front=group(section,'Pilot'),aft=group(section,'Reconnaissance systems officer');
   for(const [j,g]of [front,aft].entries()){
     const rear=!!j;
-    const pressureCell=pressure(b,g,rear);
+    // nobody flies from the rear cockpit, or sees into it from the front one
+    if(rear&&b.flight)continue;
+    const pressureCell=pressure(b,g,rear);yield;
     const instrument=group(g,'Instruments',...zone[rear?'rso':'pilot']);instrument.rotation.y=rear?-.087:-.066;
-    desk(b,instrument,rear);
-    dials.place(instrument,rear);
-    screens.place(instrument,rear);
-    if(!b.flight||!rear){
-      controls.panel(instrument,rear);
-      for(const s of sides)controls.sidePanel(g,s,rear);
-    }
+    desk(b,instrument,rear);yield;
+    yield* dials.placing(instrument,rear);
+    screens.place(instrument,rear);yield;
+    controls.panel(instrument,rear);yield;
+    for(const s of sides){controls.sidePanel(g,s,rear);yield}
     sets.push({g,pressureCell,instrument,rear});
   }
-  const inputs=pilotsControls(b,front,controls),{column,feet}=inputs;
-  const seats=chairs(b,front,aft);
+  const inputs=pilotsControls(b,front,controls),{column,feet}=inputs;yield;
+  const seats=yield* chairs(b,front,aft);yield;
   const update=(p,v)=>{
     const cut=v.mode==='cutaway'&&!v.axis,seat=v.mode==='cockpit',hide=!!v.bay||v.mode==='engine'||cut&&!!v.route;
     section.visible=!hide;if(hide)return;

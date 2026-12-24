@@ -16,7 +16,7 @@ export function decal(w,h,paint,name) {
 }
 // One shared, seeded sample of abrasive grain. Sampling in object space keeps
 // grain stable under magnification and independent of seams in the UV charts.
-function finishTexture(){
+export function finishTexture(){
   const w=512,bytes=new Uint8Array(w*w*4);
   let seed=48271;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -55,8 +55,8 @@ const finishes={
   spruce:[0xcf9655,.04,.51,3], ply:[0xb67841,.04,.56,3], birch:[0xe0b477,.05,.52,3],
   resin:[0x925327,.08,.48,3], carbon:[0x2a2f33,.23,.49,2], rim:[0xbc3927,.23,.39]
 };
-export function palette(lite=false) {
-  const mats={},grain=finishTexture();
+export function palette(lite=false,grain=finishTexture()) {
+  const mats={};
   Object.defineProperty(mats,'grain',{value:grain});
   for(const [key,[color,metalness,roughness,style=0]] of Object.entries(finishes)){
     const m=new T.MeshStandardMaterial({color,metalness,roughness,side:T.DoubleSide});
@@ -242,6 +242,14 @@ export class Shop {
       geo.setAttribute('position',new T.Float32BufferAttribute(b.pos,3));
       geo.setAttribute('normal',new T.Float32BufferAttribute(b.normal,3));
       geo.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));
+      // The aircraft's own paint wants to know how much light reaches each
+      // point (fly/skin.js). These parts sit between wing and body, where the
+      // stored values of the parts beside them average this, at any sweep.
+      if(mat.customProgramCacheKey().includes('-lit')){
+        const n=b.pos.length/3,a=new Uint8Array(n*4),c=new Uint8Array(n*3);
+        for(let i=0;i<n;i++){a.set([38,31,31,255],i*4);c.set([38,31,31],i*3)}
+        geo.setAttribute('aSh',new T.BufferAttribute(a,4,true));geo.setAttribute('aSh2',new T.BufferAttribute(c,3,true));
+      }
       geo.setIndex(b.ix);geo.computeBoundingSphere();
       object(root,geo,mat);
     }

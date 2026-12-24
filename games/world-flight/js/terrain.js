@@ -14,7 +14,10 @@
 import * as THREE from 'three';
 import { geoToWorld, worldToGeo, frameAt, tileLon, tileLat, lonTile, latTile, tileMetres, ORIGIN } from './geo.js';
 import { ATMO, patch } from './atmo.js';
-import { landing, beamPars, beamLight } from './fly/lighting.js?v=pu36';
+import { landing, beamPars, beamLight } from './fly/lighting.js';
+import { LAND_GLSL } from './land.js';
+import { GRAIN, DETAIL_PARS, DETAIL, DETAIL_NORMAL } from './ground.js';
+import { WAVES, WATER_PARS, WATER_WAVES, WATER_FOAM, WATER_FINAL, WATER_BODY } from './water.js';
 import { photoFetch, heightUrl, fetchTile, NET, isBlank, photoMax, SRC } from './net.js';
 
 const ROOT_Z = 7, N = 32, DS = 256;
@@ -74,7 +77,7 @@ function allSea(view) {
 }
 
 /* ------------------------------------------------------------------ ground material */
-const GROUND = {
+const GROUND_ = {
   // Which part of which photograph and which water mask a square shows comes with its mesh (aTileP, aTileM), so
   // every square is drawn with the one material: see Terrain's constructor.
   vertPars: /* glsl */`
@@ -105,6 +108,9 @@ const GROUND = {
       float gNew = mix( gLo, gHi, smoothstep( 0.30, 0.70, ( gM - gLo ) / max( gHi - gLo, 1e-4 ) ) );
       sampledDiffuseColor.rgb *= mix( 1.0, gNew / max( gM, 1e-3 ), gEdge * gSharp );
     }
+    // Every photograph was taken down through the air, and has that air's blue in it, worst where the ground is dark. It
+    // is put back in by the air of the scene (atmo.js), so it is taken out here: a wood is green again, not blue-grey.
+    { vec3 gC = sampledDiffuseColor.rgb; float gH = min( 0.55 * min( gC.b, min( gC.g, gC.r * 1.6 ) ), 0.020 ); gC = max( gC - vec3( 0.42, 0.62, 1.0 ) * ( gH * ( 1.0 - uNight ) ), 0.0 ); float gY = dot( gC, gW ); sampledDiffuseColor.rgb = max( mix( vec3( gY ), gC, 1.10 ), 0.0 ) * 1.06; }
     diffuseColor *= sampledDiffuseColor;
     vec3 gPhoto = diffuseColor.rgb;
     vec2 gMuv = vGuv * vMaskST.x + vMaskST.yz;
@@ -115,7 +121,7 @@ const GROUND = {
     // a turquoise lagoon stays turquoise and a muddy river stays brown.
     vec3 gWide = texture2D( tPhoto, gUv, 4.0 ).rgb;
     float gOpen = smoothstep( 0.86, 0.99, texture2D( tMask, gMuv, 4.0 ).r );
-    float gStands = smoothstep( 0.07, 0.16, gLum - dot( gWide, gW ) );
+    float gStands = smoothstep( 0.07, 0.16, STANDS - dot( gWide, gW ) );
     float gWater = smoothstep( 0.22, 0.40, gMask ) * ( 1.0 - gStands * ( 1.0 - 0.6 * gOpen ) );
     vec3 gTint = mix( gWide, vec3( dot( gWide, gW ) ) * vec3( 0.55, 0.85, 1.0 ), 0.35 );
     vec3 gDeep = mix( vec3( 0.010, 0.032, 0.040 ), gTint * 0.62, 0.55 - 0.25 * gOpen );
@@ -128,7 +134,8 @@ const GROUND = {
     // Water: glassy close to, where each wave is seen; from far off and high up the waves are smaller than a pixel
     // and what is left of them is a broad soft sheen, wider and dimmer the rougher the sea.
     roughnessFactor = mix( 0.95, mix( 0.06 + 0.07 * uSea, 0.33 + 0.15 * uSea, smoothstep( 250.0, 6000.0, gDist ) ), gWater );`,
-  wet: '( 1.0 - gWater )', snowed: '( 0.72 + 0.28 * smoothstep( 0.08, 0.32, gLum ) )',
+  // (tarmac and grey rock stand wet; whatever has a colour, grass, crops, earth, lets it through)
+  wet: '( 1.0 - gWater )', soak: '( 1.0 - 0.78 * smoothstep( 0.10, 0.24, 1.0 - min( gPhoto.r, min( gPhoto.g, gPhoto.b ) ) / max( max( gPhoto.r, max( gPhoto.g, gPhoto.b ) ), 0.01 ) ) )', snowed: '( 0.72 + 0.28 * smoothstep( 0.08, 0.32, gLum ) )',
   normal: /* glsl */`
     if ( gWater > 0.01 ) {
       vec2 wq = gq; float wt = uTime;
@@ -167,6 +174,8 @@ const GROUND = {
   final: /* glsl */`
     if ( uBake > 0.5 ) gl_FragColor = vec4( gPhoto, 1.0 );`,
 };
+// (what stands out of the water is judged on the lighter tiers by the one dot of the photograph, on the others over a few: a photographed sea has bright crests)
+const GROUND = { ...GROUND_, map: GROUND_.map.replace('STANDS', 'gLum') };
 const BARE = { ...GROUND, map: /* glsl */`
     float gDist = length( vWp - cameraPosition ); vec2 gq = vWp.xz + uShift; float gLum = 0.0;
     float gMask = texture2D( tMask, vGuv * vMaskST.x + vMaskST.yz ).r;
@@ -187,6 +196,21 @@ const BARE = { ...GROUND, map: /* glsl */`
     vec3 gPhoto = mix(turf, vec3(0.010,0.032,0.040), gWater);
     gLum = dot(gPhoto,vec3(.3,.55,.15));
     diffuseColor.rgb = gPhoto;` };
+
+// The two heavier tiers: the same ground with the grain of what it is made of (ground.js) and a real sea (water.js).
+const FINE_WATER = `${WATER_BODY}
+      diffuseColor.rgb = mix( diffuseColor.rgb, mix( gDeepOwn, gSea, gBig * ( 1.0 - gGlows ) ), gWater );
+      float gDamp = smoothstep( 0.03, 0.22, gMask ) * ( 1.0 - gWater ); diffuseColor.rgb *= 1.0 - 0.42 * gDamp;`;
+const fineOf = (G, photo) => ({ ...G,
+  fragPars: G.fragPars + LAND_GLSL + WATER_PARS + (photo ? DETAIL_PARS : ''),
+  map: G.map.replace(/\/\/ fine grain close up[^]*?gNear;/, '') + (photo ? `            // (the plain grain gives way to the real one)
+    float gTexel = length( dFdx( gq ) ) / max( length( dFdx( gUv ) * vec2( textureSize( tPhoto, 0 ) ) ), 1e-5 );
+    ${DETAIL}
+    { vec3 gBott = texture2D( tPhoto, gUv, 2.2 ).rgb; float gT0 = max( gBott.g, gBott.b ), gGlows = smoothstep( 0.18, 0.42, ( gT0 - gBott.r ) / max( gT0, 0.004 ) ) * smoothstep( 0.06, 0.16, dot( gBott, gW ) ); vec3 gDeepOwn = mix( gDeep, gBott * 0.72, gGlows );` : `
+    float gOpen = 1.0; { float gGlows = 0.0; vec3 gDeepOwn = vec3( 0.010, 0.032, 0.040 );`) + FINE_WATER + '\n    }' + WATER_WAVES,
+  rough: 'roughnessFactor = 0.95;' + (photo ? ' roughnessFactor = mix( 0.95, 0.80, gPave * gFine );' : '') + ' roughnessFactor = mix( roughnessFactor, 0.45, 0.8 * smoothstep( 0.03, 0.22, gMask ) * ( 1.0 - gWater ) );',
+  normal: (photo ? DETAIL_NORMAL : '') + WATER_FOAM,
+  final: WATER_FINAL + G.final });
 
 /* ------------------------------------------------------------------ the grid every square shares */
 // Every square has the same triangles and the same 0-to-1 coordinates across it, skirt included: one copy of each
@@ -289,7 +313,7 @@ class Node {
 }
 
 export class Terrain {
-  constructor(renderer) {
+  constructor(renderer, grain = null) {          // grain: the pictures of what ground is made of (ground.js), on the heavier tiers
     this.renderer = renderer;
     this.group = new THREE.Group(); this.group.name = 'terrain'; this.group.matrixAutoUpdate = false;
     this.group.updateMatrixWorld = () => {};       // every square places itself (Node.place): walking 2,000 of them at each draw found nothing to do
@@ -329,7 +353,7 @@ export class Terrain {
     // just before it is drawn (bindTile), and what part of each it shows comes with its mesh (dress).
     const uPhoto = { value: null }, uMask = { value: DRY.tex };
     const surface = () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
-    const mats = this.mats = [null, patch(surface(), 'ground', GROUND, { ...landing, tPhoto: uPhoto, tMask: uMask }), patch(surface(), 'ground-bare', BARE, { ...landing, tMask: uMask })];
+    const mats = this.mats = [null, patch(surface(), 'ground', grain ? fineOf({ ...GROUND_, map: GROUND_.map.replace('STANDS', 'min( gLum, dot( texture2D( tPhoto, gUv, 1.8 ).rgb, gW ) )') }, true) : GROUND, { ...landing, ...WAVES, ...GRAIN, tPhoto: uPhoto, tMask: uMask }), patch(surface(), 'ground-bare', grain ? fineOf(BARE, false) : BARE, { ...landing, ...WAVES, tMask: uMask })];
     const gl = renderer.getContext(), st = renderer.state, props = this.props = renderer.properties;
     this.bindTile = function (r, scene, camera, geometry, material) {
       if (material !== mats[1] && material !== mats[2]) return;         // drawn with something else (the roof lookup paints heights)
@@ -387,7 +411,8 @@ export class Terrain {
     if (!this.queue.length || this.active >= this.maxActive) return;
     // drop requests nobody has asked for lately; of the rest the one needed most goes first (the highest `pri`:
     // the nearest, and of two equally near the coarser). The far ground gets what is left of the connection.
-    this.queue = this.queue.filter((n) => { if (this.frame - n.seen > 20 && n.parent) { n.state = NONE; return false; } return true; });
+    // (and those whose square above has been thrown away since, as after a jump to another place: there is nothing left to hang them on)
+    this.queue = this.queue.filter((n) => { if (n.parent && (this.frame - n.seen > 20 || !n.parent.wat)) { n.state = NONE; return false; } return true; });
     this.queue.sort((a, b) => a.pri - b.pri);
     while (this.queue.length && this.active < this.maxActive) {
       const n = this.queue.pop();
@@ -428,6 +453,8 @@ export class Terrain {
     if (got === null) { n.missed = 1; n.miss = this.frame + 240; }       // it did not arrive: shown with the photo from above meanwhile, asked for again in a few seconds
     if (bmp) this.own(n, bmp); else this.borrow(n);
     n.dem = dem;
+    // (the water outline from above may have come while this one was on its way: without this the square kept the one from before, and stood dry and grey in the sea for good)
+    if (parent && parent.wat) n.wat = half(parent.wat, x, y);
     this.build(n);
     n.state = READY; n.abort = null;
     if (MASK_Z.includes(z) && this.water && !sea) this.mask(n);
@@ -536,7 +563,7 @@ export class Terrain {
       n.masking = false;
       if (n.state !== READY) return;
       if (!w && !n.parent && n.dem.rec !== FLAT && n.hi <= 0.5) w = { mask: new Uint8Array(16).fill(255), size: 4 };       // nothing mapped and no land in its heights: open sea
-      if (!w) return;
+      if (!w) { n.sure = true; const low = (k) => { if (k.clamped && k.mesh) this.redo.push(k); if (k.children) for (const c of k.children) if (c.state === READY) low(c); }; low(n); return; }
       // Ground under open sea is drawn level, so a mask with sea in it (or one replacing such) changes the shape of
       // the squares under it: those are built again a few a frame (redoSome). All at once, as it was, a mask
       // arriving stopped the page while a hundred squares were rebuilt. Inland nothing changes shape.
@@ -544,7 +571,7 @@ export class Terrain {
       n.wat = { rec, ox: 0, oy: 0, s: 1 }; n.ownsWat = true; this.stats.masks++;
       const down = (k) => {
         if (k !== n) { if (k.ownsWat) return; k.wat = half(k.parent.wat, k.x, k.y); }
-        if (k.mesh) { this.dress(k); if (reshape) { k.redoAt = 0; this.redo.push(k); } }
+        if (k.mesh) { this.dress(k); if (reshape || k.clamped) { k.redoAt = 0; this.redo.push(k); } }
         if (k.children) for (const c of k.children) if (c.state === READY) down(c);
       };
       down(n); this.changed++;
@@ -555,6 +582,10 @@ export class Terrain {
     const pos = new Float32Array(TOTAL * 3), nor = new Float32Array(TOTAL * 3);
     const F = frameAt(n.latC, n.lonC, 0, _F), inv = _I.copy(F).invert(), v = this._v;
     const y0 = n.y, zz = n.z;
+    // The heights go on under the sea. Until the water outlines are here nobody knows whether ground below sea level is
+    // sea floor or a dry hollow, and the sea floor used to stand open as a pit with walls: it is held at sea level meanwhile.
+    let known = zz < MASK_Z[0]; for (let k = n; k && !known; k = k.parent) known = k.ownsWat || !!k.sure;
+    n.clamped = false;
     let lo = Infinity, hi = -Infinity, ax = Infinity, ay = Infinity, az = Infinity, bx = -Infinity, by = -Infinity, bz = -Infinity;
     for (let j = 0; j <= N; j++) {
       const lat = tileLat(y0 + j / N, zz);
@@ -562,6 +593,7 @@ export class Terrain {
         const k = j * (N + 1) + i, lon = n.lon0 + (n.lon1 - n.lon0) * (i / N);
         let h = wet(n.wat, i / N, j / N) >= OCEAN ? 0 :
           n.dem.rec === FLAT ? this.estimate(lat,lon) : sample(n.dem, i / N, j / N, n.dem.rec.h);
+        if (!known && h < 0) { h = 0; n.clamped = true; }
         if (this.flatten) h = this.flatten(lat, lon, h);
         geoToWorld(lat, lon, h, v).applyMatrix4(inv);
         pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
@@ -651,7 +683,7 @@ export class Terrain {
     if (n.mesh) { this.drop(n.mesh); n.mesh = null; }
     if (n.ownsTex && n.tex) { n.tex.dispose(); n.tex.image?.close?.(); }
     if (n.ownsWat && n.wat) n.wat.rec.tex.dispose();
-    n.tex = null; n.glTex = null; n.glMask = null; n.dem = null; n.wat = null; n.ownsTex = n.ownsDem = n.ownsWat = false; n.state = NONE;
+    n.tex = null; n.glTex = null; n.glMask = null; n.dem = null; n.wat = null; n.ownsTex = n.ownsDem = n.ownsWat = n.sure = n.clamped = false; n.state = NONE;
     n.bare = false; n.miss = 0; n.missed = 0;
   }
 
@@ -777,8 +809,10 @@ export class Terrain {
     if (!n) return { elev: this.estimate(lat,lon), water: false, z: -1, estimated: true };
     const u = (this._lon - n.lon0) / (n.lon1 - n.lon0), v = latTile(lat, n.z) - n.y, w = wet(n.wat, u, v);
     const estimated = n.dem.rec === FLAT && w < OCEAN;
-    return { elev: w >= OCEAN ? 0 : estimated ? this.estimate(lat,lon) : sample(n.dem, u, v, n.dem.rec.h), water: w > 64, z: n.z, estimated };
+    const elev = w >= OCEAN ? 0 : estimated ? this.estimate(lat,lon) : sample(n.dem, u, v, n.dem.rec.h);
+    return { elev: n.clamped && elev < 0 ? 0 : elev, water: w > 64, z: n.z, estimated };
   }
+  wetAt(x, z) { const g = worldToGeo(this._v.set(x, 0, z), this._g); return this.elevation(g.lat, g.lon).water; }
 
   // world height of the ground under a world point
   heightAt(x, z) {
@@ -793,7 +827,7 @@ export class Terrain {
 // Building roofs take their colour from the photograph under them. The photo lives in the terrain tiles, so two
 // square top-down copies are kept around the view: a sharp one and a wide one.
 export class GroundBake {
-  constructor(renderer, terrain, res = [4096, 2048]) {
+  constructor(renderer, terrain, res = [4096, 2048], tall = null) {
     this.renderer = renderer; this.terrain = terrain;
     this.levels = [
       { size: 3600, res: res[0], tex: 'tGroundA', st: 'uGroundA', gap: 900, last: -1e9, cx: 1e9, cz: 1e9, seen: -1 },
@@ -806,6 +840,18 @@ export class GroundBake {
       L.cam = new THREE.OrthographicCamera(-L.size / 2, L.size / 2, L.size / 2, -L.size / 2, 10, 40000);
       L.cam.up.set(0, 0, -1);
       ATMO.uniforms[L.tex].value = L.rt.texture;
+    }
+    // where trees grow (trees.js), the height of the same ground goes with it, in three bytes: metres above -1000, of 12,000
+    if (tall) {
+      this.tall = new THREE.Scene(); this.tall.matrixWorldAutoUpdate = false; this.tall.children = [terrain.group];
+      this.tall.overrideMaterial = new THREE.ShaderMaterial({ side: THREE.DoubleSide, toneMapped: false,
+        vertexShader: 'varying float vY; void main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: 'varying float vY; void main() { float h = floor( clamp( ( vY + 1000.0 ) / 12000.0, 0.0, 1.0 ) * 16777215.0 + 0.5 ), a = floor( h / 65536.0 ), b = floor( ( h - a * 65536.0 ) / 256.0 ); gl_FragColor = vec4( a, b, h - a * 65536.0 - b * 256.0, 255.0 ) / 255.0; }' });
+      const rt = new THREE.WebGLRenderTarget(tall[0] + tall[1], Math.max(...tall), { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }); rt.scissorTest = true;      // (both levels side by side in one picture)
+      this.levels.forEach((L, i) => {
+        L.trt = rt; L.at = [i ? tall[0] : 0, tall[i]];
+      });
+      ATMO.uniforms.tTall = { value: rt.texture }; ATMO.uniforms.uTall = { value: new THREE.Vector4(0, tall[0], tall[0], tall[1]) };
     }
     this._f = new THREE.Vector3();
     this.kinds = 0; this.building = 0;       // the ground surfaces whose off-screen shader is built, and being built
@@ -857,6 +903,7 @@ export class GroundBake {
       U.uBake.value = 1; r.shadowMap.autoUpdate = false;
       r.setRenderTarget(L.rt); r.setClearColor(0x30383a, 1); r.clear();
       r.render(this.terrain.group, L.cam);
+      if (L.trt) { L.trt.viewport.set(L.at[0], 0, L.at[1], L.at[1]); L.trt.scissor.copy(L.trt.viewport); r.setRenderTarget(L.trt); r.clear(); r.render(this.tall, L.cam); }
       r.setRenderTarget(prev); r.shadowMap.autoUpdate = sm;
       U.uBake.value = 0;
       U[L.st].value.set(cx, cz, 1 / L.size, 1);

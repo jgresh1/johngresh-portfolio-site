@@ -1,4 +1,4 @@
-import {JetPlant} from './plant.js?v=50';
+import {JetPlant} from './plant.js';
 import {studio} from './studio.js';
 import {loadAircraft} from './aircraft.js';
 import {rig,shadows} from './camera.js';

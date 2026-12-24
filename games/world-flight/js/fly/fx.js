@@ -22,7 +22,7 @@
 // from the model, so it fits either aircraft and turns with the AD-1's wing). Parcels, smoke and threads are in the
 // world. Everything in the world is drawn after the aircraft, in its pass: `draw(renderer, camera)`.
 import * as THREE from 'three';
-import { createNeneWash } from './nene.js?v=pu46';
+import { createNeneWash } from './nene.js';
 
 const clamp = THREE.MathUtils.clamp;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -113,7 +113,8 @@ export function topSpeed(S) {
   let v = 60;
   for (; v < 400; v += 1) {
     const sw = S.sweepV ? sstep(S.sweepV[0], S.sweepV[1], v) : 0, q = 0.5 * 1.225 * v * v, CL = S.mass * 9.81 / (q * S.S);
-    if (q * S.S * (S.CD0 + (S.sweepCD || 0) * sw + (S.k + (S.sweepK || 0) * sw) * CL * CL) >= S.thrust * Math.max(0.55, 1 - S.lapse * v)) break;
+    // (with the extra thrust that easy flying has: the speed the player can really reach)
+    if (q * S.S * (S.CD0 + (S.sweepCD || 0) * sw + (S.k + (S.sweepK || 0) * sw) * CL * CL) >= S.thrust * (S.boost || 1) * Math.max(0.55, 1 - S.lapse * v)) break;
   }
   return v;
 }
@@ -224,7 +225,8 @@ export class Effects {
     // ---- vapour: how much of each, eased so that it gathers and clears rather than switching
     const gMax = S.gMax || 6, q = sstep(45, 85, speed), damp = Math.pow(this.humid, 0.8);
     const want = { wing: sstep(0.46 * gMax, 0.82 * gMax, g) * q * damp, tip: sstep(0.30 * gMax, 0.66 * gMax, g) * q * damp,
-      collar: X.fast ?? clamp(sstep(0.92 * (S.top || 150), 1.07 * (S.top || 150), speed) * damp + 0.35 * sstep(0.6 * gMax, 0.95 * gMax, g) * sstep(0.8 * (S.top || 150), 1.0 * (S.top || 150), speed), 0, 1) };
+      // (the last few km/h only, and never below 540: cruising, or coasting in on the arrival film, there is none)
+      collar: X.fast ?? clamp((damp + 0.35 * sstep(0.6 * gMax, 0.95 * gMax, g)) * sstep(0.96 * Math.max(S.top || 0, 157), 1.04 * Math.max(S.top || 0, 157), speed), 0, 1) };
     if (F.sr71) {
       const mach=S.plant?.air.mach??speed/340;
       want.collar=X.fast??Math.exp(-(((mach-1.01)/.074)**2))*.68*damp;

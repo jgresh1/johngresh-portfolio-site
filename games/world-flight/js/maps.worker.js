@@ -2,14 +2,19 @@
 // hands back what the game draws from them:
 //
 //   water      the tile's sea, lakes and rivers drawn into a small mask (sea 255, inland water 128)
-//   buildings  every footprint as walls and a roof, by what kind of building it is, largest first (shapes.js does that)
+//   buildings  every footprint as walls and a roof, by what kind of building it is, largest first (shapes.js does that);
+//              or, asked for apart, the small parts on them (kit.js)
 //   woods      where the map says trees stand, as a mask the page plants from
 //   names      towns, suburbs and airfields in the tile
 //
 // A vector tile is a protocol-buffer file: layers of features, each a list of drawing commands in whole numbers on
 // a 4096-wide grid. Nothing here touches the page, so a tile arriving cannot hold up a frame.
 
-import { buildings } from './shapes.js';
+import { buildings } from './shapes.js?v=wf23';
+import { gather, toner } from './photo.js?v=wf23';
+import { inside } from './plan.js?v=wf23';
+import { fill, sparse, lonely } from './fill.js?v=wf23';
+import { region } from './regions.js?v=wf23';
 
 /* ------------------------------------------------------------------ protocol buffers, just enough */
 class Pbf {
@@ -101,7 +106,7 @@ function area2(r) { let a = 0; for (let i = 0, n = r.length, j = n - 2; i < n; j
 
 /* ------------------------------------------------------------------ fetching */
 const cache = new Map();                    // 'z/x/y' -> bytes of the tile (a few dozen kept, for a second asking)
-const KEEP = 48;
+const KEEP = 32;
 const coming = new Map();                   // 'z/x/y' -> the fetch still on its way
 let fresh = false;                          // was the last tile handed out fetched just now (not taken from the store)
 function tileBytes(url, key) {
@@ -176,16 +181,25 @@ function names(layers, u8) {
 }
 
 /* ------------------------------------------------------------------ */
-const BUILT = ['building', 'landuse', 'poi', 'aeroway'];          // the layers buildings are made from
+const BUILT = ['building', 'landuse', 'poi', 'aeroway', 'transportation'];          // the layers buildings are made from
+const BARE = ['water', 'waterway', 'landcover', 'place'];                               // and what else fill.js looks at
+const MADE = new Map();                                                              // what fill.js made of a square, kept for when it is asked for again (the nearest few dozen)
+async function made(key, feats, extent, width, geo, plan, view, least) {
+  if (MADE.has(key)) return MADE.get(key);
+  const wx = Array.isArray(width) ? width[0] : width, wz = Array.isArray(width) ? width[1] : width, R = region(geo.lat, geo.lon), lone = lonely(R, geo.lat, geo.lon), need = sparse(feats, extent, wx, lone && least < 7); if (!need) return null;
+  const p = plan.n === view?.W / 256 ? view : await gather(plan.urls, plan.n, 9000, 1); if (!p) return null;         // (no photograph, no guess)
+  const list = fill(feats, extent, wx, wz, p, geo, R, 4, lone, need === 2); MADE.set(key, list); if (MADE.size > 60) MADE.delete(MADE.keys().next().value);
+  return list;
+}
 self.onmessage = async (e) => {
-  const { id, url, key, want, size = 512, width = 2000, least = 0, fine = true, geo = null } = e.data;
+  const { id, url, key, want, size = 512, width = 2000, least = 0, kit = false, geo = null, photo = null } = e.data;
   try {
-    const u8 = await tileBytes(url, key), wasFresh = fresh;
+    const u8 = await tileBytes(url, key), wasFresh = fresh, view = photo && u8 ? await gather(photo.urls, photo.n) : null;
     const out = { id, ok: true, empty: !u8, fresh: wasFresh }, move = [];
     if (u8) {
       const need = new Set();
       if (want.water) need.add('water');
-      if (want.buildings) for (const n of BUILT) need.add(n);
+      if (want.buildings) for (const n of photo?.plan ? BUILT.concat(BARE) : BUILT) need.add(n);
       if (want.woods) { need.add('landcover'); need.add('water'); need.add('building'); need.add('aeroway'); }
       if (want.names) { need.add('place'); need.add('aerodrome_label'); }
       const layers = readTile(u8, need);
@@ -193,13 +207,14 @@ self.onmessage = async (e) => {
       if (want.water) { out.water = waterMask(layers, size, u8); if (out.water) move.push(out.water.buffer); }
       if (want.woods) { out.woods = woodMask(layers, want.woods, u8); if (out.woods) move.push(out.woods.buffer); }
       if (want.names) out.names = names(layers, u8);
-      if (want.buildings && layers.building) {
+      if (want.buildings && (layers.building || photo?.plan)) {
         // the outlines, and what else in the tile says what each building is: the land it stands on, the markers in it
         const p = new Pbf(u8), feats = {};
-        for (const n of BUILT) { const L = layers[n]; if (L) feats[n] = L.feats.map((s) => readFeature(p, L, s)); }
-        const b = buildings(feats, layers.building.extent, width, least, geo || {}, fine);
+        for (const n of BUILT.concat(BARE)) { const L = layers[n]; if (L && need.has(n)) feats[n] = L.feats.map((s) => readFeature(p, L, s)); }
+        const extent = (layers.building || layers.transportation || layers.landuse)?.extent || 4096, extra = photo?.plan ? await made(key, feats, extent, width, geo, photo.plan, view, least) : null;
+        const b = buildings(feats, extent, width, least, geo || {}, { kit, tone: view && toner(view, inside), extra });
         if (b && b.bad) console.warn('buildings', key, b.bad, 'could not be shaped and were built plain');
-        if (b) { out.buildings = b; move.push(b.position.buffer, b.normal.buffer, b.bld.buffer, b.style.buffer, b.index.buffer, b.ends.buffer, b.scores.buffer, b.spans.buffer, b.at.buffer, b.kinds.buffer); }
+        if (b) { out[kit ? 'kit' : 'buildings'] = b; for (const v of Object.values(b)) if (ArrayBuffer.isView(v)) move.push(v.buffer); }
       }
     }
     self.postMessage(out, move);

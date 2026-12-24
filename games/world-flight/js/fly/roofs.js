@@ -46,8 +46,11 @@ export class Roofs {
     const prev = r.getRenderTarget(), sm = r.shadowMap.autoUpdate, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(), ac = r.autoClear, bg = this.scene.background;
     r.shadowMap.autoUpdate = false; r.autoClear = true; this.scene.background = null; this.scene.overrideMaterial = this.mat;
     r.setRenderTarget(this.rt); r.setClearColor(0x000000, 1);
-    r.render(this.scene, this.cam);
-    this.scene.overrideMaterial = null; this.scene.background = bg;
+    // the ground first; then the buildings, which are kept packed small and have a height version of their own
+    const cityOn = this.city.group.visible, landOn = this.terrain.group.visible;
+    this.city.group.visible = false; r.render(this.scene, this.cam); this.scene.overrideMaterial = null;
+    if (cityOn) { this.city.group.visible = true; this.terrain.group.visible = false; this.city.heights(true); r.autoClear = false; r.render(this.scene, this.cam); this.city.heights(false); this.terrain.group.visible = landOn; }
+    this.scene.background = bg;
     r.autoClear = ac; r.setRenderTarget(prev); r.setClearColor(cc, ca); r.shadowMap.autoUpdate = sm;
     for (const o of hidden) o.visible = true;
     const done = () => {

@@ -31,6 +31,14 @@ export async function engraving(model,twin){
       geo.setAttribute('position',new T.BufferAttribute(p,3));
       geo.setAttribute('normal',new T.BufferAttribute(take(Int8Array,nv*3),3,true));
       geo.setIndex(new T.BufferAttribute(take(Uint16Array,nt*3),1));
+      // The dial's shade is stored at the old points; one mean value does for all of the new ones.
+      const was=mesh.geometry.attributes.aSh;
+      if(was){
+        const mean=[0,0,0,0],a=new Uint8Array(nv*4);
+        for(let i=0;i<was.array.length;i++)mean[i&3]+=was.array[i]/was.count;
+        for(let i=0;i<a.length;i++)a[i]=Math.round(mean[i&3]);
+        geo.setAttribute('aSh',new T.BufferAttribute(a,4,true));
+      }
       geo.computeBoundingSphere();replace.push([mesh,geo]);
     }
     if(offset!==buf.byteLength)throw Error('Invalid instrument pack');

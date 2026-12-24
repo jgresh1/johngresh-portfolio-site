@@ -16,7 +16,7 @@
 // A sky is a list of plain numbers (SKY below), so one sky can be blended into another: a change of weather drifts
 // in over half a minute instead of switching.
 import * as THREE from 'three';
-import { ATMO } from './atmo.js';
+import { ATMO, sunOver } from './atmo.js';
 import { worldToGeo, geoToWorld } from './geo.js';
 import { WX } from './net.js';
 
@@ -48,9 +48,9 @@ const RAINY = { ...SHEET, low: 1, lowKind: 0.12, mid: 1, midBase: 3000, midTop: 
 
 // Every condition a report can name. The same list is the menu.
 export const CONDITIONS = {
-  clear: { name: 'Clear', sky: sky({ high: 0.06, vis: 55000 }) },
-  few: { name: 'A few clouds', sky: sky({ low: 0.17, lowBase: 1150, lowTop: 2000, high: 0.2, vis: 42000 }) },
-  scattered: { name: 'Scattered cloud', sky: sky({ low: 0.40, lowBase: 1050, lowTop: 2350, mid: 0.08, high: 0.3, vis: 34000, turb: 0.2 }) },
+  clear: { name: 'Clear', sky: sky({ high: 0.06, vis: 85000 }) },
+  few: { name: 'A few clouds', sky: sky({ low: 0.17, lowBase: 1150, lowTop: 2000, high: 0.2, vis: 64000 }) },
+  scattered: { name: 'Scattered cloud', sky: sky({ low: 0.40, lowBase: 1050, lowTop: 2350, mid: 0.08, high: 0.3, vis: 46000, turb: 0.2 }) },
   broken: { name: 'Broken cloud', sky: sky({ low: 0.72, lowKind: 0.6, lowBase: 950, lowTop: 1950, lowErode: 0.34, mid: 0.3, high: 0.3, vis: 26000, turb: 0.2, dark: 0.1 }) },
   overcast: { name: 'Overcast', sky: sky({ ...SHEET, low: 1, lowBase: 650, lowTop: 1300, mid: 0.85, high: 0.3, vis: 16000, dark: 0.3 }) },
   haze: { name: 'Haze', sky: sky({ high: 0.2, vis: 4500, fogTop: 1100 }) },
@@ -400,7 +400,9 @@ export class Weather {
     this.inCloud = inLow * here[0];
     this.bump = clamp(S.turb * (0.5 + 0.5 * (alt < S.lowTop ? 1 : 0.35)) + this.inCloud * (0.15 + 0.3 * clamp(S.lowKind, 0, 2)) + 0.5 * S.thunder * here[0] * under(S.lowBase, S.lowTop), 0, 1.4);
     const K = ATMO.clear, lum = 0.3 * K.hor.r + 0.55 * K.hor.g + 0.15 * K.hor.b, g = this.grey;
-    const ov = lum * (0.98 - 0.52 * dark);
+    // a closed sky sends down about half of what sun and clear sky would together, evenly, and the camera opens for it
+    const ov = Math.max(0.62 * K.all, 0.7 * lum) * (0.98 - 0.52 * dark);
+    A.uOver.value.setRGB(ov, ov, ov);
     A.uHorizon.value.setRGB(lerp(K.hor.r, ov * 0.93, g), lerp(K.hor.g, ov * 0.97, g), lerp(K.hor.b, ov * 1.04, g));
     A.uZenith.value.setRGB(lerp(K.zen.r, ov * 0.70, g), lerp(K.zen.g, ov * 0.74, g), lerp(K.zen.b, ov * 0.82, g));
     A.uGrey.value = g;
@@ -409,17 +411,18 @@ export class Weather {
     if (S.fogTop > 1) { const bg = Math.min(sig, 3 / 22000); A.uHaze.value = Math.max(K.haze, bg); A.uFog.value.set(Math.max(sig - bg, 0), S.fogTop, 0); }
     else { A.uHaze.value = Math.max(K.haze, sig); A.uFog.value.set(0, 120, 0); }
     // the clouds' own light: the sun on them, the sky above them, what comes up from below
-    const u = C.u, day = K.light, n = ATMO.night;
-    u.uSunE.value = 1.75 * day + 0.26 * (ATMO.moon || 0);          // (the moon's share: a seventh of the sun's)
+    const u = C.u, n = ATMO.night, day = sunOver(lerp(S.lowBase, S.lowTop, 0.7) + A.uLift.value, u.uSunCol.value);
+    u.uSunE.value = 1.22 * day + 0.26 * (ATMO.moon || 0);          // (the moon's share: a seventh of the sun's)
+    { const hi = sunOver(S.highAlt + A.uLift.value, u.uSunHi.value); u.uSunHi.value.multiplyScalar(1.22 * hi); if (ATMO.moon > 0 && hi === 0) u.uSunHi.value.setRGB(0.56, 0.70, 1.0).multiplyScalar(0.26 * ATMO.moon); }
     const ah = 0.58;
-    u.uAmbHi.value.setRGB(ah * lerp(K.zen.r * 0.55 + K.hor.r * 0.5, ov * 0.9, g * 0.5) + 0.004, ah * lerp(K.zen.g * 0.55 + K.hor.g * 0.5, ov * 0.92, g * 0.5) + 0.005, ah * lerp(K.zen.b * 0.5 + K.hor.b * 0.5, ov * 0.97, g * 0.5) + 0.008);
-    const bl = lum * (0.34 - 0.2 * S.dark);                                             // undersides: grey, darker the thicker the sky; at night the city's glow
+    u.uAmbHi.value.setRGB(ah * lerp(K.zenC.r * 0.55 + K.horC.r * 0.6, ov * 0.9, g * 0.5) + 0.004, ah * lerp(K.zenC.g * 0.55 + K.horC.g * 0.6, ov * 0.92, g * 0.5) + 0.005, ah * lerp(K.zenC.b * 0.5 + K.horC.b * 0.6, ov * 0.97, g * 0.5) + 0.008);
+    const lumC = 0.3 * K.horC.r + 0.55 * K.horC.g + 0.15 * K.horC.b, bl = Math.min(lum, 1.25 * lumC) * (0.34 - 0.2 * S.dark);                                             // undersides: grey, darker the thicker the sky; at night the city's glow
     u.uAmbLo.value.setRGB(bl * 0.96 + 0.036 * n, bl * 1.0 + 0.025 * n, bl * 1.08 + 0.017 * n);
     A.uShadeFar.value.set(1 - 0.85 * here[0], 1 - 0.6 * here[1]);
     A.uEnvCloud.value.set(cl, cm, ch * S.highOp);
     // what the ground gets: the sky's own light holds up under cloud, the picture is opened up a little, a storm is dark
     this.ambient = lerp(1, 1.22 - 0.75 * dark, g);
-    this.exposure = lerp(1, 1.18 - 0.42 * dark, g);
+    this.exposure = lerp(1, 1.72 - 0.70 * dark, g);
     /* ---- what is falling here */
     const below = alt < lerp(S.lowBase, S.lowTop, 0.5) ? 1 : 1 - smooth(lerp(S.lowBase, S.lowTop, 0.5), S.lowTop, alt);
     const share = S.showery > 0.5 ? smooth(0.35, 0.75, here[0]) * here[3] : here[3];

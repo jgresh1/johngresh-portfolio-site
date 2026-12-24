@@ -62,6 +62,18 @@ export class Sound {
   mute(on) { this.muted = on; try { localStorage.setItem('world.mute', on ? '1' : '0'); } catch { /* private window */ } if (this.ctx) this.master.gain.setTargetAtTime(on ? 0 : this.level, this.ctx.currentTime, 0.05); }
   suspend(on) { if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); }
 
+  // The flight is left (for the globe, the hangar, another place): engine, wind, gear and rain go silent. It works in every
+  // state: called just after a pause the sound is still asleep for a moment, and what update() is told then is lost. That
+  // is how the engine used to run on over the world map. The next update() of a flight brings everything back.
+  still() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime, awake = c.state === 'running';
+    for (const g of [this.eng, this.hallIn, this.hydraulic.gn, this.wind.gn, this.windLo.gn, this.rainHi.gn, this.rainMid.gn]) {
+      if (awake) g.gain.setTargetAtTime(0, t, 0.12); else { g.gain.cancelScheduledValues(0); g.gain.setValueAtTime(0, t); }
+    }
+    this.stopDoor();
+  }
+
   // spool 0..1, speed m/s, where: 'chase' | 'cockpit' | 'flyby' | 'hangar'; dist m and closing m/s (positive = coming nearer) for fly-by and film
   update({ spool = 0, speed = 0, where = 'chase', dist = 12, closing = 0, buffet = 0, ground = false, gain = 1, aft = 0, moving = 0, rpm = 0 }) {
     const c = this.ctx; if (!c || c.state !== 'running') return;

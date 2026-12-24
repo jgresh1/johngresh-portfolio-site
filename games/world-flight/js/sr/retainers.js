@@ -12,11 +12,11 @@ export function flushHead(b,g,at,normal,r,k,metal='lockRing'){
   const res=b.micro?13:9;
   b.rod(g,'joint',offset(-.44),offset(.081),1.12*r,1.18*r,res);
   b.rod(g,metal,offset(.072),offset(.216),1.035*r,.89*r,res);
-  if(!b.micro)return;
+  if(!b.micro&&!b.desk)return;
   b.rod(g,'joint',offset(.19,-.66),offset(.19,.66),r*.104,r*.104,6);
 }
 
-export function retainers(b,g,s,part,point,lo,hi,left,right){
+export function* retainers(b,g,s,part,point,lo,hi,left,right){
   const fix=(u,v)=>vec(...point(mix(lo,hi,u),mix(left(u),right(u),v)));
   const section=(U,V,e,h=0)=>{
     // Offset both coordinates together at a corner, so adjacent strips
@@ -31,6 +31,7 @@ export function retainers(b,g,s,part,point,lo,hi,left,right){
   };
   const width=part===0?.017:part===2?.026:.021;
   for(let j=0;j<4;j++){
+    yield;
     const along=(t,e,h)=>j<2?section(t,j,e,h):section(j-2,t,e,h);
     const n=b.flight?9:b.lite?14:22;
     const edge=(m,a,A,h,H)=>{

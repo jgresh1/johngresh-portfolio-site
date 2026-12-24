@@ -277,7 +277,8 @@ export class Blackbird{
     this.hyd=Math.max(...this.engines.map(e=>e.pressure));this.surfaces=Math.max(...this.engines.map(e=>e.surfaceP));
     this.brake=Math.max(a.brake||0,+s.brake);
     this.wheelBrake=this.brake*(s.anti?.994:.873);
-    if(a.ground&&a.speed>.1)this.wheelSpeed=a.speed;
+    const over=a.groundSpeed??a.speed;
+    if(a.ground&&over>.1)this.wheelSpeed=over;
     else this.wheelSpeed=lag(this.wheelSpeed,0,h,this.wheelBrake?.084:4.1);
     this.rolled+=this.wheelSpeed*h;
     this.tireHeat=lag(this.tireHeat,20+.42*this.wheelBrake*this.wheelSpeed+.16*this.skin,h,6.2);

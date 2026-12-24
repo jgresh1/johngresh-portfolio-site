@@ -3,8 +3,10 @@
 // the page uses: -Z forward, +Y up, +X starboard, origin at the centre of gravity.
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
-import { buildPilot, loadHands, turnHose } from './pilot.js?v=fleet50';
-import { NOISE, FINE, GLOSS, POLISH, finish } from './finish.js';
+import { buildPilot, loadHands, turnHose } from './pilot.js';
+import { NOISE, FINE, calm } from './finish.js';
+import { surface, clearGlass, padShade, lit, shadeOf, makeDetail, groundCopy, outdoors, LIGHT, DETAIL } from './skin.js';
+import { katyPaint } from './paint.js';
 import { buildExhaust, ZC as PIPE_Z, BORE } from './engine.js';
 import { shadowProxies } from './merge.js';
 import {finishIntakes} from './inlet.js';
@@ -14,9 +16,9 @@ export const CG = new THREE.Vector3(2.74, 0, 1.16);      // Blender coordinates;
 export const GEAR_H = 1.16;                              // centre of gravity above the ground when standing on its wheels
 export const EYE = new THREE.Vector3(2.096, 0, 1.786);    // just forward of the seat, above the compass
 const D2R = Math.PI / 180;
-const LIMIT = { ail: 17, elev: 19, rud: 22 };           // degrees
+const LIMIT = { ail: 17, elev: 20, dn: 16, rud: 22 };           // degrees either way, the elevators up and down: the travel the physics gives them (specs.js)
 
-const MODEL_V = 5;            // 5: the cockpit's lettering, slotted screws and rounded edges (tools/jet_cockpit.py). 4: the control rods are parts of their own (linkUp). 2: the jet pipe's old internals left out (engine.js builds them). 3: rudder markings ride on the rudder; pilot name
+const MODEL_V = 7;            // 7: the light Katy's tail (add_parts.py, katy_light) and corners. 6: the stored shade (tools/bake_shade.py) and new wheels, fork and cowl band (tools/add_parts.py). 5: the cockpit's lettering, slotted screws and rounded edges (tools/jet_cockpit.py). 4: the control rods are parts of their own (linkUp). 2: the jet pipe's old internals left out (engine.js builds them). 3: rudder markings ride on the rudder; pilot name
 // A download that cannot hang. If no bytes arrive for `quiet` milliseconds the request is dropped and asked for
 // again (three times, the later ones past the browser's own copy); `onProgress(bytes so far, bytes in all or 0)`.
 export async function grab(url, { onProgress, tries = 3, quiet = 12000 } = {}) {
@@ -45,6 +47,7 @@ export async function fetchBin(url, onProgress) {
   const u = new Uint8Array(buf, 0, 2);
   // a server may or may not have unpacked the gzip on the way: look at the bytes rather than trust headers
   if (u[0] === 0x1f && u[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  await calm();                                            // (what is made of it next takes up to half a second in one piece)
   return buf;
 }
 
@@ -53,7 +56,8 @@ const f = (v) => Number(v).toFixed(5);
 const v3 = (c) => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
 // (the noise and the close-range finishes are in finish.js; the name is handed on for the modules that take it from here)
 export { NOISE };
-// The airframe is sheet riveted to ribs, spars and frames. Each kind of surface lays its own rows out (kRv), its
+// The skin of the light model (the full one's is in paint.js). The airframe is plywood on ribs, spars and frames, under
+// aluminium paint: it has joints and no rivets. Only the engine's cowl is sheet, with its rows of rivets (kRv). Each kind of surface lays out its
 // joints (kSm) and the height of its skin in metres (kH: each rivet head is a low dome under half a millimetre proud, kDm; joints
 // sit a third of a millimetre low; and each bay between its supports is dished by about half a millimetre, which is
 // what makes real metal skin catch the light). Seen from a hand's breadth the heads are what the eye checks first.
@@ -63,21 +67,19 @@ const SKIN = {
   wing: /* glsl */`
       float sAy = abs(vKp.y), sN = knear(vKp), sM = kmid(vKp);
       float sRib = (fract(sAy / 0.27 + 0.5) - 0.5) * 0.27, sSpar = (fract(vKp.x / 0.46 + 0.5) - 0.5) * 0.46;
-      float sJr = step(0.5, mod(floor(sAy / 0.27 + 0.5), 2.0)), sRr = sRib - 0.009 * sJr;       // where two sheets meet, the rivets stand beside the joint, not on it
-      float kRv = max(krow(vKp.x, sRr, 0.030), max(krow(sAy, sSpar - 0.010, 0.030), krow(sAy + 0.015, sSpar + 0.010, 0.030))) * sN;
-      float kDm = max(kdom(vKp.x, sRr, 0.030), max(kdom(sAy, sSpar - 0.010, 0.030), kdom(sAy + 0.015, sSpar + 0.010, 0.030))) * sN;
+      float sJr = step(0.5, mod(floor(sAy / 0.27 + 0.5), 2.0)), kRv = 0.0, kDm = 0.0;
       float kSm = max(kline(sRib, 0.0014) * sJr, kline(sSpar, 0.0014)) * sM;
       float kH = 0.00042 * kDm - 0.00045 * kSm - 0.00055 * sM * (0.3 + 0.7 * kh3(vec3(floor(sAy / 0.27), floor(vKp.x / 0.46), 3.0))) * (0.5 - 0.5 * cos(6.2832 * sAy / 0.27)) * (0.5 - 0.5 * cos(6.2832 * vKp.x / 0.46));
       // dirt drawn back from each joint by the air
       diffuseColor.rgb *= 1.0 - 0.07 * sM * kvn(vec3(vKp.x * 2.2, sAy * 55.0, 2.0)) * smoothstep(0.0, 0.20, sSpar + 0.23);`,
   fuselage: /* glsl */`
       vec2 sC = vec2(vKp.y, vKp.z - 1.20); float sRad = max(length(sC), 0.04), sTh = atan(sC.x, sC.y);
-      float sN = knear(vKp), sM = kmid(vKp), sBody = 1.0 - kCone;
+      float sN = knear(vKp), sM = kmid(vKp), sBody = 1.0 - kCone, sTin = smoothstep(3.585, 3.595, vKp.x);      // the cowl
       float sFr = (fract(vKp.x / 0.31 + 0.5) - 0.5) * 0.31, sSt = (fract(sTh / 0.2618 + 0.5) - 0.5) * 0.2618 * sRad;
       float sJf = step(0.5, mod(floor(vKp.x / 0.31 + 0.5), 2.0)), sJs = step(mod(floor(sTh / 0.2618 + 0.5) + 12.0, 4.0), 0.5);
       float sFv = sFr - 0.009 * sJf, sSv = sSt - 0.009 * sJs;
-      float kRv = max(krow(sTh * sRad, sFv, 0.028), krow(vKp.x, sSv, 0.034)) * sN * sBody;
-      float kDm = max(kdom(sTh * sRad, sFv, 0.028), kdom(vKp.x, sSv, 0.034)) * sN * sBody;
+      float kRv = max(krow(sTh * sRad, sFv, 0.028), krow(vKp.x, sSv, 0.034)) * sN * sTin;
+      float kDm = max(kdom(sTh * sRad, sFv, 0.028), kdom(vKp.x, sSv, 0.034)) * sN * sTin;
       float kSm = max(kline(sFr, 0.0014) * sJf, kline(sSt, 0.0014) * sJs) * sM * sBody;
       float kH = 0.00042 * kDm - 0.00045 * kSm - 0.00030 * sM * sBody * (0.3 + 0.7 * kh3(vec3(floor(vKp.x / 0.31 + 0.5), floor(sTh / 0.2618), 5.0))) * (0.5 + 0.5 * cos(6.2832 * vKp.x / 0.31)) * (0.5 - 0.5 * cos(6.2832 * sTh / 0.2618));
       diffuseColor.rgb *= 1.0 - 0.06 * sM * sBody * kvn(vec3(vKp.x * 2.0, sTh * 30.0, 4.0)) * smoothstep(0.0, 0.14, sFr + 0.155);`,
@@ -85,9 +87,7 @@ const SKIN = {
       float sN = knear(vKp), sM = kmid(vKp);
       float sRib = (fract(vKp.z / 0.24 + 0.5) - 0.5) * 0.24, sSpar = (fract(vKp.x / 0.38 + 0.5) - 0.5) * 0.38;
       float sJr = step(0.5, mod(floor(vKp.z / 0.24 + 0.5), 2.0)), sJp = step(0.5, mod(floor(vKp.x / 0.38 + 0.5), 2.0));
-      float sRr = sRib - 0.009 * sJr, sPr = sSpar - 0.009 * sJp;
-      float kRv = max(krow(vKp.x, sRr, 0.030), krow(vKp.z, sPr, 0.030)) * sN;
-      float kDm = max(kdom(vKp.x, sRr, 0.030), kdom(vKp.z, sPr, 0.030)) * sN;
+      float kRv = 0.0, kDm = 0.0;
       float kSm = max(kline(sRib, 0.0014) * sJr, kline(sSpar, 0.0014) * sJp) * sM;
       float kH = 0.00042 * kDm - 0.00045 * kSm - 0.00045 * sM * (0.5 - 0.5 * cos(6.2832 * vKp.z / 0.24)) * (0.5 - 0.5 * cos(6.2832 * vKp.x / 0.38));`,
 };
@@ -139,32 +139,39 @@ function decalParts(C) {
     rough: 'roughnessFactor = clamp( roughnessFactor + 0.16 * ( kfbm( vKp * 34.0 ) - 0.5 ) + 0.06 * kSm, 0.08, 1.0 );', normal: SKIN_BUMP };
 }
 
-// What each of the Katy's other materials is made of (finish.js), by its name in the model. Nearly all of them are
-// in the cockpit, which is what is looked at from a hand's breadth.
-const PRIMER = [0.47, 0.49, 0.27];                    // zinc chromate, under the Katy's paint
+// What each of the Katy's other materials is made of (skin.js, SURF), by its name in the model, with what differs from
+// the table there. Nearly all of them are in the cockpit, which is what is looked at from a hand's breadth.
 const FINISH = [
-  [/^Katy_panelblack$/, 'wrinkle'],
-  [/^Katy_(bezel|grip)$/, 'bakelite'],
-  [/^Katy_interior$/, 'enamel', { floor: 0.98 }],
-  [/^Katy_(red|white)$/, 'enamel', { wear: 0.6 }],
-  [/^Katy_(wood|floorwood)$/, 'wood'],
-  [/^Katy_leather$/, 'leather'],
-  [/^Katy_webbing$/, 'weave'],
-  [/^Katy_canvas$/, 'weave', { pitch: 0.0008 }],
-  [/^(Katy_alu|Katy_alu_dull|KatyFrameAlu|Katy_placard)$/, 'metal'],
-  [/^Katy_(steel|zinc)$/, 'metal', { ox: 0.10 }],
-  [/^Katy_chrome$/, 'metal', { ox: 0.03, line: 0.4 }],
-  [/^Katy_brass$/, 'metal', { ox: 0.22, tint: [0.62, 0.72, 0.55] }],
-  [/^Katy_dialblack$/, 'dialface'],
-  [/^Katy_(dialwhite|yellow|green)$/, 'ink'],
+  [/^Katy_panelblack$/, 'crackle', { color: [.022, .022, .023] }],
+  [/^Katy_(bezel|grip|sleeve)$/, 'bakelite', {}],
+  [/^Katy_interior$/, 'enamel', { dirt: .5, wear: .5, wearColor: [.33, .23, .12], wearMetal: 0, wearRough: .6 }],      // the tub is wood under its paint
+  [/^Katy_red$/, 'enamelclean', { rough: .30 }],
+  [/^Katy_(wood|floorwood)$/, 'ply', {}],
+  [/^Katy_leather$/, 'leather', {}],
+  [/^Katy_webbing$/, 'webbing', {}],
+  [/^Katy_canvas$/, 'cloth', {}],
+  [/^(Katy_alu|KatyFrameAlu)$/, 'sheet', { size: .2, bump: .45, rough: .33 }],
+  [/^Katy_alu_dull$/, 'sheet', {}],
+  [/^Katy_duct$/, 'sheet', { dirt: .5 }],
+  [/^(Katy_zinc|Katy_chromate)$/, 'cast', { bump: .3 }],
+  [/^KatyTape$/, 'sheet', { bump: .3, dirt: .4 }],
+  [/^Katy_steel$/, 'steel', {}],
+  [/^Katy_chrome$/, 'chrome', { rough: .09 }],
+  [/^Katy_brass$/, 'brass', {}],
+  [/^Katy_ceramic$/, 'chrome', { dirt: .3, bump: .2 }],
+  [/^Katy_(dialblack|placard)$/, 'dial', {}],
+  [/^Katy_(dialwhite|yellow|green)$/, 'ink', {}],
+  [/^Katy_(black|navy|white|red_mark|white_mark|blue_ins|blue_rnd|red_rnd|white_rnd|yellow_mark)$/, 'ink', { size: .17, bump: .3, av: .12, blot: .12, mott: .12, rough: .40, dirt: .25 }],      // lettering brushed on by hand
+  [/^Katy_(sealant|rubber_mark)$/, 'rubber', { bump: .4 }],
 ];
 
-function paintParts(kind, C, fine = false) {
+// nothing painted may show inside the jet pipe: the fuselage's end cap and the fin's base both run through its bore
+const PIPE_CUT = `if ( vKp.x > 4.296 && length( vec2( vKp.y, vKp.z - ${f(PIPE_Z)} ) ) < ${f(BORE)} ) discard;
+`;
+function paintParts(kind, C) {
   const RED = v3(C.RED), BLUE = v3(C.BLUE), BLACK = v3(C.BLACK);
   const p = { vertPars: 'varying vec3 vKp; varying vec3 vKn;', vert: 'vKp = position; vKn = normal;', fragPars: 'varying vec3 vKp; varying vec3 vKn;' + NOISE };
-  // nothing painted may show inside the jet pipe: the fuselage's end cap and the fin's base both run through its bore
-  const CUT = `if ( vKp.x > 4.296 && length( vec2( vKp.y, vKp.z - ${f(PIPE_Z)} ) ) < ${f(BORE)} ) discard;
-`;
+  const CUT = PIPE_CUT;
   if (kind === 'fuselage') {
     // red cone and intake lip; matt black anti-glare panel; nose cone and engine cowl are sheet metal
     p.fragPars += lipFn(C);
@@ -175,11 +182,11 @@ function paintParts(kind, C, fine = false) {
       float kGlare = (1.0 - kCone) * (1.0 - kaa(1.62, vKp.x)) * kaa(kZe, vKp.z);
       float kSheet = max(kCone, kaa(${f(C.COWL_S)}, vKp.x));
       diffuseColor.rgb *= 0.93 + 0.10 * kfbm(vKp * 2.6);
-      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED}, kRed), ${BLACK}, kGlare);` + SKIN.fuselage + SKIN_TONE + (fine ? GLOSS.color(PRIMER, '( 1.0 - kSheet )') : '');
+      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED}, kRed), ${BLACK}, kGlare);` + SKIN.fuselage + SKIN_TONE;
     p.rough = /* glsl */`roughnessFactor = mix(roughnessFactor, ${f(C.SHEET_ROUGH)}, kSheet);
       roughnessFactor = mix(mix(clamp(roughnessFactor + 0.10 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0), 0.26, kRed), 0.76, kGlare);`;
     p.metal = `metalnessFactor = mix(metalnessFactor, ${f(C.SHEET_METAL)}, kSheet) * (1.0 - max(kRed, kGlare));`;
-    p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP;
+    p.rough += SKIN_ROUGH; p.normal = SKIN_BUMP;
   } else if (kind === 'wing') {
     p.vertPars += 'attribute float le_dist; varying float vLe;'; p.vert += 'vLe = le_dist;';
     p.fragPars += lipFn(C) + 'varying float vLe;';
@@ -188,32 +195,17 @@ function paintParts(kind, C, fine = false) {
       float kRed = max(kaa(-0.004, vLe) * (1.0 - kaa(0.020, vLe)) * kInb, klip(vKp));
       float kBlue = kaa(-0.070, vLe) * (1.0 - kaa(-0.004, vLe)) * kInb * (1.0 - kRed);
       diffuseColor.rgb *= 0.92 + 0.11 * kfbm(vKp * 2.6);
-      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED} * 0.8, kRed), ${BLUE}, kBlue);` + SKIN.wing + SKIN_TONE + (fine ? GLOSS.color(PRIMER) : '');
+      diffuseColor.rgb = mix(mix(diffuseColor.rgb, ${RED} * 0.8, kRed), ${BLUE}, kBlue);` + SKIN.wing + SKIN_TONE;
     p.rough = 'roughnessFactor = mix(clamp(roughnessFactor + 0.10 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0), 0.62, max(kRed, kBlue));';
     p.metal = 'metalnessFactor *= 1.0 - max(kRed, kBlue);';
-    p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP;
+    p.rough += SKIN_ROUGH; p.normal = SKIN_BUMP;
   } else if (kind === 'bare') {                       // hand-beaten aluminium: dull oxidised blotches
     p.color = 'float kOx = smoothstep(0.42, 0.66, kfbm(vKp * 5.0)); diffuseColor.rgb *= mix(1.0, 0.70, kOx * 0.8);';
     p.rough = 'roughnessFactor = clamp(roughnessFactor + 0.22 * kOx + 0.10 * (kfbm(vKp * 14.0) - 0.5), 0.05, 1.0);';
   } else {
     p.color = CUT + 'diffuseColor.rgb *= 0.93 + 0.10 * kfbm(vKp * 2.6);';
     p.rough = 'roughnessFactor = clamp(roughnessFactor + 0.12 * (kfbm(vKp * 6.0) - 0.5), 0.05, 1.0);';
-    if (kind === 'fin') { p.color += SKIN.fin + SKIN_TONE + (fine ? GLOSS.color(PRIMER) : ''); p.rough += SKIN_ROUGH + (fine ? GLOSS.rough : ''); p.normal = SKIN_BUMP; }       // the fin and rudder: ribs across, spars up
-  }
-  if (fine) {
-    if (kind === 'bare' || kind === 'silver') {
-      p.color += /* glsl */`
-        float kH=0.;
-        float hand=kvn(vKp*vec3(9.,321.,352.))-.5;
-        float mottle=kfbm(vKp*110.)-.5;
-        float stain=(.5+mottle)*smoothstep(.41,.79,kvn(vKp*19.));
-        float worn=qsee(vKp,.006);
-        kH=(.000031*hand+.000043*mottle)*worn;
-        diffuseColor.rgb*=1.+worn*(.078*hand+.064*mottle-.11*stain);`;
-      p.normal=SKIN_BUMP;
-      p.rough+='roughnessFactor=clamp(roughnessFactor+worn*(.131*hand+.089*mottle+.145*stain),.12,.83);';
-    }
-    p.emissive = POLISH;
+    if (kind === 'fin') { p.color += SKIN.fin + SKIN_TONE; p.rough += SKIN_ROUGH; p.normal = SKIN_BUMP; }       // the fin and rudder: ribs across, spars up
   }
   return p;
 }
@@ -256,16 +248,19 @@ class JetModel {
     }
     const [b0, b1] = man.bbox, sx = (b1[0] - b0[0]) / 65535, sy = (b1[1] - b0[1]) / 65535, sz = (b1[2] - b0[2]) / 65535;
     const mats = man.materials.map((m) => this.material(m, man.consts));
+    // straps as they lie on the empty seat; and the plain ones the inspection page starts from, which dresses the seat itself
+    this.empty = new THREE.Group(); this.bare = new THREE.Group(); this.bare.visible = false; this.model.add(this.empty, this.bare);
     for (const g of man.groups) {
       const q = new Uint16Array(buf, g.pos, g.verts * 3), pos = new Float32Array(g.verts * 3);
       for (let i = 0; i < g.verts; i++) { pos[i * 3] = b0[0] + q[i * 3] * sx; pos[i * 3 + 1] = b0[1] + q[i * 3 + 1] * sy; pos[i * 3 + 2] = b0[2] + q[i * 3 + 2] * sz; }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf, g.nor, g.verts * 3), 3, true));
+      shadeOf(geo, buf, g);
       if (g.led !== undefined) geo.setAttribute('le_dist', new THREE.BufferAttribute(new Float32Array(buf, g.led, g.verts), 1));
       geo.setIndex(new THREE.BufferAttribute(g.i32 ? new Uint32Array(buf, g.idx, g.tris * 3) : new Uint16Array(buf, g.idx, g.tris * 3), 1));
       const info = man.materials[g.m], mesh = new THREE.Mesh(geo, mats[g.m]);
-      if(!g.part)finishIntakes(info.name,geo,lod==='lo');
+      if(!g.part){finishIntakes(info.name,geo,lod==='lo');padShade(geo);}
       geo.computeBoundingSphere(); geo.computeBoundingBox();
       mesh.name = info.name + (g.part ? ':' + g.part : '');
       // A pair of flat closure plates in the old wheel fairings protruded
@@ -283,7 +278,8 @@ class JetModel {
       const clear = info.kind === 'glass' || info.kind === 'thin';
       mesh.castShadow = !clear && !info.decal; mesh.receiveShadow = !clear;
       if (clear) { mesh.renderOrder = 20; this.glass.push(mesh); }
-      if (g.part) { const p = this.parts[g.part]; mesh.position.copy(p.pivot.position).negate(); p.pivot.add(mesh); }
+      if (g.empty || g.lab) { mesh.castShadow = false; (g.empty ? this.empty : this.bare).add(mesh); }
+      else if (g.part) { const p = this.parts[g.part]; mesh.position.copy(p.pivot.position).negate(); p.pivot.add(mesh); }
       else this.model.add(mesh);
     }
     this.splitTail = splitRudder(this);
@@ -291,8 +287,8 @@ class JetModel {
     this.head = this.pilot.userData.head || new THREE.Group(); this.model.add(this.pilot);
     this.oxygenLine=this.pilot.getObjectByName('Flexible oxygen line');
     if (!jet.sectionOnly) {
-      this.materials.push(...this.pilot.userData.materials);
-      const ex = buildExhaust(jet.uHeat); this.model.add(ex); this.materials.push(...ex.userData.materials);
+      this.materials.push(...this.pilot.userData.materials); for (const m of this.pilot.userData.materials) if (!m.transparent) lit(m, { open: [.62, .10], inside: true });      // (he sits under the canopy, in the tub)
+      const ex = buildExhaust(jet.uHeat); for (const m of ex.userData.materials) lit(m, { open: [.42, .30] }); this.model.add(ex); this.materials.push(...ex.userData.materials);
     }
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
     this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion(); this._ax = new THREE.Vector3(1, 0, 0);
@@ -305,17 +301,19 @@ class JetModel {
   material(m, C) {
     let mat;
     if (m.kind === 'glass' || m.kind === 'thin') {
-      mat = clearMaterial('jet-' + m.kind, m.kind === 'glass' ? new THREE.Vector2(0.13, 0.86) : new THREE.Vector2(0.03, 0.4));
+      mat = m.kind === 'glass' ? clearGlass('jet-pane-k', { axis: 1.62 }) : clearGlass('jet-lens', { dust: 0.010, scratch: 0.6, tint: [0.985, 0.99, 0.985] });
     } else {
-      const p = { color: new THREE.Color().setRGB(m.color[0], m.color[1], m.color[2]), metalness: m.metal, roughness: m.rough, side: THREE.DoubleSide };
-      mat = m.coat > 0 ? new THREE.MeshPhysicalMaterial({ ...p, clearcoat: m.coat, clearcoatRoughness: 0.05 }) : new THREE.MeshStandardMaterial(p);
+      // (the close-range surfaces are the full model's: the light one, which every device starts on, keeps the plain rules)
+      const kind = /PaintFin|Rudder/.test(m.name) ? 'fin' : m.kind, skin = ['fuselage', 'wing', 'silver', 'bare'].includes(m.kind);
+      const fine = FINE.on && this.lod === 'hi', own = fine && !skin ? FINISH.find((e) => e[0].test(m.name)) : null, o = own?.[2] || {}, c = o.color || m.color;
+      const p = { color: new THREE.Color().setRGB(c[0], c[1], c[2]), metalness: o.metal ?? m.metal, roughness: o.rough ?? m.rough, side: THREE.DoubleSide };
+      mat = m.coat > 0 && !own ? new THREE.MeshPhysicalMaterial({ ...p, clearcoat: m.coat, clearcoatRoughness: 0.05 }) : new THREE.MeshStandardMaterial(p);
       if (m.decal) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; }
       if (m.name === 'Katy_seam') { mat.polygonOffsetFactor = -5; mat.polygonOffsetUnits = -24; }       // hair-thin strips on a curved skin: from close they broke into dashes
       const paint = m.decal && /Katy_(black|navy|white|red_mark|white_mark|blue_ins|blue_rnd|red_rnd|white_rnd|yellow_mark)$/.test(m.name);
-      const kind = /PaintFin|Rudder/.test(m.name) ? 'fin' : m.kind;
-      // (the close-range finishes are the full model's: the light one, which every device starts on, keeps the plain rules)
-      const fine = FINE.on && this.lod === 'hi', glossy = fine && ['fuselage', 'wing', 'fin', 'silver', 'bare'].includes(kind);
-      if (['fuselage', 'wing', 'silver', 'bare'].includes(m.kind)) patch(mat, 'jet-' + kind + (glossy ? '-f' : ''), paintParts(kind, C, glossy));
+      if (skin && fine) { const F = katyPaint(kind, C, lipFn(C), PIPE_CUT); patch(mat, F.key, F.parts, { uDet: DETAIL.uDet }); }
+      else if (skin) patch(mat, 'jet-' + kind, paintParts(kind, C));
+      else if (own) { const F = surface(own[1], o); patch(mat, 'jet-' + F.key, F.parts, F.uniforms); }
       else if (paint) patch(mat, 'jet-decal', decalParts(C));
       else if (m.name === 'Katy_hotsteel') {
         // the jet pipe's outer skin: stainless, straw then purple then blue towards the lip where it runs hottest
@@ -375,10 +373,8 @@ class JetModel {
         patch(mat, 'jet-lamp', { vertPars: 'varying vec3 vKp;', vert: 'vKp = position;', fragPars: 'uniform float uLamp; varying vec3 vKp;' + NOISE,
           color: 'float kLn = 1.0 - smoothstep( 0.0007, 0.0030, kpx( vKp ) ); float kH = 0.00022 * kLn * cos( vKp.x * 1745.0 ); diffuseColor.rgb *= 1.0 - 0.10 * kLn * ( 0.5 + 0.5 * cos( vKp.x * 1745.0 + 3.1416 ) );',
           emissive: 'totalEmissiveRadiance += diffuseColor.rgb * uLamp;', normal: SKIN_BUMP }, { uLamp: this.uLamp });
-      } else {
-        const fin = fine ? FINISH.find((e) => e[0].test(m.name)) : null;
-        if (fin) { const F = finish(fin[1], fin[2]); patch(mat, 'jet-f-' + F.key, F.parts); } else patch(mat, 'jet-std', {});
-      }
+      } else patch(mat, 'jet-std', {});
+      lit(mat, { inside: /^Katy_(interior|panelblack|bezel|grip|dial\w+|leather|webbing|canvas|\w*wood|green|yellow|slot|placard|coverglass)$/.test(m.name) });
     }
     mat.envMapIntensity = 1.0;
     this.materials.push(mat);
@@ -407,11 +403,11 @@ class JetModel {
 
   // put the control surfaces, stick, throttle and the pilot's head where the smoothed commands `c` say
   apply(c) {
-    this.turn('ail_R', -c.ail * LIMIT.ail); this.turn('ail_L', c.ail * LIMIT.ail);
-    const e = -c.elev * LIMIT.elev - (1 - c.parked) * 7;                          // 7 degrees of droop built into the parked model
+    this.turn('ail_R', -c.ailS * LIMIT.ail); this.turn('ail_L', c.ailS * LIMIT.ail);
+    const e = -c.elevS * (c.elevS > 0 ? LIMIT.elev : LIMIT.dn) - (1 - c.parked) * 7;                          // 7 degrees of droop built into the parked model
     this.turn('elev_R', e); this.turn('elev_L', e);
-    this.turn('rudder', c.rud * LIMIT.rud);
-    this.splitTail?.pose(c.rud * LIMIT.rud, c.brake || 0);
+    this.turn('rudder', c.rudS * LIMIT.rud);
+    this.splitTail?.pose(c.rudS * LIMIT.rud, c.brake || 0);
     this.linkUp();
     this.turn('throttle', c.thr * 38);
     const st = this.parts.stick;
@@ -439,7 +435,7 @@ export class Jet {
     this.toBody = M.clone().multiply(new THREE.Matrix4().makeTranslation(-CG.x, -CG.y, -CG.z));
     this.uHeat = { value: 0 }; this.uLamp = { value: 0 };
     this.models = {}; this.active = null; this.lod = null; this.env = null; this.envK = 1; this.inside = false; this.aboard = false;
-    this.ctl = { ail: 0, elev: 0, rud: 0, thr: 0, parked: 1, look: 0, rolled: 0, sweep: 0, flap: 0 };
+    this.ctl = { ail: 0, elev: 0, rud: 0, ailS: 0, elevS: 0, rudS: 0, thr: 0, parked: 1, look: 0, rolled: 0, sweep: 0, flap: 0 };
     this.hands = null; this._pilot = null;
   }
   // one pilot is built; each level of detail gets its own copy of him (same meshes)
@@ -460,7 +456,7 @@ export class Jet {
   addModel(lod, m) {
     m.model.visible = false; m.held = !!this.hold; if (!m.held) this.root.add(m.model); this.models[lod] = m;
     if (this.env) for (const mat of m.materials) { mat.envMap = this.env; mat.envMapIntensity = this.envK * (mat.userData.envK ?? 1); }
-    m.pilot.visible = this.aboard && !this.inside;
+    m.pilot.visible = this.aboard && !this.inside; if (m.empty) m.empty.visible = !this.aboard;
     if (!this.active) this.use(lod);
     return m;
   }
@@ -482,14 +478,23 @@ export class Jet {
   }
 
   // roll, pitch, yaw commands -1..1 (right, nose up, nose right), throttle 0..1, parked 0..1 (elevators hang as built),
+  // surfaces: where the flight's physics has the control surfaces (degrees, flight.js); without them they follow the stick.
   // wheel = metres rolled since the last call; sweep 0..1 = how far a wing that can turn has been turned; flap 0..1 = how far down the flaps are
-  pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0, flap = 0, flight, brake = flight?.plant?.brake || 0 } = {}) {
-    const c = this.ctl, k = dt > 0 ? 1 - Math.exp(-dt * 14) : 1;
+  pose(dt, { roll = 0, pitch = 0, yaw = 0, throttle = 0, parked = 0, wheel = 0, look = 0, sweep = 0, flap = 0, flight, brake = flight?.plant?.brake || 0, surfaces = flight?.surfaces?.live ? flight.surfaces : null } = {}) {
+    const c = this.ctl, k = dt > 0 ? 1 - Math.exp(-dt * 14) : 1, L = this.active?.limit || LIMIT, S = surfaces, share = (deg, most) => Math.max(-1, Math.min(1, deg / most));
     c.ail += (roll - c.ail) * k; c.elev += (pitch - c.elev) * k; c.rud += (yaw - c.rud) * k;
+    const kS = S && dt > 0 ? 1 - Math.exp(-dt * 40) : k;                          // (these come smoothed already, by the speed the real ones can move at)
+    c.ailS += ((S ? share(S.ailL, L.ail) : roll) - c.ailS) * kS; c.elevS += ((S ? share(-S.elevL, S.elevL > 0 && L.dn || L.elev) : pitch) - c.elevS) * kS; c.rudS += ((S ? share(S.rud, L.rud) : yaw) - c.rudS) * kS;
     c.thr += (throttle - c.thr) * k; c.parked += (parked - c.parked) * k; c.look += (look - c.look) * (dt > 0 ? 1 - Math.exp(-dt * 3) : 1);
     c.rolled += wheel; c.sweep = sweep; c.flap = flap;c.brake=brake;
+    // what reaches the underside: the floor's light while it stands on its wheels, the whole country's in the air
+    LIGHT.uStand.value = !flight || flight.onGround ? 1 : THREE.MathUtils.clamp(1 - ((flight.agl || 0) - 2.5) / 4, 0, 1);
+    LIGHT.uUpK.value = flight ? 2.2 : 1.2; if (!flight) { LIGHT.uGndX.value.w = 0; LIGHT.uAmb.value.set(1, 1, 1, 0); }
     this.active?.apply(c);
   }
+
+  // in flight, once a frame: how sun and sky are balanced, and the colour of the ground below (skin.js)
+  light(renderer, atmo, flight) { outdoors(atmo); if (FINE.on) groundCopy(renderer, atmo.uniforms, flight.pos, flight.agl || 0); }
 
   // a point given in Blender coordinates, in the body frame
   body(x, y, z, out = new THREE.Vector3()) { return out.set(x, y, z).applyMatrix4(this.toBody); }
@@ -498,7 +503,7 @@ export class Jet {
   cockpit(on) { this.inside = on; this.crew(); }
   // Nobody sits in an aircraft standing in its hangar: the pilot is aboard only while it is out in the world.
   board(on) { this.aboard = on; this.crew(); }
-  crew() { const v = this.aboard && !this.inside; for (const k in this.models) this.models[k].pilot.visible = v; }
+  crew() { const v = this.aboard && !this.inside; for (const k in this.models) { const m = this.models[k]; m.pilot.visible = v; if (m.empty) m.empty.visible = !this.aboard; } }
 }
 
 // Build a model's shaders before it is shown, without stopping the page. The places are where it is drawn, the one
@@ -522,10 +527,11 @@ export async function prebuild(renderer, m, placesNow) {
     }
   };
   const one = (o, P) => { const mat = o.material, keep = mat.envMap; try { mat.envMap = P.env; request(P, o, false); } catch (e) { console.warn('precompile', e); } finally { mat.envMap = keep; } };
-  const next = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+  const next = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); }).then(calm);
   const pass = async (P, gap) => { for (const o of meshes) { one(o, P); for (let k = 0; k < gap; k++) await next(); } };
   const whole = (P) => { const keep = m.materials.map((x) => x.envMap); try { for (const x of m.materials) x.envMap = P.env; return request(P, m.model, true); } finally { m.materials.forEach((x, i) => { x.envMap = keep[i]; }); } };
   const wait = (P) => Promise.race([whole(P), new Promise((r) => setTimeout(r, 15000))]).catch((e) => console.warn('precompile', e));
+  if (FINE.on) await makeDetail(renderer);
   const left = () => placesNow().filter((P) => P && P.env && !done.has(P.scene));
   // where it stands now; and if it has been moved meanwhile (the flight began), where it stands then
   for (let k = 0; k < 3; k++) { const P = placesNow()[0]; if (!P || !P.env || done.has(P.scene)) break; done.add(P.scene); await pass(P, 1); await wait(P); }

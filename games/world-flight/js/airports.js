@@ -5,8 +5,8 @@
 // file, fetched once behind the title. Runways are built when the aircraft comes within a few kilometres of an
 // airport (or is put on one), the ground is pressed level under them, and they are taken away again far behind.
 import * as THREE from 'three';
-import { Runway } from './fly/runway.js?v=pu36';
-import { linkGrades, gradedTerrain } from './fly/grading.js?v=pu33';
+import { Runway, runwayWarm } from './fly/runway.js';
+import { linkGrades, gradedTerrain } from './fly/grading.js';
 
 const D2R = Math.PI / 180;
 const km = (lat0, lon0, lat1, lon1) => { let dl = lon1 - lon0; if (dl > 180) dl -= 360; else if (dl < -180) dl += 360; return Math.hypot((lat1 - lat0) * 110.574, dl * 111.32 * Math.cos(lat0 * D2R)); };
@@ -21,6 +21,9 @@ export class Airports {
     this.rev = 0; this.at0 = { lat: 1e9, lon: 1e9 };
     this.loaded = null;
   }
+
+  // (after the ground's materials are made: the runway's follow them)
+  warm() { this.group.add(runwayWarm()); }
 
   load(url = new URL('../data/airports.json', import.meta.url).href) {
     return (this.loaded ??= fetch(url).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((j) => {
@@ -135,6 +138,8 @@ export class Airports {
   flatten = (lat,lon,h) => gradedTerrain(this.all,lat,lon,h);
   // the surface height where a place is on a runway, else null
   at(lat, lon) { let best = null; for (const r of this.all) { const e = r.at(lat, lon); if (e != null && (best == null || e > best)) best = e; } return best; }
+  // metres of runway still ahead of an aircraft on one that points this way (degrees), or Infinity
+  ahead(lat, lon, heading) { for (const r of this.all) if (r.at(lat, lon) != null) { const c = Math.cos(((heading - r.heading) * Math.PI) / 180), [s] = r.local(lat, lon); if (Math.abs(c) > 0.9) return c > 0 ? r.length - s : s; } return Infinity; }
   rebase() { for (const r of this.all) r.place(); }
 
   // the runway to take off from at an airport: its longest hard one (else its longest), from the end that faces most into the wind

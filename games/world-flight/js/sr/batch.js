@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {object} from '../lab/metal.js';
 import {engineInk} from './stencils.js';
+import {underSky} from './skylight.js';
 
 // A vertex stores the finish in two compact attributes. Material separation
 // is preserved for windows, heat, paint, displays and text. Fasteners and
@@ -10,7 +11,7 @@ function finishMaterial(source,letters){
   const m=new T.MeshStandardMaterial({color:0xffffff,roughness:1,metalness:1,side:T.DoubleSide});
   m.name='Surface finishes';
   const originalKey=source.customProgramCacheKey(),compile=source.onBeforeCompile;
-  m.customProgramCacheKey=()=>originalKey+'-alloy7';
+  m.customProgramCacheKey=()=>originalKey+'-alloy8';
   m.onBeforeCompile=(sh,r)=>{
     compile.call(source,sh,r);
     sh.uniforms.engineLetters={value:letters};
@@ -96,7 +97,12 @@ function finishMaterial(source,letters){
         diffuseColor.rgb*=mix(ox,vec3(1.),.57+.37*lip)*(1.+.226*tracks.x+.29*tracks.y+.253*tide+end*.36+lip*.571+throat*.693);
       }`).replace('float skin=metalness;','float skin=finishData.x;')
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-      roughnessFactor=finishData.y;`)
+      roughnessFactor=finishData.y;
+      // straw, brown and blue in the pipe, but as a thin film on soot: never bright
+      if(firePath.x>7.61){
+        float grey=dot(diffuseColor.rgb,vec3(.3,.6,.1));
+        diffuseColor.rgb=mix(vec3(grey),diffuseColor.rgb,.30)*vec3(1.06,.98,.93);
+      }`)
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=finishData.x;`)
       .replace('#include <opaque_fragment>',`
@@ -110,6 +116,7 @@ function finishMaterial(source,letters){
       }
       outgoingLight=mix(outgoingLight,totalEmissiveRadiance+(outgoingLight-totalEmissiveRadiance)*finishData.w+bounced,installed);
       #include <opaque_fragment>`);
+    underSky(sh);
   };
   return m;
 }
@@ -141,7 +148,7 @@ export function queueGeometry(b,g,key,geo){
   return geo;
 }
 
-function typed(b,packed,bay=0,exposed=false){
+function* typed(b,packed,bay=0,exposed=false){
   let n=0,count=0,local=false;
   for(const [,pieces]of b)for(const d of pieces){
     if(d.coverage)local=true;
@@ -151,10 +158,11 @@ function typed(b,packed,bay=0,exposed=false){
   const ix=n>196602?new Uint32Array(count):new Uint16Array(count);
   const components=bay===32||exposed||local?4:3;
   const tint=packed?new Uint8Array(n/3*components):null,spec=packed?new Uint8Array(n):null;
-  let k=0,i=0;
+  let k=0,i=0,done=0;
   for(const [stock,pieces]of b){
     const start=k;
     for(const d of pieces){
+      if(k-done>90000){done=k;yield}
       const base=k/3;
       pos.set(d.pos,k);
       if(d.uv)uv.set(d.uv,base*2);
@@ -184,13 +192,16 @@ function typed(b,packed,bay=0,exposed=false){
   geo.computeBoundingSphere();
   return geo;
 }
-export function flushBatch(b){
+export function flushBatch(b){for(const _ of flushSteps(b));}
+// The same, able to stop between one mesh and the next (and inside a long one), so that a page that is running can
+// draw in between.
+export function* flushSteps(b){
   b.profiles??=new Map();b.packed??=finishMaterial(b.m.black,b.m.stencils);
   b.packed.userData.enclosed??={value:1};
   b.underCover??={value:1};
   b.packed.userData.covered??=b.underCover;b.packed.userData.piped??={value:1};
-  const emit=(g,m,bin,packed)=>{
-    const mesh=object(g,typed(bin,packed,b.cavity,b.exposed),m);
+  const emit=function*(g,m,bin,packed){
+    const mesh=object(g,yield* typed(bin,packed,b.cavity,b.exposed),m);
     mesh.matrixAutoUpdate=false;
     if(m.map||m.transparent||m.isShaderMaterial)mesh.castShadow=false;
   };
@@ -199,10 +210,10 @@ export function flushBatch(b){
     for(const [m,data]of items){
       const p=style(b,m);
       if(p)list.push([p,data]);
-      else emit(g,m,[[null,data]],false);
+      else yield* emit(g,m,[[null,data]],false);
     }
-    if(list.length)emit(g,b.packed,list,true);
-    items.clear();
+    if(list.length)yield* emit(g,b.packed,list,true);
+    items.clear();yield;
   }
   b.bins.clear();
   // Copy meshes only after consolidation. Each wheel can be steered,

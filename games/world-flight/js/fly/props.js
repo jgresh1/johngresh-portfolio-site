@@ -36,7 +36,8 @@ const lathe = (pts, seg = 28) => new THREE.LatheGeometry(pts.map(([r, y]) => new
 
 // Pieces are gathered per material and merged at the end, so a whole cart is a handful of draws.
 export class Kit {
-  constructor() { this.by = new Map(); this.base = new THREE.Matrix4(); this.marks = []; }
+  // coarse (phones and weak cards): small boxes keep sharp edges and round things have fewer sides
+  constructor(coarse = false) { this.coarse = coarse; this.by = new Map(); this.base = new THREE.Matrix4(); this.marks = []; }
   // where the piece being built stands: floor position and turn about the upright
   at(x, z, ry = 0, y = 0) { this.base.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, ry, 0)), _s); this.here = [x, z, ry]; return this; }
   raw(mat, geo, m) {
@@ -48,14 +49,15 @@ export class Kit {
     this.by.get(mat).push(g); return this;
   }
   put(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { return this.raw(mat, geo, _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s)); }
-  box(mat, w, h, d, x, y, z, r = 0.012, rx = 0, ry = 0, rz = 0, seg = 1) { return this.put(mat, rbox(w, h, d, r, seg), x, y, z, rx, ry, rz); }
+  box(mat, w, h, d, x, y, z, r = 0.012, rx = 0, ry = 0, rz = 0, seg = 1) { return this.put(mat, this.coarse && Math.max(w, h, d) < 0.6 ? new THREE.BoxGeometry(w, h, d) : rbox(w, h, d, r, seg), x, y, z, rx, ry, rz); }
+  sides(n) { return this.coarse ? Math.max(5, Math.round(n * 0.6)) : n; }
   // a cylinder along 'x', 'y' or 'z'
-  cyl(mat, r, len, x, y, z, axis = 'y', seg = 18, r2 = r) { return this.put(mat, new THREE.CylinderGeometry(r2, r, len, seg), x, y, z, axis === 'z' ? H : 0, 0, axis === 'x' ? -H : 0); }
+  cyl(mat, r, len, x, y, z, axis = 'y', seg = 18, r2 = r) { return this.put(mat, new THREE.CylinderGeometry(r2, r, len, this.sides(seg)), x, y, z, axis === 'z' ? H : 0, 0, axis === 'x' ? -H : 0); }
   // a round bar from one point to another
   rod(mat, a, b, r, seg = 10, r2 = r) {
     _a.set(a[0], a[1], a[2]); _b.set(b[0], b[1], b[2]); _d.subVectors(_b, _a); const len = _d.length();
     _q.setFromUnitVectors(UP, _d.divideScalar(len)); _m.compose(_p.addVectors(_a, _b).multiplyScalar(0.5), _q, _s);
-    return this.raw(mat, new THREE.CylinderGeometry(r2, r, len, seg), _m);
+    return this.raw(mat, new THREE.CylinderGeometry(r2, r, len, this.sides(seg)), _m);
   }
   // a hose or cable through points, with rounded ends
   tube(mat, pts, r, seg = 8) {
@@ -64,7 +66,7 @@ export class Kit {
     for (const p of [pts[0], pts[pts.length - 1]]) this.put(mat, new THREE.SphereGeometry(r, seg, 6), p[0], p[1], p[2]);
     return this;
   }
-  ring(mat, R, r, x, y, z, rx = 0, ry = 0, rz = 0) { return this.put(mat, new THREE.TorusGeometry(R, r, 8, 22), x, y, z, rx, ry, rz); }
+  ring(mat, R, r, x, y, z, rx = 0, ry = 0, rz = 0) { return this.put(mat, new THREE.TorusGeometry(R, r, this.sides(8), this.sides(22)), x, y, z, rx, ry, rz); }
   // a flat picture: part [u0, v0, u1, v1] of the art, facing +z before it is turned
   plate(mat, w, h, uv, x, y, z, rx = 0, ry = 0, rz = 0) {
     const g = new THREE.PlaneGeometry(w, h), U = g.attributes.uv.array;
@@ -269,13 +271,13 @@ function makeArt() {
 export function propMaterials(std) {
   const art = makeArt();
   const decal = (extra = {}) => { const m = std('plain', 0xffffff, 0.62, 0); m.map = art.tex; m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.userData.flat = true; Object.assign(m, extra); return m; };
-  const exit = decal(); exit.emissive = new THREE.Color(0xffffff); exit.emissiveMap = art.tex; exit.emissiveIntensity = 0.55; exit.transparent = false; exit.depthWrite = true;
+  const exit = decal(); exit.emissive = new THREE.Color(0xffffff); exit.emissiveMap = art.tex; exit.emissiveIntensity = 0.55; exit.defines = { ...exit.defines, HALL_OWN: '' }; exit.transparent = false; exit.depthWrite = true;
   return {
     art, decal: decal(), exit, label: decal({ side: THREE.DoubleSide }),
     yellow: std('paint', 0xb98708, 0.46, 0.0, PAINT), red: std('paint', 0x8a1712, 0.42, 0.0, PAINT), green: std('paint', 0x1f4a33, 0.44, 0.0, PAINT), white: std('paint', 0xb9b6aa, 0.5, 0.0, PAINT), blue: std('paint', 0x23415f, 0.45, 0.0, PAINT),
     frame: std('paint', 0x1b1d20, 0.55, 0.3, PAINT), slat: std('plain', 0x26292c, 0.5, 0.5), black: std('plain', 0x08090a, 0.75, 0.1),
     tyre: std('tyre', 0x0b0b0c, 0.9, 0, TYRE), rim: std('paint', 0x6d7073, 0.5, 0.4, PAINT), zinc: std('plain', 0x8f9396, 0.42, 0.85), steel: std('plain', 0x4a4e52, 0.48, 0.8),
-    hose: std('plain', 0x0d0d0e, 0.62, 0), rope: std('plain', 0x8f8468, 0.95, 0), amber: (() => { const m = std('plain', 0xc8780a, 0.25, 0); m.emissive = new THREE.Color(0x6a2c00); m.emissiveIntensity = 0.35; return m; })(),
+    hose: std('plain', 0x0d0d0e, 0.62, 0), rope: std('plain', 0x8f8468, 0.95, 0), amber: (() => { const m = std('plain', 0xc8780a, 0.25, 0); m.emissive = new THREE.Color(0x6a2c00); m.emissiveIntensity = 0.35; m.defines = { ...m.defines, HALL_OWN: '' }; return m; })(),
     lens: std('plain', 0x7a0d0a, 0.2, 0.1), heat: std('plain', 0x2a2420, 0.7, 0.6),
     carton: std('carton', 0x8d6a40, 0.86, 0, CARTON), carton2: std('carton', 0x9c7c52, 0.86, 0, CARTON), tape: std('plain', 0xb89a62, 0.42, 0), tapeC: std('plain', 0xcfd3d2, 0.25, 0),
     toteGrey: std('plain', 0x50565c, 0.55, 0), toteBlue: std('plain', 0x1d3f6e, 0.5, 0), toteLid: std('plain', 0x23262a, 0.6, 0), binRed: std('plain', 0x8f1a14, 0.5, 0), binYel: std('plain', 0xb98708, 0.5, 0),

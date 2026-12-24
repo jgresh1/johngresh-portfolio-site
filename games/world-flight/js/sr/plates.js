@@ -124,15 +124,15 @@ function hatch(b,g,s,x,y,w,h,latched=false){
     for(const d of sides)bolt(b,g,s,x+.038*d,y-.008,.004,.918,.0064);
   }
 }
-export function servicePanels(b,g,s){
+export function* servicePanels(b,g,s){
   const locks=[];
   if(b.flight)return locks;
   for(const x of [3.5,4.5,7.69,9.702,11.95,13.805,15.08]){
-    plug(b,g,s,x,breadth(x)-.32,x<7?.068:.09);
+    plug(b,g,s,x,breadth(x)-.32,x<7?.068:.09);yield;
   }
   for(const loc of [[2.795,.622,.314,.166],[3.802,.805,.277,.185,true],[4.719,.723,.389,.273],
     [7.21,1.19,.559,.298],[8.622,1.177,.739,.264,true],
-    [9.687,.892,.457,.266],[10.745,1.324,.324,.208],[11.612,.712,.387,.197,true]])hatch(b,g,s,...loc);
+    [9.687,.892,.457,.266],[10.745,1.324,.324,.208],[11.612,.712,.387,.197,true]]){hatch(b,g,s,...loc);yield}
   if(s<0){
     const cover=(u,v,z)=>skin(s,6.157+.037*u*cos(PI*2*v),1.086+.074*u*sin(2*PI*v),z);
     b.grid(g,'joint',6,64,(u,v)=>cover(u,v,.003));

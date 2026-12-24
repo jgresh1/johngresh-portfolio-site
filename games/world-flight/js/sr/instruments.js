@@ -3,7 +3,7 @@ import {counters} from './counter.js';
 import {bezelPlate,rubbed,glassFinish,dialGlass} from './bezel.js';
 import {directors} from './director.js';
 import {density,fields,total} from './systems.js';
-import {bone,coral,straw,dark,amber,letter,sheet,ring,blockPrint,dialFace,needles,path,azimuth} from './graphics.js';
+import {bone,coral,straw,dark,amber,letter,sheet,ring,blockPrint,dialFace,rimShade,needles,path,azimuth} from './graphics.js';
 
 const degree=180/PI,knots=1.943844,feet=3.28084,lb=2.20462;
 const fixed=(value,n=3)=>String(Math.round(Math.max(0,value))).padStart(n,'0');
@@ -77,8 +77,9 @@ export function gauges(b,input){
     const key=id.replace(/[01]$/,''),data=dial[id],n=b.lite?28:r>.04?73:49;
     const d=r<.034?.0114:.017;
     const flange=(key,shape)=>b.add(g,key,rings(shape.map(([x,R])=>[x*d,R*r]),n).translate(0,y,z));
+    const finished=!b.flight||b.desk;
+    if(finished)bezelPlate(b,g,y,z,r,key);
     if(!b.flight){
-      bezelPlate(b,g,y,z,r,key);
       const back=rear?.047:.082;
       b.rod(g,'forged',[-back,y,z],[-.018,y,z],r*.727,r*.753,16);
       b.rod(g,'dark',[-back-.004,y,z],[-back+.008,y,z],r*.779,r*.779,16);
@@ -91,7 +92,7 @@ export function gauges(b,input){
     }
     const darkened=['clock','oil','alt','speed','rpm'].includes(key);
     flange(darkened?'blackPaint':'inspection',[[.054,.811],[.12,.969],[.226,1],[.57,.996],[.63,.946],[.873,.921],[.944,.882],[.927,.805],[.18,.803]]);
-    if(!b.flight){
+    if(finished){
       flange('mag',[[.689,.927],[.706,.936],[.719,.918]]);
       flange('rimDark',[[.89,.911],[.936,.903],[.961,.898],[.961,.865],[.954,.855]]);
       rubbed(b,g,y,z,.868*r,.961*d,y+z,.027*r,darkened?1:.65);
@@ -99,7 +100,7 @@ export function gauges(b,input){
     }
     flange('seal',[[.948,.879],[.986,.858],[.978,.80],[.8,.79]]);
     flange('steel',[[.912,.818],[.918,.799],[.704,.799]]);
-    if(!b.flight)dialGlass(b,g,d*.821,y,z,r*.798,n);
+    if(finished)dialGlass(b,g,d*.821,y,z,r*.798,n);
     const at=[.31*d,y,z];
     if(key==='egt'){
       const tile=plates.tile(key,c=>{
@@ -120,7 +121,7 @@ export function gauges(b,input){
       plates.place(flag,f,[0,0,0],r*.487,r*.211);
       return;
     }
-    const idx=plates.tile(key,c=>dialFace(c,data,key));
+    const idx=plates.tile(key,c=>{dialFace(c,data,key,b.desk);if(b.desk)rimShade(c)});
     plates.place(g,idx,at,r*1.735,r*1.735,0,n);
     const f=p=>clamp((data.fn(p)-data.range[0])/(data.range[1]-data.range[0]));
     const Y=key==='alpha'?y+r*.255:y,Z=key==='alpha'?z-r*.121:z;
@@ -139,7 +140,7 @@ export function gauges(b,input){
     b.rod(g,'blackPaint',[.31*d,Y,Z],[d*.691,Y,Z],r*.125,r*.096,19);
     b.rod(g,'plateLip',[d*.689,Y,Z],[d*.719,Y,Z],r*.088,r*.084,22);
     b.rod(g,'fastCap',[d*.717,Y,Z],[d*.744,Y,Z],r*.059,r*.047,10);
-    if(b.micro){
+    if(b.micro||b.desk){
       b.rod(g,'seal',[d*.73,Y,Z],[d*.758,Y,Z],r*.035,r*.028,11);
       for(const s of sides){
         const theta=s*.707*PI,a=y+r*.735*cos(theta),h=z+r*.735*sin(theta);
@@ -149,13 +150,16 @@ export function gauges(b,input){
     }
   }
   function place(g,rear){
+    for(const _ of placing(g,rear));
+    return g;
+  }
+  function* placing(g,rear){
     const list=[];
     wheels.begin(g);
-    for(const row of rear?aft:pilot)dialAt(g,row,list,rear);
+    for(const row of rear?aft:pilot){dialAt(g,row,list,rear);yield}
     wheels.end();
     const update=needles(g,list,b);
     readers.push({rear,g,update});
-    return g;
   }
   function update(p,v){
     const k=p.powered&&p.sw.light?p.sw.brightness:0;
@@ -164,7 +168,7 @@ export function gauges(b,input){
     live.update(p,k);wheels.update(p,k);
     for(const flag of flags)flag.visible=!p.powered;
   }
-  return {place,plates,live,update,positions};
+  return {place,placing,plates,live,update,positions};
 }
 // The rear station is a separate live surface. Its survey view is generated
 // locally and intentionally schematic. Airspeed and heading come from the

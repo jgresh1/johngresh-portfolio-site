@@ -1,173 +1,50 @@
-// blocks.js — how the buildings made by shapes.js are drawn. shapes.js decides what each building is and gives
-// every corner a few numbers; this turns them into walls, windows and roofs:
-//
-//   walls    render, brick (courses and single bricks from close to), stone or concrete, a wall of glass, ribbed
-//            metal sheet, boards
-//   windows  punched, ribbons, glass walls with a solid band at each floor, the open decks of a car park, a house's
-//            few, tall church windows, a strip of lights high in a shed wall, flats with balconies; each wall is given
-//            a whole number of bays, so no window is cut by a corner
-//   ground   shop fronts under name boards, a glazed entrance floor, loading doors, a front door, a big shop's band
-//   roofs    the photograph under the building where that is the roof itself (leaves over it left out), otherwise
-//            its own covering; level courses of tile or shingle on a slope
-//   night    lit windows by kind: homes warm and many, offices cool and few, shop fronts and car parks lit late
-//
-// The numbers (see shapes.js, Out): a corner carries its height above the building's foot, its place along the wall
-// in bays (roofs: along the ridge) with the kind of surface, and which line of the tile's style table (tStyle) it
-// uses; the line holds what the whole building shares: wall colour and lamp warmth, roof colour and its share of the
-// photograph, windows + 16 x ground floor + 128 x coping, storey height, wall material, lit share, wall height, number.
-// Everything is laid out in the building tile's own metres (vLp), so nothing shifts when the page moves its origin.
-const PARS = /* glsl */`
-  varying vec4 vBld, vCol, vRoof, vSty; varying vec2 vLp;
-  uniform sampler2D tGroundA, tGroundB; uniform vec4 uGroundA, uGroundB;
-  #define B_IS( v, k ) ( step( k - 0.5, v ) * step( v, k + 0.5 ) )
-  float bBox( float x, float a, float b, float w ) { return smoothstep( a - w, a + w, x ) - smoothstep( b - w, b + w, x ); }
-  // the aerial photo under a point (sharp copy near the view, wide copy beyond)
-  vec3 bPhoto( vec2 xz ) {
-    vec2 ua = vec2( xz.x - uGroundA.x, uGroundA.y - xz.y ) * uGroundA.z + 0.5;
-    vec2 ub = vec2( xz.x - uGroundB.x, uGroundB.y - xz.y ) * uGroundB.z + 0.5;
-    vec2 ea = abs( ua - 0.5 ), eb = abs( ub - 0.5 );
-    float ia = uGroundA.w * ( 1.0 - smoothstep( 0.44, 0.49, max( ea.x, ea.y ) ) );
-    float ib = uGroundB.w * ( 1.0 - smoothstep( 0.44, 0.49, max( eb.x, eb.y ) ) );
-    vec3 c = mix( vec3( 0.33, 0.34, 0.34 ), texture2D( tGroundB, ub ).rgb, ib );
-    return mix( c, texture2D( tGroundA, ua ).rgb, ia );
-  }`;
+// blocks.js — what the landmarks (landmarks.js, famous.js) are put together from.
+import { SURF as S } from './solid.js?v=wf23';
+import { C, COVER } from './regions.js?v=wf23';
 
-// (No slopes or texture reads sit inside an "if": every fragment works all of it out and the kinds are picked by
-// multiplying, which is what graphics cards want of anything that asks how fast a value changes across the screen.)
-const COLOR = /* glsl */`
-    // ---- which surface of what building
-    float bSurf = floor( mod( vSty.z + 0.5, 8.0 ) ), bMat = floor( ( vSty.z + 0.5 ) / 8.0 );
-    float bSx = vSty.x + 0.5, bCope = step( 128.0, bSx ); bSx -= bCope * 128.0;
-    float bWs = floor( mod( bSx, 16.0 ) ), bGnd = floor( bSx / 16.0 );
-    float bFl = max( vSty.y * 0.1, 2.0 ), bLit = vSty.w / 255.0;
-    float bSeed = vBld.z, bH = max( vBld.y, 1.9 ), bY = vBld.x - 4.0, bU = vBld.w;
-    float bRoofy = step( 0.5, bSurf ) * step( bSurf, 2.5 ), bWindowed = step( bSurf, 0.5 );
-    vec3 bWallC = vCol.rgb * vCol.rgb, bRoofC = vRoof.rgb * vRoof.rgb;
-    vec2 bT = normalize( vec2( - vWn.z, vWn.x ) + vec2( 1e-5, 0.0 ) );
-    vec2 bFc = vec2( dot( vLp, bT ), bY );                       // metres along the wall, and up it
-    vec2 bPx = fwidth( bFc );
-    float bGrain = apNoise( vec2( bFc.x * 1.7, bFc.y * 5.0 ) + vLp * 0.5 ) * 0.5 + apNoise( bFc * 9.0 ) * 0.5;
-
-    // ---- what the wall is made of
-    float mBrick = B_IS( bMat, 1.0 ), mStone = B_IS( bMat, 2.0 ), mGlass = B_IS( bMat, 3.0 ), mMetal = B_IS( bMat, 4.0 ), mBoard = B_IS( bMat, 5.0 );
-    float bFineY = 1.0 - smoothstep( 0.012, 0.05, bPx.y ), bFineX = 1.0 - smoothstep( 0.02, 0.10, bPx.x );
-    float bCo = bFc.y / 0.075, bRo = floor( bCo ), bBx = bFc.x / 0.225 + 0.5 * mod( bRo, 2.0 );
-    float bMortar = max( smoothstep( 0.78, 0.95, fract( bCo ) ), smoothstep( 0.90, 0.97, fract( bBx ) ) );
-    float bTex = 0.93 + 0.14 * bGrain;
-    bTex = mix( bTex, mix( 1.0, ( 0.80 + 0.40 * apHash( vec2( floor( bBx ), bRo ) ) ) * mix( 1.0, 1.22, bMortar ), bFineY ) * ( 0.90 + 0.20 * bGrain ), mBrick );
-    bTex = mix( bTex, 0.90 + 0.12 * bGrain + 0.08 * apNoise( vec2( bFc.x * 2.3, bFc.y * 0.11 ) ), mStone );
-    bTex = mix( bTex, 0.95 + 0.05 * bGrain + 0.09 * bFineX * sin( bFc.x * 20.9 ), mMetal );
-    bTex = mix( bTex, ( 0.93 + 0.10 * bGrain ) * ( 1.0 - 0.22 * bFineY * smoothstep( 0.80, 0.98, fract( bFc.y / 0.16 ) ) ), mBoard );
-    // darker at the foot, where the rain splashes; a light coping along the top of a flat-roofed wall
-    bWallC *= bTex * ( 0.86 + 0.14 * smoothstep( 0.0, 0.9, bY ) ) * ( 1.0 + 0.10 * bCope * bWindowed * step( bH - 0.32, bY ) );
-    vec3 bTint = bWallC;
-
-    // ---- bays along, storeys up (the ground floor may be taller than the rest)
-    float g1 = B_IS( bGnd, 1.0 ), g2 = B_IS( bGnd, 2.0 ), g3 = B_IS( bGnd, 3.0 ), g4 = B_IS( bGnd, 4.0 ), g5 = B_IS( bGnd, 5.0 );
-    float bGH = bFl * ( 1.0 + 0.3 * g1 + 0.5 * g2 ), bGround = step( bY, bGH );
-    g1 *= bGround; g2 *= bGround; g4 *= bGround;
-    vec2 bQ = vec2( bU, mix( ( bY - bGH ) / bFl + 1.0, bY / bGH, bGround ) );
-    vec2 bF = fract( bQ ), bCell = floor( bQ ), bW = fwidth( bQ ) * 0.75;
-    float bLod = smoothstep( 0.35, 0.9, max( bW.x, bW.y ) );
-    float bR = apHash( bCell + bSeed * 91.7 );
-    // the window in its bay, by kind: 1 punched, 2 ribbon, 3 glass wall, 4 open deck, 5 house, 6 tall, 7 high strip, 8 flats
-    float s1 = B_IS( bWs, 1.0 ), s2 = B_IS( bWs, 2.0 ), s3 = B_IS( bWs, 3.0 ), s4 = B_IS( bWs, 4.0 ), s5 = B_IS( bWs, 5.0 ), s6 = B_IS( bWs, 6.0 ), s7 = B_IS( bWs, 7.0 ), s8 = B_IS( bWs, 8.0 );
-    float bx0 = 0.24 + 0.06 * s5 + 0.08 * s6 - 0.14 * s7 - 0.04 * s8 - 0.205 * s3;
-    float by0 = 0.30 + 0.06 * s2 + 0.10 * s4 - 0.16 * s6 + 0.42 * s7 - 0.288 * s3;
-    float by1 = 0.78 + 0.02 * s2 + 0.14 * s4 - 0.04 * s5 + 0.08 * s6 + 0.10 * s7 + 0.04 * s8 + 0.208 * s3;
-    float bWide = s2 + s4, bAny = step( 0.5, bWs );
-    float bHas = mix( 1.0, step( 0.30, fract( bR * 5.3 ) ), s5 ) * bAny;         // (not every bay of a house has a window)
-    // (a ribbon is one band of glass with a thin post at each bay)
-    float bWin = mix( bBox( bF.x, bx0, 1.0 - bx0, bW.x ), mix( 1.0, bBox( bF.x, 0.02 + 0.03 * s4, 0.98 - 0.03 * s4, bW.x ), bWide ), bWide ) * bBox( bF.y, by0, by1, bW.y ) * bHas;
-    float bCover = mix( 1.0 - 2.0 * bx0, 1.0, bWide ) * ( by1 - by0 ) * mix( 1.0, 0.7, s5 ) * bAny;
-    // a lighter surround to a window set in a wall, and the line of shadow under each floor
-    float bFrame = clamp( bBox( bF.x, bx0 - 0.035, 1.0 - bx0 + 0.035, bW.x ) * bBox( bF.y, by0 - 0.05, by1 + 0.03, bW.y ) * bHas - bWin, 0.0, 1.0 ) * ( s1 + s5 + s6 + s8 ) * ( 1.0 - bLod );
-    float bLine = bBox( bF.y, by1, by1 + 0.07, bW.y ) * ( s1 + s2 ) * ( 1.0 - bLod );
-    // the ground floor: shop fronts under name boards; a glazed entrance floor
-    bWin = mix( bWin, bBox( bF.x, 0.06, 0.94, bW.x ) * bBox( bF.y, 0.08, 0.66, bW.y ), g1 ); bCover = mix( bCover, 0.52, g1 );
-    bWin = mix( bWin, bBox( bF.x, 0.05, 0.95, bW.x ) * bBox( bF.y, 0.03, 0.82, bW.y ), g2 ); bCover = mix( bCover, 0.70, g2 );
-    float bShop = max( g1, g2 );
-    bFrame *= 1.0 - bShop; bLine *= 1.0 - bShop;
-    float bSh = apHash( vec2( floor( bCell.x * 0.5 ), 3.0 ) + bSeed * 57.0 );
-    // (name boards and bands come in a few sober colours, not every colour there is)
-    #define B_SIGN( h ) mix( mix( mix( mix( vec3( 0.26, 0.05, 0.04 ), vec3( 0.04, 0.08, 0.20 ), step( 0.24, h ) ), vec3( 0.05, 0.14, 0.08 ), step( 0.46, h ) ), vec3( 0.05, 0.05, 0.055 ), step( 0.64, h ) ), vec3( 0.50, 0.46, 0.38 ), step( 0.84, h ) )
-    vec3 bHue = B_SIGN( fract( bSh * 7.0 ) );
-    float bSign = g1 * bBox( bF.y, 0.70, 0.93, bW.y ) * ( 1.0 - bLod );
-    // a big shop: a band of its colour round the top of the wall
-    float bTopF = bY / bH;
-    float bBand = g5 * bBox( bTopF, 0.70, 0.86, fwidth( bTopF ) ) * step( 0.3, fract( bSeed * 23.1 ) );
-    vec3 bHue2 = B_SIGN( fract( bSeed * 7.0 ) * 0.62 ) * 1.5;
-    // doors: loading doors here and there along a shed, one front door to a house
-    float bLoad = g3 * step( 0.55, apHash( vec2( bCell.x, 7.0 ) + bSeed * 31.0 ) ) * bBox( bF.x, 0.14, 0.86, bW.x ) * ( 1.0 - smoothstep( - bPx.y, bPx.y, bY - min( 4.4, bH * 0.62 ) ) );
-    float bFront = g4 * step( apHash( vec2( bCell.x, 5.0 ) + bSeed * 13.0 ), 0.13 ) * bBox( bF.x, 0.37, 0.63, bW.x ) * ( 1.0 - smoothstep( - bPx.y, bPx.y, bY - 2.1 ) );
-    float bDoor = max( bLoad, bFront ) * ( 1.0 - bLod );
-    // flats: a balcony to some columns of windows (a slab, and a rail across the lower part of the bay)
-    float bBc = s8 * ( 1.0 - bGround ) * step( 0.45, apHash( vec2( bCell.x, 11.0 ) + bSeed * 3.0 ) ) * ( 1.0 - bLod );
-    float bRail = bBc * bBox( bF.x, 0.07, 0.93, bW.x ) * bBox( bF.y, 0.04, 0.34, bW.y );
-    float bSlab = bBc * bBox( bF.x, 0.05, 0.95, bW.x ) * ( 1.0 - smoothstep( 0.05 - bW.y, 0.05 + bW.y, bF.y ) );
-    // no windows in the ground, in a gable above the eaves, or on a surface that is not a windowed wall
-    float bLive = bWindowed * step( 0.12, bY ) * ( 1.0 - smoothstep( bH - 0.75, bH - 0.25, bY ) );
-    bWin = mix( bWin * ( 1.0 - bDoor ) * ( 1.0 - max( bRail, bSlab ) ), bCover, bLod ) * bLive;
-    bWallC = mix( bWallC, bWallC * 1.18 + 0.03, bFrame * 0.8 * bLive ) * ( 1.0 - 0.16 * bLine * bLive );
-    bWallC = mix( bWallC, mix( bWallC * 0.55, bHue, step( 0.45, fract( bSh * 9.7 ) ) ), bSign * bLive );
-    bWallC = mix( bWallC, bHue2, bBand * bWindowed );
-    bWallC = mix( bWallC, bWallC * 0.60 + 0.02, bRail * bLive ); bWallC = mix( bWallC, vec3( 0.60 ), bSlab * 0.8 * bLive );
-
-    // ---- glass. Seen from outside by day it is mostly the sky it reflects, not a black hole.
-    vec3 bRv = reflect( normalize( vWp - cameraPosition ), normalize( vWn ) );
-    vec3 bSkyR = apSky( normalize( vec3( bRv.x, abs( bRv.y ) * 0.6 + 0.10, bRv.z ) ) );
-    vec3 bGlass = mix( vec3( 0.022, 0.032, 0.042 ), vec3( 0.30, 0.30, 0.285 ), mix( step( 0.82, bR ), 0.18, bLod ) * 0.6 * ( 1.0 - bShop ) * ( 1.0 - 0.8 * bWide ) );      // some blinds are down
-    bGlass = mix( bGlass, bSkyR * 0.38, 0.66 * ( 1.0 - uNight ) );
-    // a wall of glass: tinted panes that mirror the sky, a solid band at each floor, grey frames between
-    float bSpan = mGlass * mix( 1.0 - bBox( bF.y, 0.26, 0.99, bW.y ), 0.27, bLod ) * ( 1.0 - bShop );
-    vec3 bPane = mix( bTint * 0.30, bSkyR * ( 0.22 + bTint * 2.2 ), 0.78 * ( 1.0 - uNight ) );
-    bGlass = mix( bGlass, mix( bPane, bTint * 0.55, bSpan * 0.55 ), mGlass );
-    bWallC = mix( bWallC, vec3( 0.40, 0.41, 0.43 ) * bTex, mGlass * bWindowed );
-    // a car park's decks: the shade under each floor, darker further in (higher up the opening)
-    bGlass = mix( bGlass, bTint * mix( 0.34, 0.10, smoothstep( by0, by1, bF.y ) ) * ( 0.8 + 0.4 * bR ), s4 );
-    vec3 bFace = mix( bWallC, bGlass, bWin );
-    vec3 bDoorC = mix( vec3( 0.50 + 0.05 * sin( bY * 18.0 ) ), B_SIGN( fract( bSeed * 5.0 ) ) * 0.9 + 0.015, step( 0.5, g4 ) );
-    bFace = mix( bFace, bDoorC, bDoor * bLive );
-
-    // ---- the roof: the photograph where that is the roof itself, its own covering otherwise
-    vec3 bPh = bPhoto( vWp.xz );
-    // (leaves over a roof in the photograph are not the roof)
-    float bVeg = smoothstep( 0.0, 0.05, bPh.g - max( bPh.r, bPh.b ) ) * ( 1.0 - smoothstep( 0.40, 0.65, dot( bPh, vec3( 0.333 ) ) ) );
-    float bPw = vRoof.a * ( 1.0 - 0.9 * bVeg );
-    vec3 bGen = bRoofC * ( 0.90 + 0.14 * apNoise( vLp * 0.07 ) + 0.06 * apNoise( vLp * 1.9 ) );
-    // courses of tile or shingle run level along a slope
-    float bSl = B_IS( bSurf, 2.0 ), bCoR = bY / 0.30, bFineR = bSl * ( 1.0 - smoothstep( 0.03, 0.12, bPx.y ) );
-    float bLap = smoothstep( 0.72, 0.98, fract( bCoR ) ) * bFineR;
-    bGen *= mix( 1.0, 0.92 + 0.16 * apHash( vec2( floor( bU * 12.0 + 0.5 * mod( floor( bCoR ), 2.0 ) ), floor( bCoR ) ) ), bFineR ) * ( 1.0 - 0.22 * bLap );
-    vec3 bRoofCol = mix( bGen, bPh * ( 1.0 - 0.12 * bLap ), bPw );
-    diffuseColor.rgb = mix( bFace, bRoofCol, bRoofy );
-
-    // ---- after dark
-    float bOn = mix( step( 1.0 - bLit, fract( bR * 7.7 + bSeed ) ), bLit, bLod ) * ( 0.45 + 0.9 * fract( bR * 3.1 ) );
-    vec3 bLamp = mix( vec3( 0.78, 0.88, 1.0 ), vec3( 1.0, 0.66, 0.36 ), clamp( vCol.a + ( fract( bR * 13.3 ) - 0.5 ) * 0.5 * ( 1.0 - bLod ), 0.0, 1.0 ) );
-    bOn = mix( bOn, mix( step( 0.25, fract( bR * 5.1 ) ), 0.75, bLod ) * 1.1, g1 ); bOn = mix( bOn, 0.55, g2 ); bLamp = mix( bLamp, vec3( 1.0, 0.86, 0.66 ), bShop );
-    bOn = mix( bOn, 0.11, s4 ); bLamp = mix( bLamp, vec3( 1.0, 0.80, 0.52 ), s4 );
-    // a lit room is brightest near its ceiling, and a whole pane of a glass wall is a big thing to light: neither is a white card
-    bOn *= mix( 1.0, 0.50 + 0.50 * smoothstep( by0, by1, bF.y ), 1.0 - bLod ) * mix( 1.0, 0.62, s3 * ( 1.0 - bShop ) );
-    vec3 bEm = bLamp * bWin * ( 1.0 - bSpan ) * bOn * ( 1.0 - bRoofy );`;
-
-export const PLAIN = {
-  bldg: {
-    vertPars: 'attribute vec3 aBld; uniform highp sampler2D tStyle; varying vec4 vBld, vCol, vRoof, vSty; varying vec2 vLp;',
-    vert: /* glsl */`
-      // this corner's line of the tile's style table (four texels), and the kind of surface from the top of aBld.y
-      ivec2 bAt = ivec2( int( mod( aBld.z, 64.0 ) ) * 4, int( aBld.z / 64.0 ) );
-      vec4 bS2 = texelFetch( tStyle, bAt + ivec2( 2, 0 ), 0 ) * 255.0, bS3 = texelFetch( tStyle, bAt + ivec2( 3, 0 ), 0 ) * 255.0;
-      float bSf = floor( aBld.y / 16384.0 );
-      vCol = texelFetch( tStyle, bAt, 0 ); vRoof = texelFetch( tStyle, bAt + ivec2( 1, 0 ), 0 );
-      vSty = vec4( bS2.x, bS2.y, bSf + 8.0 * bS2.z, bS2.w );
-      vBld = vec4( aBld.x * 0.05, ( bS3.x + bS3.y * 256.0 ) * 0.05, ( bS3.z + bS3.w * 256.0 ) / 65535.0, ( aBld.y - bSf * 16384.0 ) / 64.0 );
-      vLp = position.xz;`,
-    fragPars: PARS,
-    color: COLOR,
-    rough: /* glsl */`
-    roughnessFactor = mix( mix( mix( 0.90, 0.58, mMetal ), 0.10, bWin * ( 1.0 - s4 ) ), 0.90, bRoofy );`,
-    emissive: /* glsl */`
-    totalEmissiveRadiance += bEm * uNight * 1.2;`,
-  },
-};
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+export const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+// a square bar from one place to another
+export function bar(o, a, b, w) {
+  const d = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), s = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), t = cross(s, d), h = w / 2, at = (p, u, v) => [p[0] + (s[0] * u + t[0] * v) * h, p[1] + (s[1] * u + t[1] * v) * h, p[2] + (s[2] * u + t[2] * v) * h];
+  for (const [n, u0, v0, u1, v1] of [[s, 1, -1, 1, 1], [t, 1, 1, -1, 1], [[-s[0], -s[1], -s[2]], -1, 1, -1, -1], [[-t[0], -t[1], -t[2]], -1, -1, 1, -1]]) {
+    const q = o.n; for (const p of [at(a, u0, v0), at(a, u1, v1), at(b, u1, v1), at(b, u0, v0)]) o.v(p[0], p[1], p[2], n[0], n[1], n[2], 0, S.SMOOTH);
+    o.tri(q, q + 1, q + 2); o.tri(q, q + 2, q + 3);
+  }
+}
+// a flat piece with four corners, turned to face away from the place c; with `us` (how far along its wall each corner
+// is, in bays) and the width of a bay it can have windows
+export function away(o, p, surf, c, us = null, bay = 0) {
+  let n = unit(cross([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]])); const back = n[0] * (p[0][0] - c[0]) + n[1] * (p[0][1] - c[1]) + n[2] * (p[0][2] - c[2]) < 0; if (back) n = n.map((v) => -v);
+  const q = o.n; p.forEach((v, i) => o.v(v[0], v[1], v[2], n[0], n[1], n[2], us ? us[i] : 0, surf, bay)); if (back) { o.tri(q, q + 2, q + 1); if (p.length > 3) o.tri(q, q + 3, q + 2); } else { o.tri(q, q + 1, q + 2); if (p.length > 3) o.tri(q, q + 2, q + 3); }
+}
+// a curved skin: rows of places, as many in each, lit as round. It faces away from the place c (or towards it: out = -1)
+export function skin(o, rows, c, out = 1, surf = S.SMOOTH) {
+  const m = rows.length, n = rows[0].length, N = [], loop = Math.hypot(...minus(rows[m >> 1][0], rows[m >> 1][n - 1])) < 1e-6; let side = 0;
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) {
+    const L = j > 0 ? j - 1 : loop ? n - 2 : 0, M = j < n - 1 ? j + 1 : loop ? 1 : n - 1, U = Math.max(i - 1, 0), D = Math.min(i + 1, m - 1); let u = minus(rows[i][M], rows[i][L]), w = minus(rows[D][j], rows[U][j]);
+    // (where a row, or a column, draws together in one point its direction is taken from the one beside it)
+    if (Math.hypot(...u) < 1e-6) { const R = rows[i < m / 2 ? D : U]; u = minus(R[M], R[L]); } if (Math.hypot(...w) < 1e-6) { const k = j < n / 2 ? M : L; w = minus(rows[D][k], rows[U][k]); }
+    let v = cross(u, w);
+    v = unit(v); N.push(v); const p = rows[i][j]; side += v[0] * (p[0] - c[0]) + v[1] * (p[1] - c[1]) + v[2] * (p[2] - c[2]);
+  }
+  const f = side * out < 0 ? -1 : 1, v0 = o.n; for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const p = rows[i][j], v = N[i * n + j]; o.v(p[0], p[1], p[2], v[0] * f, v[1] * f, v[2] * f, 0, surf); }
+  for (let i = 0; i + 1 < m; i++) for (let j = 0; j + 1 < n; j++) { const a = v0 + i * n + j, b = a + 1, d = a + n, e = d + 1; if (f > 0) { o.tri(a, b, e); o.tri(a, e, d); } else { o.tri(a, e, b); o.tri(a, d, e); } }
+}
+export const sideOf = (P, a, Q, b, i) => { const n = P.length / 2, j = (i + 1) % n; return [[P[i * 2], a, P[i * 2 + 1]], [P[j * 2], a, P[j * 2 + 1]], [Q[j * 2], b, Q[j * 2 + 1]], [Q[i * 2], b, Q[i * 2 + 1]]]; };
+export const along = (T, y, k = 1) => { for (let i = 1; i < T.length; i++) if (y <= T[i][0]) { const a = T[i - 1], b = T[i], t = (y - a[0]) / (b[0] - a[0]); return a[k] + (b[k] - a[k]) * t; } return T[T.length - 1][k]; };
+export const ring = (it, turn, h, k = h) => { const c = Math.cos(turn), s = Math.sin(turn); return [[-h, -k], [h, -k], [h, k], [-h, k]].flatMap(([u, v]) => [it.cx + u * c - v * s, it.cz + u * s + v * c]); };
+// all of a piece in one colour (which is also what it is lit up in at night, where a landmark is)
+export const paint = (o, c, f, cover = COVER.SLAB) => o.with((q) => { q.tone(0, c); q.tone(1, c); q.tone(6, c); q.cover(cover, 0); }, f);
+// For a while, walls with windows of another kind (the numbers of a line of the style table: solid.js). top: how high the wall goes
+export function clad(o, d, f) {
+  o.with((q) => {
+    const L = q.line, b = (v) => Math.round(Math.min(Math.max(v, 0), 1) * 255); for (const [k, at] of [['col', 0], ['roof', 1], ['trim', 4], ['accent', 6]]) if (d[k]) q.tone(at, C(d[k]));
+    if (d.cover !== undefined) q.cover(d.cover, 0); L[8] = d.win + 16 * (d.gnd || 0); L[9] = Math.round(d.fl * 10); L[10] = d.mat + 16 * (d.frame || 0); L[11] = b(d.lit ?? 0.35); L[3] = b(d.warm ?? 0.3); L[27] = d.flags || 0; L[28] = b(d.ww ?? 0.5); L[29] = b(d.wh ?? 0.55); L[30] = b(d.sill ?? 0.25);
+    const H = Math.round(d.top / 0.02), s = Math.floor((d.seed ?? 0.5) * 65535); L[12] = H & 255; L[13] = H >> 8; L[14] = s & 255; L[15] = s >> 8;
+  }, f);
+}
+// The shader draws some things by the building's number: a number for which a wall of glass has flush panes and no
+// floors of machines (facade.js), and one for which a stone wall has none of those either.
+const drawn = (ok) => { for (let i = 1; i < 4000; i++) if (ok(i / 4001)) return i / 4001; return 0.5; }, fr = (v) => v - Math.floor(v);
+export const FLUSH = drawn((s) => fr(s * 13.7) > 0.9 && fr(s * 37) > 0.4 && fr(s * 71.3) > 0.6), FINS = drawn((s) => { const t = fr(s * 13.7); return t > 0.4 && t < 0.65 && fr(s * 37) > 0.4 && fr(s * 57) > 0.6; }), PLAIN = drawn((s) => fr(s * 37) > 0.7);

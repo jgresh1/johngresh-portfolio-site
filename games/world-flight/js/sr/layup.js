@@ -85,7 +85,8 @@ export const layup=`
       lengths=vec2(bay.y,2.19);
       local=vec2(x-bay.x,x<8.675?abs(lane):.24+flange);
       draw=vec2(1.,fore);
-      panel=vec2(bay.x,step(0.,lane));
+      // The cap ends at the last frame, so the tail cone is one sheet with one tone.
+      panel=vec2(bay.x,x<8.675?step(0.,lane):1.);
     }else{
       float A=srUV.y>0.?1.186:1.077;
       float B=srUV.y>0.?1.702:1.623;

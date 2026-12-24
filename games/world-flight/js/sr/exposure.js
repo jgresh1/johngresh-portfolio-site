@@ -72,11 +72,11 @@ export function cabinObjects(pit){
 }
 export function loadCabin(pit,lite,refresh){
   return loadCoverage(cabinObjects(pit).flat().map(o=>o.geometry),
-    ()=>lite?new URL('../../assets/inspect/pit-lite.aoz',import.meta.url):new URL('../../assets/inspect/pit.aoz',import.meta.url),refresh);
+    ()=>lite?new URL('../../assets/inspect/pit-lite.aoz?v=2',import.meta.url):new URL('../../assets/inspect/pit.aoz?v=2',import.meta.url),refresh);
 }
 export function loadBays(gear,lite,refresh){
   return loadCoverage(bayObjects(gear).flat().map(o=>o.geometry),
-    ()=>lite?new URL('../../assets/inspect/wells-lite.aoz',import.meta.url):new URL('../../assets/inspect/wells.aoz',import.meta.url),refresh);
+    ()=>lite?new URL('../../assets/inspect/wells-lite.aoz?v=2',import.meta.url):new URL('../../assets/inspect/wells.aoz?v=2',import.meta.url),refresh);
 }
 export function loadExposure(engine,lite,refresh){
   return loadCoverage(caseMeshes(engine),
@@ -90,7 +90,8 @@ function loadCoverage(meshes,address,refresh){
     if(!response.ok)return false;
     const decoded=response.body.pipeThrough(new DecompressionStream('deflate'));
     const bytes=new Uint8Array(await new Response(decoded).arrayBuffer());
-    if(stop.signal.aborted||!setOcclusion(meshes,bytes))return false;
+    if(stop.signal.aborted)return false;
+    if(!setOcclusion(meshes,bytes)){console.warn('Stored shade does not fit the shapes:',url.pathname.split('/').pop());return false}
     refresh?.(true);
     return true;
   };

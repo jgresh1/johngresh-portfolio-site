@@ -2,7 +2,7 @@ import {T,group,vec,surface,PI,TAU,cos,sin,mix,step,sides,around,podGroup,lipShi
 import {throat,diffuser,spikeSkin,translator} from './diffuser.js';
 import {ejector} from './ejector.js';
 import {inletSkins} from './grilles.js';
-import {guideZ} from './fairing.js';
+import {guideZ,guideTaper} from './fairing.js';
 import {starterLid,openPad} from './starter.js';
 import {basket} from './mounts.js';
 
@@ -56,7 +56,8 @@ function sheath(b,g,half){
           }
         });
         slots.push({mv,axis});
-        if(!b.flight)for(const k of [v0,v1]){
+        if(b.flight)for(const k of [v0,v1])b.grid(g,'sooted',1,1,(u,v)=>point(mix(a,end,u),k,-v*.045));
+        else for(const k of [v0,v1]){
           b.grid(g,'bleed',4,1,(u,v)=>point(mix(a,end,u),k,-v*.052));
           b.rod(g,'forged',point(a,k,-.018),point(end,k,-.021),.0095);
         }
@@ -153,7 +154,7 @@ function sideSeal(b,g,half,outer){
     // leaves follow the changing diameter of the secondary nozzle.
     const f=step(.066,1,u);
     const z=guideZ(u,v,outer);
-    const y=mix(Math.sqrt(Math.max(0,(R-.009)**2-z*z)),Math.sqrt((.987-.008*f)**2-z*z),k);
+    const y=mix(Math.sqrt(Math.max(0,(R-.009)**2-z*z)),Math.sqrt(mix(.987-.008*f,R+.012,guideTaper(u))**2-z*z),k);
     return [x,half*y,z];
   };
   const part=(m,M,N,fn)=>{
@@ -187,16 +188,39 @@ function sideSeal(b,g,half,outer){
   };
 }
 
-export function installation(b,root,index){
+// What shows inside the pipe of the game's close model, where no engine is built: the leaves of the primary nozzle and
+// behind them the four rings that hold the reheat flame.
+function hotSection(b,g){
+  const n=24,h=PI/n,path=[[9.06,.594],[9.3,.577],[9.52,.539],[9.72,.494],[9.872,.462]];
+  const leaf=(a,w,d,t=0)=>(u,v)=>{const [x,r]=path[Math.round(u*4)],k=(v*2-1)*w;return around(x-t,(r+d)*cos(w)/cos(k),a+k)};
+  circular(n,(a,j)=>{
+    b.grid(g,j%3?'sooted':'blued',4,2,leaf(a,h*.93,0));
+    b.grid(g,'oxidized',4,2,leaf(a,h*.93,.017));
+    b.grid(g,'interleaf',4,1,leaf(a+h,h*.24,.008));
+    b.grid(g,'interleaf',1,2,(u,v)=>leaf(a,h*.93,.017*u)(1,v));
+    b.rod(g,'iron',around(9.09,.627,a),around(9.84,.489,a),.0085,.0065,6);
+  });
+  b.rim(g,'oxidized',9.02,.652,.052,.05,56);b.rim(g,'iron',9.24,.625,.018,.03,56);b.rim(g,'iron',9.56,.571,.016,.024,56);
+  for(let j=0;j<4;j++){
+    const r=.222+j*.09,x=8.064+.041*j;
+    b.lathe(g,'oxidized',[[x+.044,r-.017],[x,r],[x+.044,r+.018],[x+.045,r+.012],[x+.012,r],[x+.045,r-.011]],52);
+    b.rim(g,'sooted',x-.073,r+.007,.014,.019,44);
+  }
+  circular(16,a=>b.rod(g,'iron',around(8.056,.226,a),around(8.222,.574,a),.01,.01,7));
+}
+export function* installation(b,root,index){
   const s=sides[index],unit=podGroup(root,s,index?'Right nacelle':'Left nacelle');
   const panels=sides.map(d=>group(unit,'Skin '+d)),ducts=sides.map(d=>group(unit,'Pressure recovery '+d));
   const ejectors=sides.map(d=>group(unit,'Secondary ejector '+d));
   const inlet=group(unit,'Variable inlet'),slider=group(rigidNose(inlet,s,'Spike guides'),'Translating spike');
   const doors=[],petals=[],seals=[];
-  const setIntake=intake(b,inlet,ducts,slider,s);
+  const setIntake=intake(b,inlet,ducts,slider,s);yield;
   for(const [k,d]of sides.entries()){
-    doors.push(...sheath(b,panels[k],d));
+    doors.push(...sheath(b,panels[k],d));yield;
+    // (the close model takes the ejector as the inspector has it)
+    const [flight,lite]=[b.flight,b.lite];if(b.near){b.flight=false;b.lite=true}
     ejector(b,ejectors[k],d,petals);
+    b.flight=flight;b.lite=lite;yield;
     seals.push(sideSeal(b,ejectors[k],d,d===s));
   }
   const covers=b.flight?[]:panels.map((panel,k)=>starterLid(b,panel,sides[k]));
@@ -207,13 +231,20 @@ export function installation(b,root,index){
   const passage=group(unit,'Through duct'),compressor=group(passage,'First compressor row');
   {
     b.lathe(passage,'joint',[[faceX,.581],[5.89,.443],[6.23,.125],[7.11,.519],[9.88,.486]],49);
-    b.lathe(passage,'hot',[[6.51,0],[7.164,.323],[7.581,.295],[8.159,.079],[8.202,.002]],47);
-    b.lathe(passage,'jet',[[6.57,.337],[7.1,.512],[8.997,.548],[9.54,.527],[9.861,.46],[9.982,.617],[9.982,.838]],47);
+    b.lathe(passage,'hot',[[6.51,0],[7.164,.323],[7.581,.295],[8.05,.104],[8.19,.036],[8.23,.002]],47);
+    // (the space round the nozzle is as black with soot as the skin's own lining)
+    if(b.near){
+      b.lathe(passage,'jet',[[6.57,.337],[7.1,.512],[8.997,.598]],47);
+      b.lathe(passage,'sooted',[[8.72,.6],[8.72,.93]],47);hotSection(b,passage);
+    }else{
+      b.lathe(passage,'jet',[[6.57,.337],[7.1,.512],[8.997,.548],[9.54,.527],[9.861,.46]],47);
+      b.lathe(passage,'sooted',[[9.861,.46],[9.982,.617],[9.982,.838]],47);
+    }
     b.lathe(passage,'seal',[[6.57,.339],[6.57,.001]],46);
     for(let j=0;j<18;j++)b.rim(passage,'jet',8.423+j*.053,.583,.051,.019,32);
     b.lathe(compressor,'dark',[[3.96,0],[4.28,.35],[4.45,.552],[4.52,.59]],31);
     circular(27,a=>b.grid(compressor,'machined',3,3,(u,v)=>around(4.012+.139*u,mix(.173,.56,v),a+.245*(1-u)+.083*v)));
-    for(const x of [8.95,9.16,9.28])b.torus(passage,'burner',x,.418,.026,52);
+    if(!b.near)for(const x of [8.95,9.16,9.28])b.torus(passage,'burner',x,.418,.026,52);
     circular(20,a=>{
       b.grid(passage,'bleed',3,3,(u,v)=>around(3.81+.132*u,mix(.154,.58,v),a-.163*u));
     });

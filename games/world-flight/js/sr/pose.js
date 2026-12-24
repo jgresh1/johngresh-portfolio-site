@@ -10,8 +10,9 @@ export const zone={
 };
 export const stickPin=.067,quad=.086,quadZ=-.119,tilt=.17,seats=[6.349,7.573];
 export const throwAngle=lever=>.61-1.22*lever;
-export const rudderInput=p=>clamp(p.air.yaw+.132*(p.yawTrim||0),-1,1);
-export const elevonInput=(p,s)=>clamp(p.air.pitch+s*p.air.roll+.146*p.trim,-1,1);
+// p.surf: where the flight has the surfaces, as shares of the travel drawn here. Without it (hangar, studio) they follow the stick.
+export const rudderInput=p=>p.surf?clamp(p.surf.yaw,-1,1):clamp(p.air.yaw+.132*(p.yawTrim||0),-1,1);
+export const elevonInput=(p,s)=>p.surf?clamp(p.surf.pitch+s*p.surf.roll,-1,1):clamp(p.air.pitch+s*p.air.roll+.146*p.trim,-1,1);
 export const setStick=(o,p)=>o.rotation.set(-.266*p.air.roll,.228*p.air.pitch,0,'XYZ');
 const armBase=vec(...zone.stick).add(vec(-seats[0],0,stickPin));
 const consoleBase=vec(...zone.left).add(vec(-seats[0],0,0));

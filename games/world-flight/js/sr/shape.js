@@ -3,7 +3,7 @@
 // hinges, structures and inspection targets all use these same stations.
 import * as T from 'three';
 import {pin} from './machining.js';
-import {flushBatch,queueGeometry} from './batch.js';
+import {flushBatch,flushSteps,queueGeometry} from './batch.js';
 import {mix,vec,group,surface,rings,Shop,PI,TAU,cos,sin,decal} from '../lab/metal.js';
 export {T,mix,vec,group,surface,rings,PI,TAU,cos,sin,decal};
 export const CG=[20.1,0,.33], ground=-2.12, sides=[-1,1], D=PI/180;
@@ -56,27 +56,89 @@ export const loft=[
   [32.74,.119,.064,.045,.573,.102]
 ];
 export const [mould,crown,keel,chZ,beam]=[1,2,3,4,5].map(k=>fair(loft,k));
-// Trim the rear chine to the inboard elevon hinge and root plane. Use
-// the uncut loft to evaluate height so the cone has solid side cheeks.
-export const breadth=x=>Math.min(mould(x),Math.max(.988,(29.619-x)/.269));
+// Behind the inboard elevon's hinge the body is a round, evenly tapering cone. Beside it lies a thin fixed strip that
+// fills the space to the elevon's root (y = .988) and ends in a raked edge of its own. Ahead of the hinge the wing's
+// broad fillet gives way to the same section over two metres.
+export const rootStart=29.353228,rootEnd=31.06;
+const round=fair([[26,.76],[28.2,.75],[29.353,.725],[30,.66],[30.6,.585],[31.34,.475],[32.17,.32],[32.65,.19],[32.74,.119]],1);
+export const breadth=x=>x>rootStart?girth(x):Math.min(mould(x),Math.max(.988,(29.619-x)/.269));
+export const rootEdge=x=>Math.min(.988,.988-(x-30.55)/.8);
+// The strip has the height of the elevon beside it and thins out towards its own trailing edge.
+const ledge=(x,y,t)=>{
+  const h=.097-.034*step(29.34,30.592,x),f=x>29.8?clamp((30.55+.8*(.988-Math.min(.988,y))-x)/.6):1;
+  return .2191+t*mix(.004,h,1-(1-f)**2);
+};
+// The cone's half height and the height of its axis. The loft bends at each of its stations; a mean over 0.7 m takes the
+// waves out of the long highlights.
+const evened=f=>x=>{
+  const h=.35*(1-step(31,32,x));
+  return h?(f(x-h)+f(x+h)+2*(f(x-h*.5)+f(x+h*.5)+f(x)))/8:f(x);
+};
+const halfUp=evened(x=>(crown(x)+keel(x))*.5),axisUp=evened(x=>chZ(x)+(crown(x)-keel(x))*.5),girth=evened(round);
+// Where the cone meets the strip: the last angle of the cone, then the three points of a fillet that leaves the cone
+// along its tangent and runs out level. Two and a half metres ahead of the hinge it leaves the cone high up and is half a
+// metre wide, much as the wing's own fillet is there; towards the hinge it draws together.
+let lastRoot=[];
+function rootFillet(x,t){
+  if(lastRoot[0]===x&&lastRoot[1]===t)return lastRoot[2];
+  const W=girth(x),mid=axisUp(x),half=halfUp(x),wide=1-step(26.4,29.353,x);
+  const r=.17*(1-step(29.9,31,x))+.006,e=ledge(x,W,t);
+  const a=mix(Math.asin(clamp((t*(e-mid)+r)/half,-.93,.985)),t>0?.72:1.08,wide),s=Math.sin(a),c=Math.cos(a);
+  const y0=W*c,z0=mid+t*half*s,y1=Math.max(.01,y0+W*s*Math.abs(z0-e)/(half*c));
+  const q={W,mid,half,a,y0,z0,y1,y2:y1+mix(r,.5,wide),e};
+  lastRoot=[x,t,q];return q;
+}
+// v from 0 at `inner` to 1 at the elevon's root; A and B are the shares taken by the cone and by the fillet.
+export function tailSection(x,v,t,inner=0,A=.6,B=.82){
+  const q=rootFillet(x,t);
+  if(A&&v<=A){
+    const a=mix(Math.acos(Math.min(1,inner/q.W)),q.a,v/A);
+    return [q.W*Math.cos(a),q.mid+t*q.half*Math.sin(a)];
+  }
+  if(v<=B){
+    const k=(v-A)/(B-A),y=(1-k)**2*q.y0+2*k*(1-k)*q.y1+k*k*q.y2;
+    return [y,mix(ledge(x,y,t),q.z0,(1-k)**2)];
+  }
+  const y=mix(q.y2,Math.max(q.y2,rootEdge(x)),(v-B)/(1-B));
+  return [y,ledge(x,y,t)];
+}
+export const tailCone=(x,v,t,inner=0)=>{
+  const W=girth(x),a=mix(Math.acos(Math.min(1,inner/W)),0,v);
+  return [W*Math.cos(a),axisUp(x)+t*halfUp(x)*Math.sin(a)];
+};
+function tailZ(x,y,t){
+  const q=rootFillet(x,t);
+  if(x>rootEnd||y<=(q.a<0?q.W:q.y0))return q.mid+t*q.half*Math.sqrt(Math.max(0,1-(y/q.W)**2));
+  if(y>=q.y2)return ledge(x,y,t);
+  let a=0,b=1;
+  for(let i=0;i<14;i++){const k=(a+b)*.5;(1-k)**2*q.y0+2*k*(1-k)*q.y1+k*k*q.y2<y?a=k:b=k}
+  return mix(ledge(x,y,t),q.z0,(1-a)**2);
+}
+const tailShare=(x,y)=>{
+  const o=step(.988,1.846,y);
+  return step(mix(26.8,27.81,o),mix(29,29.108,o),x);
+};
+// (the forward side of the change, for a skin that follows the section round)
+export function tailBlend(x,v,t,inner=0,A,B){
+  const [y,z]=tailSection(x,v,t,inner,A,B),k=tailShare(x,y);
+  return [y,k<1?mix(loftZ(x,y,t),z,k):z];
+}
 // A broad gently convex underside, pinched leading edge and strongly
 // cambered shoulders. Meet the inner wing with an actual thickness.
 export function bodyZ(x,y,top=1){
+  if(x<=26.8)return loftZ(x,y,top);
+  const Y=Math.abs(y),k=x>rootStart?1:tailShare(x,Y);
+  return k>=1?tailZ(x,Y,top):mix(loftZ(x,y,top),tailZ(x,Y,top),k);
+}
+function loftZ(x,y,top){
   const w=mould(x),u=clamp(Math.abs(y)/w),z=chZ(x);
   const feather=(mix(.017,.119,step(16.495,17.593,x))+.102*step(20.43,22.03,x)*(1-step(23.252,24.62,x)))*(1-step(27.97,30.5,x));
   const h=feather*step(1.03,2.8,x)*Math.pow(u,2);
-  // Feather the inboard hinge into the tail cone. The outboard
-  // edge of the parachute compartment stays full height, while the
-  // chine tapers to a near-constant lip over the elevon's nose.
-  const cuff=x>27.81&&x<30.86?step(27.81,29.108,x)*(1-step(30.39,30.86,x))*step(.532,.989,Math.abs(y)):0;
-  // Set the last fixed cheek to the same neutral hinge height as the
-  // elevons. The fairing flattens before the diagonal rear spar.
-  const lip=.2191+top*(.097-.034*step(29.34,30.592,x));
-  if(top<0)return mix(z-keel(x)*(1-u*u)**.83-h*.84,lip,cuff);
+  if(top<0)return z-keel(x)*(1-u*u)**.83-h*.84;
   const t=Math.abs(y)/beam(x);
   let c=(Math.exp(-.986*t*t)-Math.exp(-.986*(w/beam(x))**2))/(1-Math.exp(-.986*(w/beam(x))**2));
   c=mix(c,Math.max(0,1-u*u)**.81,.86*(1-step(2.4,6,x))+.90*step(29.1,31.1,x));
-  return mix(z+c*crown(x)+h,lip,cuff);
+  return z+c*crown(x)+h;
 }
 // Where the pressure cabin meets the lifting covers. Points on the glass,
 // retainer and sill derive from the same aperture.
@@ -241,10 +303,12 @@ export class Bench extends Shop{
   rod(g,m,a,b,r,R=r,n=12){pin(this,g,m,a,b,r,R,Math.floor(n))}
   add(g,key,geo){return queueGeometry(this,g,key,geo)}
   flush(){flushBatch(this)}
+  flushing(){return flushSteps(this)}
   grid(g,m,n,k,fn,loop=false){this.add(g,m,surface(n,k,fn,loop))}
   // Flat patterns in metres. The charts move with the control surface.
   // A signed ordinate distinguishes the lower skin even across the chine.
-  sheet(g,key,side,n,k,fn){
+  // `round`: the tangent comes from the patch itself, where the skin turns under and no longer has one height at each y.
+  sheet(g,key,side,n,k,fn,round=false){
     const geo=surface(n,k,fn),{position:p,uv,normal:N}=geo.attributes;
     const wing=key==='wing',pod=key==='cowl',f=wing?wingZ:bodyZ;
     const e=.0009;
@@ -266,6 +330,13 @@ export class Bench extends Shop{
       else uv.setXY(i,breadth(x)-Y,side*(.1+Y+.417*Math.abs(chZ(x)+(side>0?crown(x):-keel(x))-z)));
       // Analytic common tangent across the boundaries of separately cut
       // faces. Leave the end wall and the bay walls sharply creased.
+      if(round){
+        const u=Math.floor(i/(k+1))/n,v=i%(k+1)/k,h=.002,d=(a,c)=>c.map((q,j)=>q-a[j]);
+        const [a,c,l]=d(fn(u-h,v),fn(u+h,v)),[f,q,m]=d(fn(u,v-h),fn(u,v+h));
+        const N0=[c*m-l*q,l*f-a*m,a*q-c*f],s=Math.sign(N0[0]*N.getX(i)+N0[1]*N.getY(i)+N0[2]*N.getZ(i))/(Math.hypot(...N0)||1);
+        if(s)N.setXYZ(i,N0[0]*s,N0[1]*s,N0[2]*s);
+        continue;
+      }
       if((wing&&this.lite)||Math.abs(N.getZ(i))<.035)continue;
       const a=f(x-e,y,side)-f(x+e,y,side),c=f(x,y-e,side)-f(x,y+e,side);
       const l=Math.sign(N.getZ(i))/Math.sqrt(a*a+c*c+4*e*e);

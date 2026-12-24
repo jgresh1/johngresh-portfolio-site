@@ -3,7 +3,7 @@
 // different camera script, built around that aircraft's actual 3D parts.
 // The orbital shots remain addressable for the world preview and tooling.
 import * as THREE from 'three';
-import { neneFlowSpeed } from './nene.js?v=pu46';
+import { neneFlowSpeed } from './nene.js';
 import { CITIES } from '../places.js';
 import { dirOf } from '../globe.js';
 
@@ -58,7 +58,7 @@ const neneTimeline = (() => {
     return {rotor:phase(angle), glintAngle:phase(glint), jetTravel:mix(gas[i],gas[i+1],w-i)%4096};
   };
 })();
-const ROLL_A = 1.7, STOP = 0.21, DIP = 0.55;
+const ROLL_A = 1.7, STOP = 0.074, DIP = 0.55;
 // open ocean, far from land: [latitude, longitude]
 const SEAS = [[0, -140], [-22, -112], [18, -162], [-14, -24], [24, -46], [-22, 80], [-32, 62], [8, 160], [-36, -150], [34, -160], [-8, -90], [-40, -20], [-38, 100], [12, 62], [-18, 176]];              // m/s2 out of the hangar; how far the lens closes for daylight; seconds to and from black
 
@@ -291,6 +291,10 @@ export class Film {
       st.alpha = String(ease(seg(k,.038,.21)) * (1 - ease(seg(k,.78,.977))));
     }
     let n = 0; for (const at of T.lamps) n += ease(seg(t, at, at + 0.5));
+    // The film opens before sunrise, so that the lamps are what lights the hall. By the time the doors move it is
+    // day outside, and with the lens closed for it the panes are as bright as the sky beyond the doors.
+    const dawn = ease(seg(t, T.lamps.at(-1) + 0.6, T.doorA)), noon = ease(seg(t, T.doorA + 0.3, T.doorB - 0.4));
+    H.setBeam(0); H.setDay(mix(mix(0.07, 1, dawn), 3, noon));
     H.setLamps(n); H.setDoor(seg(t, T.doorA, T.doorB));
     // Leave the other aircraft in place, even if the pilot changed aircraft during the last flight.
     const d = t > T.roll ? .5 * ROLL_A * (t - T.roll)**2 : 0;
@@ -299,8 +303,6 @@ export class Film {
       P.jet.root.position.set(P.at.x, P.gearH, z); P.jet.root.quaternion.identity();
       P.jet.root.visible = own || !isolated;
       P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || ((pulqui||sr) && name === 'helmet')));
-      if (P.blob) { P.blob.position.z = z + P.shadowOffset; P.blob.visible = !isolated; }
-      if (P.contacts) { P.contacts.position.z = z; P.contacts.visible = !isolated; }
       if (!own) { P.jet.uHeat.value = 0; P.jet.uLamp.value = 0; }
     }
     // engine: lit in the dolly zoom, idling by the long take, a little more to roll
@@ -373,7 +375,7 @@ export class Film {
     cam.fov = wideShot ? fov : 2*Math.atan(Math.tan(.5*D2R*fov)*Math.max(1,(track ? 1.68 : 1.5)/Math.max(cam.aspect,.32)))/D2R;
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     // the lens stops down as the doors let the day in; over the last moments the picture dips to black
-    st.exposure = H.exposure * mix(1, STOP, ease(seg(t, T.doorA + 0.3, T.doorB - 0.4))) * (1 - ease(seg(t, T.fall - 0.8, T.fall - 0.05)));
+    st.exposure = H.exposure * mix(1.5, 1, dawn) * Math.pow(STOP, noon) * (1 - ease(seg(t, T.fall - 0.8, T.fall - 0.05)));
     if (isolated) st.exposure = 1.34;
     if (!pulqui&&name==='vertigo'){
       st.shot=heroName+'-roll';

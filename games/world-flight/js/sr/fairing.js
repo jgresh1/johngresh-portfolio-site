@@ -57,14 +57,16 @@ export function heelPlate(b,h,point){
 
 // Outer bearing strips are fixed to the wing. The telescoping web in
 // installation.js slides into this casting as the ejector opens.
+// The fairing between wing and ejector runs out to a thin edge over its last third.
+export const guideTaper=u=>step(.68,1,u);
 export function guideZ(u,v,outer){
-  const f=step(.066,1,u);
-  return mix(mix(outer?-.431:-.389,-.287,f),mix(outer?-.189:-.067,-.239,f),v);
+  const f=step(.066,1,u),low=mix(outer?-.431:-.389,-.287,f),high=mix(outer?-.189:-.067,-.239,f);
+  return mix(low,high,mix(v,.5,.86*guideTaper(u)));
 }
 export function nozzleGuide(b,base,s){
   for(const half of sides){
-    const at=(u,v,dh=0)=>{
-      const z=guideZ(u,v,half===s);
+    const at=(t,v,dh=0)=>{
+      const u=t*.7,z=guideZ(u,v,half===s);
       const radius=.989-.008*step(.066,1,u)+dh;
       return [10.18+1.248*u,half*Math.sqrt(radius*radius-z*z),z];
     };

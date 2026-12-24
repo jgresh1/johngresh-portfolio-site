@@ -4,7 +4,7 @@ import {T,PI,TAU,cos,sin,mix,rings,sides} from './shape.js';
 // The enamel wears through first on the rolled edge and on the corners
 // of the mounting lugs. Flecks lie on the annulus and follow the part.
 export function rubbed(b,g,y,z,r,x,seed,width,amount=1){
-  if(!b.micro)return;
+  if(!b.micro&&!b.desk)return;
   let hash=Math.round(38481*(seed+2));
   const rand=()=>((hash=Math.imul(1664525,hash)+1013904223|0)>>>0)/4294967296;
   for(let j=0;j<Math.ceil(12*amount);j++){
@@ -34,7 +34,7 @@ export function bezelPlate(b,g,y,z,r,key){
     b.rod(g,'joint',point(.00267),point(.00359),size*1.32,size*1.31,14);
     b.rod(g,'lockRing',point(.00353),point(.00395),size*1.18,size*1.128,13);
     b.rod(g,sin(A)>.78?'mag':'plateLip',point(.00394),point(.00486),size*1.05,size*.829,12);
-    if(b.micro){
+    if(b.micro||b.desk){
       for(const u of sides){
         b.rod(g,'joint',point(.00484,u*.659),point(.00484),size*.113,size*.208,6);
         b.rod(g,'joint',point(.00484,0,u*.659),point(.00484),size*.113,size*.208,6);
@@ -43,7 +43,7 @@ export function bezelPlate(b,g,y,z,r,key){
       rubbed(b,g,Y,Z,size*1.459,.00316,A,size*.62,.29);
     }else b.rod(g,'joint',point(.00484,-.69),point(.00484,.69),size*.119,size*.119,5);
   }
-  if(!b.micro)return;
+  if(!b.micro&&!b.desk)return;
   for(const i of sides){
     const d=.00029+.00038*r*17;
     for(let k=0;k<6;k++){
@@ -90,7 +90,7 @@ export function dialGlass(b,g,x,y,z,r,n){
 // Worn enamel is most visible at the raised service plate edges and under
 // the overhang. Keep the abrasion in the part's coordinates as it moves.
 export function edgeWear(b){
-  if(!b.micro)return ()=>{};
+  if(!b.micro&&!b.desk)return ()=>{};
   if(b.scuffs)return b.scuffs;
   const atlas=sheet(b,'Cockpit enamel wear',4,3,351,'letters');
   atlas.mat.metalness=.53;atlas.mat.roughness=.47;
@@ -125,7 +125,7 @@ export function edgeWear(b){
 }
 
 export function trayWear(b,g,contour,rear){
-  if(!b.micro)return;
+  if(!b.micro&&!b.desk)return;
   const band=edgeWear(b);
   for(const side of sides){
     for(let j=1;j<contour.length;j++){

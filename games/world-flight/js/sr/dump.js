@@ -36,7 +36,7 @@ function ferrule(b,g,s){
 }
 export function dischargeFace(b,g,s){
   const count=b.flight?16:b.lite?24:35;
-  const face=(u,t)=>[tip,s*.119*u,bodyZ(tip,.119*u,t)];
+  const face=(u,t)=>{const y=.119*sin(PI*.5*u);return [tip,s*y,bodyZ(tip,y,t)]};
   const ring=(u,t)=>[tip,s*.0455*sin(PI*.5*u),z0+t*.0455*cos(PI*.5*u)];
   for(const t of sides){
     b.grid(g,'shutter',count,3,(u,v)=>blend(face(u,t),ring(u,t),v));
@@ -66,9 +66,9 @@ export function dischargeFace(b,g,s){
 // Each branch passes below the wing transfer pipe, around No. 5 and
 // underneath the 6B sump. No line crosses the moving elevon root.
 export const branch=s=>[[takeOff,s*1.174,chZ(takeOff)+.016],[takeOff,s*1.153,.119],
-  [27.939,s*1.085,.067],[28.014,s*1.044,.053],[28.105,s*1.044,.053],[28.34,s*1.044,.053],
-  [28.51,s*1.034,.089],[28.764,s*1.016,.146],[28.973,s*.991,.157],[29.144,s*.971,.151],
-  [29.243,s*.933,.150],[29.323,s*.835,.161],[29.393,s*.671,.131],[29.429,s*.429,.107],
+  [27.939,s*1.085,.067],[28.014,s*1.044,.053],[28.105,s*1.044,.053],[28.34,s*1.044,.085],
+  [28.51,s*1.034,.121],[28.764,s*1.016,.153],[28.973,s*.991,.157],[29.144,s*.971,.151],
+  [29.243,s*.933,.150],[29.323,s*.835,.165],[29.393,s*.671,.15],[29.429,s*.429,.107],
   [29.517,s*.31,.061],[29.636,s*.211,.026],[29.773,s*.104,.032],[29.905,0,.069]];
 export const duct=[[29.895,0,.066],[30.097,0,.127],[30.468,0,.202],[30.747,0,.235],
   [30.934,0,.251],[31.052,0,.29],[31.382,0,.413],[31.864,0,.533],[32.237,0,.579],[32.439,0,z0],[32.61,0,z0]];

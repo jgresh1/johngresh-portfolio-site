@@ -18,6 +18,7 @@
 // steps at a different depth and is blended with the last ones, moved to where they now are on screen.
 import * as THREE from 'three';
 import { ATMO } from './atmo.js';
+import { AIR_GLSL } from './air.js';
 
 const R_EARTH = 6371000;
 const tri = new THREE.BufferGeometry();
@@ -268,9 +269,12 @@ const float R = ${R_EARTH}.0, PI = 3.14159265, ZS = 0.001;
 uniform vec3 uCam, uUp, uRayX, uRayY, uRayZ;
 uniform float uCamAlt, uRange, uFrame, uAlpha, uHistOn, uAdapt;
 uniform vec2 uRes;
-uniform vec3 uSunDir, uSunCol, uZenith, uHorizon, uAmbHi, uAmbLo;
+uniform vec3 uSunDir, uSunCol, uSunHi, uZenith, uHorizon, uAmbHi, uAmbLo;
 uniform float uSunE, uHaze, uHazeH, uNight, uGrey, uLift;
 uniform vec3 uFogV;
+#define texture2D texture
+#define cameraPosition uCam
+${AIR_GLSL}
 uniform vec4 uFlash;         // a lightning stroke: where (from the camera) and how bright
 uniform sampler2D tHist, tHistZ;
 uniform mat4 uReproj;
@@ -296,20 +300,16 @@ vec2 slab( float b, float h0, float h1, float tMax ) {
 }
 float hg( float c, float g ) { float g2 = g * g; return ( 1.0 - g2 ) / pow( 1.0 + g2 - 2.0 * g * c, 1.5 ); }
 float dual( float c, float k ) { return 0.8 * min( hg( c, 0.78 * k ), 6.0 ) + 0.2 * hg( c, -0.28 * k ); }
-vec3 skyAt( vec3 d ) {
-  float t = pow( 1.0 - max( d.y, 0.0 ), 4.5 );
-  return mix( uZenith, uHorizon, t );
-}
 // the mean thickness of a layer of air (as thick as at the ground up to uLift, thinning over H above it) along a line
 // of sight from the camera's height to height a1
 float airMean( float a1, float H ) {
   float x0 = uCamAlt - uLift, x1 = a1 - uLift, lo = min( x0, x1 ), hi = max( x0, x1 ), span = hi - lo;
   return span > 1e-3 * H ? ( min( hi, 0.0 ) - min( lo, 0.0 ) + H * ( exp( - max( lo, 0.0 ) / H ) - exp( - max( hi, 0.0 ) / H ) ) ) / span : exp( - max( x0, 0.0 ) / H );
 }
-// how much of the light from a point t metres off, at height a1, is lost to haze on the way to the camera
-float hazeF( float t, float a1 ) {
-  float od = uHaze * t * airMean( a1, uHazeH ) + uFogV.x * t * airMean( a1, uFogV.y );
-  return 1.0 - exp( - od );
+// how much of the light from a point t metres off, at height a1, comes through gas, haze and fog to the camera
+vec3 airT( float t, float a1 ) {
+  float lo = min( uCamAlt, a1 ), sp = abs( uCamAlt - a1 ), gas = sp > 8.0 ? 8000.0 * exp( - lo / 8000.0 ) * ( 1.0 - exp( - sp / 8000.0 ) ) / sp : exp( - lo / 8000.0 );
+  return exp( - AIR_BR * ( gas * t ) - AIR_HUE * ( uHaze * t * airMean( a1, uHazeH ) ) - uFogV.x * t * airMean( a1, uFogV.y ) );
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
@@ -329,9 +329,18 @@ void main() {
   // of where it came from. Four lots: bounced never, once, a few times, many times.
   vec4 phase = vec4( dual( cosT, 1.0 ), dual( cosT, 0.5 ), dual( cosT, 0.25 ), 1.0 );
   vec3 sunL = uSunCol * ( uSunE * 0.46 );
+  // Looking towards the sun we see a cloud's far side: its body is dark against the light, lit by the sky behind us
+  // (dimmer and bluer), and only the thin edges shine. Most of all with a low sun.
+  float back = smoothstep( 0.15, 0.95, cosT ) * mix( 1.0, 0.35, smoothstep( 0.15, 0.6, dot( uSunDir, uUp ) ) );
+  vec4 tauK = vec4( 1.0, 0.42, 0.176, 0.074 ) * ( 1.0 + 2.2 * back ); vec3 ambK = mix( vec3( 1.0 ), vec3( 0.42, 0.55, 0.80 ), back );
   float sunUp = dot( uSunDir, uUp );
   vec3 sdir = vec3( uSunDir.x, sunUp, uSunDir.z );
-  vec3 air = skyAt( normalize( vec3( rd.x, abs( rd.y ) * 0.3 + 0.02, rd.z ) ) ) * 0.92;
+  // the light of the air in front of a cloud, near and far along this line of sight
+  float airN = 1500.0, airL = clamp( max( sA.y, sB.y ), 4000.0, 160000.0 ); vec2 longer;
+  vec3 airA = airFront( rd, airN, longer ), airB = airFront( rd, airL, longer );
+  airA = mix( airA, uOver * vec3( 0.93, 0.97, 1.03 ), uGrey ) + uNightH; airB = mix( airB, uOver * vec3( 0.93, 0.97, 1.03 ), uGrey ) + uNightH;
+  if ( uFogV.x > 0.0 ) { airA = mix( airA, uHorizon * 0.95, 0.7 ); airB = mix( airB, uHorizon * 0.95, 0.7 ); }
+  #define AIR_J( t ) mix( airA, airB, sqrt( clamp( ( ( t ) - airN ) / ( airL - airN ), 0.0, 1.0 ) ) )
 
   float T = 1.0; vec3 C = vec3( 0.0 ); float zW = 0.0, wSum = 0.0, zFirst = -1.0, zLast = 0.0;
   // the same, kept apart for each thing the ray can meet (x the nearer slab, y the farther one, z the cirrus): how
@@ -354,8 +363,8 @@ void main() {
         a *= sat( abs( mu ) * 6.0 + 0.25 );                               // seen edge on it is thicker, but never a wall
         ciA = a; ciT = t;
         float ph = min( mix( hg( cosT, 0.7 ), 1.0, 0.55 ), 2.2 );
-        ciC = sunL * ph * 0.62 + uAmbHi * 0.55;
-        ciC = mix( ciC, air, hazeF( t, uHigh.x ) );
+        ciC = uSunHi * ( 0.46 * 0.62 * ph ) + uAmbHi * 0.55;
+        ciC = mix( AIR_J( t ), ciC, airT( t, uHigh.x ) );
       }
     }
   }
@@ -418,7 +427,7 @@ void main() {
           }
           // Light does not only go straight through a cloud: most of it bounces from drop to drop and comes out
           // somewhere else. Each lot of light above has bounced more, so the cloud in its way stops less of it.
-          float sun = dot( phase, vec4( 1.0, 0.55, 0.3025, 0.166 ) * exp( - tau * vec4( 1.0, 0.42, 0.176, 0.074 ) ) );
+          float sun = dot( phase, vec4( 1.0, 0.55, 0.3025, 0.166 ) * exp( - tau * tauK ) );
           // the sky's light: all of it on top of a cloud, less inside and underneath, where what comes up off the
           // ground takes over (grey)
           float hl = sat( ( alt - uLow.x ) / ( uLow.y - uLow.x ) ), hm = sat( ( alt - uMid.x ) / ( uMid.y - uMid.x ) );
@@ -426,14 +435,13 @@ void main() {
           float open = exp( - tau * 0.12 );
           // (a side that the sun's path reaches freely also sees the sky: its shade is blue-grey, not the grey of the base)
           vec3 amb = mix( uAmbLo * ( 0.5 + 0.5 * open ), uAmbHi * ( 0.35 + 0.65 * open ), max( hh * sqrt( hh ), 0.75 * open ) );
-          S = ( sunL * sun + amb ) * sig;
+          S = ( sunL * sun + amb * ambK ) * sig;
           if ( uFlash.w > 0.0 ) { vec3 fd = rd * t - uFlash.xyz; S += vec3( 0.75, 0.82, 1.0 ) * sig * uFlash.w / pow( 1.0 + dot( fd, fd ) * 1.6e-7, 1.5 ); }
         }
         S += rain * ( uAmbLo * 0.9 + uAmbHi * 0.35 );
         float Tr = exp( - ext * dt );
         vec3 Si = ( S - S * Tr ) / ext;
-        float hz = hazeF( t, alt );
-        C += T * mix( Si, air * ( 1.0 - Tr ), hz );
+        C += T * mix( AIR_J( t ) * ( 1.0 - Tr ), Si, airT( t, alt ) );
         float w = T * ( 1.0 - Tr );
         zW += w * ( t + 0.5 * dt ); wSum += w;
         if ( seg == 0 ) { lw.x += w; lz.x += w * ( t + 0.5 * dt ); } else { lw.y += w; lz.y += w * ( t + 0.5 * dt ); }
@@ -549,7 +557,7 @@ export class Clouds {
       ...this.field,
       uCam: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uRayX: { value: new THREE.Vector3() }, uRayY: { value: new THREE.Vector3() }, uRayZ: { value: new THREE.Vector3() },
       uCamAlt: A.uCamAlt, uRange: { value: this.q.range }, uFrame: { value: 0 }, uAlpha: { value: 1 }, uHistOn: { value: 0 }, uAdapt: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) },
-      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uZenith: A.uZenith, uHorizon: A.uHorizon, uHaze: A.uHaze, uHazeH: A.uHazeH, uNight: A.uNight, uGrey: A.uGrey, uFogV: A.uFog, uLift: A.uLift,
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uSunHi: { value: new THREE.Color(1, 1, 1) }, uZenith: A.uZenith, uHorizon: A.uHorizon, uHaze: A.uHaze, uHazeH: A.uHazeH, uNight: A.uNight, uGrey: A.uGrey, uFogV: A.uFog, uLift: A.uLift, tAir: A.tAir, uAirA: A.uAirA, uAirS: A.uAirS, uGain: A.uGain, uOver: A.uOver, uNightZ: A.uNightZ, uNightH: A.uNightH, uSunLow: A.uSunLow,
       uAmbHi: { value: new THREE.Color(0.5, 0.6, 0.75) }, uAmbLo: { value: new THREE.Color(0.3, 0.33, 0.38) }, uSunE: { value: 1 },
       uFlash: { value: new THREE.Vector4(0, 0, 0, 0) },
       tHist: { value: null }, tHistZ: { value: null }, uReproj: { value: new THREE.Matrix4() },
@@ -652,7 +660,7 @@ export class Clouds {
     // what lights them: the sun; once it is well down, the moon (atmo.js), from where the moon is, in its colour.
     // Lit by nothing, a cloud deck seen from above at night was one flat tone with holes cut in it.
     if (ATMO.moon > 0 && ATMO.sunLight < 1e-3) { U.uSunDir.value.copy(ATMO.sunDir); U.uSunCol.value.setRGB(0.56, 0.70, 1.0); }
-    else { U.uSunDir.value.copy(A.uSunDir.value); U.uSunCol.value.copy(A.uSunCol.value); }
+    else { U.uSunDir.value.copy(A.uSunDir.value); }                  // (its colour and strength at the clouds' own height: weather.js)
     this.shadow(camera);
     const jump = this.prevPos.distanceTo(camera.position) > 220;
     const burst = this.reset || jump || !this.hist ? 6 : 1;

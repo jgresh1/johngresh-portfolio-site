@@ -4,7 +4,7 @@
 import {PI,cos,sin,mix,vec,around,unitEnd,sides} from './shape.js';
 
 function liner(b,g,P){
-  const high=b.micro,steps=high?64:32;
+  const high=b.micro,steps=high||b.near?64:32;
   const flute=v=>{
     const t=.5+.5*cos(16*PI*v);
     return -.0329-.0083*(t*t*(3-2*t));
@@ -38,7 +38,7 @@ export function ejector(b,g,half,petals){
   const start=half>0?-PI/2:PI/2;
   const n=b.flight?32:72;
   // Outer band, throat reinforcement and the thin interior flow guide.
-  b.lathe(g,'bleed',[[9.692,.939],[9.764,.953],[9.996,.965],[10.15,.962],[10.195,.945],[10.205,.914],[10.178,.836],[10.01,.824],[9.92,.832]],n,start,PI);
+  b.lathe(g,b.flight||b.near?'sooted':'bleed',[[9.692,.939],[9.764,.953],[9.996,.965],[10.15,.962],[10.195,.945],[10.205,.914],[10.178,.836],[10.01,.824],[9.92,.832]],n,start,PI);
   b.lathe(g,'sooted',[[9.682,.946],[9.732,.891],[9.813,.849],[9.916,.817],[10.044,.794],[10.178,.798],[10.228,.81],[10.228,.823],[10.187,.867]],n,start,PI);
   b.rim(g,'interleaf',10.151,.812,.019,.021,n,start,PI);
   b.rim(g,'oxidized',10.178,.815,.017,.012,n,start,PI);
@@ -53,9 +53,9 @@ export function ejector(b,g,half,petals){
       const slot=(u,v,d)=>around(9.369+.452*u-.059*v,.719+.227*v,a+d*.017*sin(u*PI));
       for(const d of sides)b.grid(g,'oxidized',6,2,(u,v)=>slot(u,v,d));
       b.lathe(g,'sooted',[[9.348,.715],[9.477,.695],[9.746,.67],[9.912,.648],[9.944,.641],[9.952,.653],[9.898,.681],[9.784,.712],[9.561,.739],[9.39,.737],[9.348,.715]],7,a,PI/12);
-      for(const x of [9.671,9.853])b.bolt(g,around(x,x>9.8?.692:.721,a+.025),[1,0,0],.0078);
+      for(const x of [9.671,9.853])b.bolt(g,around(x,x>9.8?.692:.721,a+.025),[1,0,0],.0078,b.near?'sooted':undefined);
     }
-    for(const [x,r]of [[9.916,.659],[9.936,.654]])b.rim(g,'steel',x,r,.015,.008,n,start,PI);
+    for(const [x,r]of [[9.916,.659],[9.936,.654]])b.rim(g,b.near?'iron':'steel',x,r,.015,.008,n,start,PI);
   }
   const h=PI/12;
   for(let i=0;i<6;i++){
@@ -82,15 +82,15 @@ export function ejector(b,g,half,petals){
         b.grid(leaf,'rimDark',3,2,(u,v)=>p(u,t*(.929+.046*v),.0013));
         if(!b.flight){
           b.rod(leaf,'interleaf',p(.273,.983*t,.002),p(.998,.983*t,.002),.0041,.0037,7);
-          for(const k of [.027,.274,.631,.913,.982])b.bolt(leaf,p(k,t*.946,.002),around(0,1,a+t*h),.0056,'mag');
+          for(const k of [.027,.274,.631,.913,.982])b.bolt(leaf,p(k,t*.946,.002),around(0,1,a+t*h),.0056,b.near?'sooted':'mag');
         }
       }
       b.grid(leaf,'duct',2,2,(u,v)=>p(.99*u,.936+.152*v,-.006-.017*v));
       if(!b.flight){
-        for(const v of [-.923,-.31,.31,.923])b.bolt(leaf,p(.048,v,.001),around(0,1,a+v*h),.009,'mag');
+        for(const v of [-.923,-.31,.31,.923])b.bolt(leaf,p(.048,v,.001),around(0,1,a+v*h),.009,b.near?'sooted':'mag');
         for(const t of sides){
           b.rod(leaf,'iron',p(.014,t*.048,-.004),p(.014,t*.871,-.004),.016,.016,10);
-          for(const v of [.164,.476,.768])b.rod(leaf,'nickel',p(.015,t*v,-.003),p(.015,t*(v+.097),-.003),.019,.019,10);
+          for(const v of [.164,.476,.768])b.rod(leaf,b.near?'oxidized':'nickel',p(.015,t*v,-.003),p(.015,t*(v+.097),-.003),.019,.019,10);
         }
       }
     });

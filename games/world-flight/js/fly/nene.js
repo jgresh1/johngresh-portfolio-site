@@ -105,7 +105,29 @@ export function createNeneWash(T,coarse=false){
    float zAt(float d){
     return nearFar.y*(1.-nearFar.x/max(d,nearFar.x))/(nearFar.y-nearFar.x);
    }
+   // The gas is behind the aircraft, or in front of its pipe: what it bends is the country beyond, never the sheet metal
+   // next to it. The finished picture holds both, so before a point is fetched from it, its line of sight is tried
+   // against the end of the hull, the fin and the tailplane (metres; the pipe's mouth is at zero, x aft, y up).
+   bool metal(vec3 to){
+    float t=(.03-fromEye.x)/to.x;
+    vec3 p=fromEye+to*t;
+    if(to.x<0.&&t>0.&&dot(p.yz,p.yz)<.2256)return true;
+    float a=dot(to.yz,to.yz),b=dot(fromEye.yz,to.yz),h=b*b-a*(dot(fromEye.yz,fromEye.yz)-.2256);
+    if(h>0.&&a>0.){
+     t=(-b-sqrt(h))/a;p=fromEye+to*t;
+     if(t>0.&&p.x>-3.&&p.x<(p.y>.36?.31:.03))return true;
+    }
+    t=-fromEye.z/to.z;p=fromEye+to*t;
+    if(t>0.&&p.y>.38&&p.y<1.7&&p.x>-1.5&&p.x<-.08+.838*p.y)return true;
+    for(int i=0;i<2;i++){
+     t=(i==0?1.55:1.69)-fromEye.y;t/=to.y;p=fromEye+to*t;
+     float w=abs(p.z);
+     if(t>0.&&w<2.08&&p.x>-.70+.77*w&&p.x<max(1.10,.965+.428*w))return true;
+    }
+    return false;
+   }
    void main(){
+    vec3 across=dFdx(sight)*size.x,upward=dFdy(sight)*size.y;
     float lens=inversesqrt(dot(sight,sight));
     vec3 ray=sight*lens;
     vec2 uv=gl_FragCoord.xy/size;
@@ -176,6 +198,12 @@ export function createNeneWash(T,coarse=false){
      offset+=.29*fine.xy;
     #endif
     vec2 d=offset*min(54.,.045*size.y)*coverage/size;
+    if(metal(sight))d=vec2(0.);
+    for(int i=0;i<3;i++){
+     vec3 far=across*d.x+upward*d.y;
+     if(!metal(sight+far)&&!metal(sight+far*.55)&&!metal(sight-far*.43))break;
+     d*=i==2?0.:.4;
+    }
     // Directional streaks where hot and cool air exchange momentum.
     vec4 rest=texture2D(plate,uv);
     vec4 lens0=texture2D(plate,uv+d);

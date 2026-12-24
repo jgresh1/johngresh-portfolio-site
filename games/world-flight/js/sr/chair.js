@@ -170,7 +170,7 @@ function backrest(b,g){
   }
 }
 
-function chair(b,parent,rear){
+function* chair(b,parent,rear){
   const x=rear?7.573:6.349;
   const g=group(parent,rear?'Observer seat':'Pilot seat',x,0,0);
   const web=group(g,'Loose belts');
@@ -186,7 +186,7 @@ function chair(b,parent,rear){
     b.box(g,'mag',[-.171,sy,.11],[.418,.036,.106]);
     b.cover(g,'black',[-.017,.189*s,.504],[.151,.038,.716],.015,[0,.052,0]);
     seatGuide(b,g,sy,H,rear);
-    headCase(b,g,s,top);
+    headCase(b,g,s,top);yield;
     if(!b.flight){
       for(let j=0;j<7;j++){
         const z=.171+j*.099,p=[.057*z-.019,s*.209,z];
@@ -200,24 +200,24 @@ function chair(b,parent,rear){
       b.wire(g,'yellow',leg,.011,9,25);
       const arc=new T.CatmullRomCurve3(leg.map(p=>vec(...p)));
       for(let i=0;i<12;i++)b.rod(g,'blackPaint',arc.getPointAt(i/12).toArray(),arc.getPointAt((i+.42)/12).toArray(),.0115,.0115,9);
-      harness(b,web,s);
+      harness(b,web,s);yield;
     }
   }
   seatPad(b,g,rear,top);
   b.cover(g,'blackPaint',[.081,0,top-.056],[.096,.296,.213],.033,[0,.069,0]);
   const points=sample(34,u=>[.086,.124*cos(u*TAU),top-.059+.116*sin(u*TAU)]);
   b.wire(g,'cord',points,.008,8,32);
-  backrest(b,g);
+  backrest(b,g);yield;
   if(!b.flight){
     b.rod(web,'mag',[-.341,0,.185],[-.341,0,.205],.041,.04,28);
     b.rod(web,'nickel',[-.341,0,.205],[-.341,0,.212],.034,.033,24);
     b.rod(web,'black',[-.341,0,.212],[-.341,0,.22],.025,.026,22);
     b.box(web,'mag',[-.341,0,.222],[.012,.049,.011],[0,0,.43]);
   }
-  const suited=crew(b,g,rear);
+  const suited=yield* crew(b,g,rear);
   return {g,web,suited,rear};
 }
-export function chairs(b,front,back){
+export function* chairs(b,front,back){
   b.m.seatMark=ink('Seat identification',368,180,c=>{
     c.fillStyle='#cb402a';c.beginPath();c.moveTo(9,9);c.lineTo(272,9);c.lineTo(359,90);
     c.lineTo(272,171);c.lineTo(9,171);c.closePath();c.fill();
@@ -226,7 +226,8 @@ export function chairs(b,front,back){
     c.font='bold 32px Arial';c.fillText('CARTRIDGE',148,102,236);
     c.fillText('INSTALLED',148,147,236);
   });
-  const sets=[chair(b,front,false),chair(b,back,true)];
+  const sets=[yield* chair(b,front,false)];
+  if(!b.flight)sets.push(yield* chair(b,back,true));
   return {sets,update(p,v){
     for(const {web,suited,rear}of sets){
       const hands=v.mode==='cockpit'&&v.hands&&!rear&&!v.rear&&(v.station==='seat'||v.station==='stick');

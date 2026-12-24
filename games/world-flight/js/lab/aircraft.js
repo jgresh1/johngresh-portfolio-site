@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {Jet,loadJet} from '../fly/jet.js';
-import {loadAD1} from '../fly/ad1.js?v=fleet50';
+import {loadAD1} from '../fly/ad1.js';
 import {FINE} from '../fly/finish.js';
+import {makeDetail} from '../fly/skin.js';
 import {vec} from './metal.js';
 import {install} from './installation.js';
 import {livePanel} from './panel.js';
@@ -17,7 +18,7 @@ function clearPassages(model,ad){
   for(const o of [...model.children]){
     if(!o.isMesh)continue;
     const name=o.name;
-    if(!(ad?/^AD1(Steel|Duct|Pod|Bronze|Soot)$/:/^Katy(BareRamp|_dark|_hotsteel)$/).test(name))continue;
+    if(!(ad?/^AD1(Steel|Cast|Duct|Pod|Bronze|Soot)$/:/^Katy(BareRamp|_dark|_hotsteel)$/).test(name))continue;
     const geo=o.geometry,idx=geo.index.array,pos=geo.attributes.position.array;
     const keep=[];
     for(let j=0;j<idx.length;j+=3){
@@ -26,6 +27,7 @@ function clearPassages(model,ad){
       const radius=ad?Math.hypot(y-.66,z-.43):Math.hypot(y-.446,z-1.135);
       const flat=Math.abs(pos[a]-pos[b])+Math.abs(pos[a]-pos[c])<.00035;
       if(ad){
+        if(name==='AD1Cast')continue;
         if(name==='AD1Steel'&&x>5.89&&x<6.125&&radius<.122)continue;
         if(flat&&(name==='AD1Duct'&&x>6.118||name==='AD1Pod'&&x>7.108&&x<7.112||name==='AD1Bronze'&&x<7.15))continue;
         if(name==='AD1Soot')continue;
@@ -183,6 +185,7 @@ function cutEdges(scene){
 export async function loadAircraft(stage,plant,mats,progress){
   const {scene,renderer,lite}=stage,ad=plant.twin;
   if(!stage.source)FINE.on=!lite;
+  if(FINE.on)makeDetail(renderer);
   // Use the existing detailed cockpit on touch as well. The smaller meshes
   // decimate fine legends. Only select them for the lowest tier.
   const lod=stage.software||lite&&(navigator.hardwareConcurrency<=4||navigator.deviceMemory<=4)?'lo':'hi';
@@ -198,6 +201,9 @@ export async function loadAircraft(stage,plant,mats,progress){
   if(model.lod==='lo')await engraving(model,ad);
   const cut={value:new T.Vector3(0,0,20)},depths=new Map(),painted=new Set();
   body.matrix.identity();body.matrixWorldNeedsUpdate=true;scene.add(body);
+  // this page lays its own harness on the seat (cabin.js)
+  if(model.empty)model.empty.removeFromParent();
+  if(model.bare)model.bare.visible=true;
   const remove=[];
   body.traverse(o=>{if(o.isShadowProxy)remove.push(o)});
   for(const o of remove){o.geometry.dispose();o.removeFromParent()}

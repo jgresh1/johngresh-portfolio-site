@@ -2534,7 +2534,29 @@ function createNeneWash(T,coarse=false){
    float zAt(float d){
     return nearFar.y*(1.-nearFar.x/max(d,nearFar.x))/(nearFar.y-nearFar.x);
    }
+   // The gas is behind the aircraft, or in front of its pipe: what it bends is the country beyond, never the sheet metal
+   // next to it. The finished picture holds both, so before a point is fetched from it, its line of sight is tried
+   // against the end of the hull, the fin and the tailplane (metres; the pipe's mouth is at zero, x aft, y up).
+   bool metal(vec3 to){
+    float t=(.03-fromEye.x)/to.x;
+    vec3 p=fromEye+to*t;
+    if(to.x<0.&&t>0.&&dot(p.yz,p.yz)<.2256)return true;
+    float a=dot(to.yz,to.yz),b=dot(fromEye.yz,to.yz),h=b*b-a*(dot(fromEye.yz,fromEye.yz)-.2256);
+    if(h>0.&&a>0.){
+     t=(-b-sqrt(h))/a;p=fromEye+to*t;
+     if(t>0.&&p.x>-3.&&p.x<(p.y>.36?.31:.03))return true;
+    }
+    t=-fromEye.z/to.z;p=fromEye+to*t;
+    if(t>0.&&p.y>.38&&p.y<1.7&&p.x>-1.5&&p.x<-.08+.838*p.y)return true;
+    for(int i=0;i<2;i++){
+     t=(i==0?1.55:1.69)-fromEye.y;t/=to.y;p=fromEye+to*t;
+     float w=abs(p.z);
+     if(t>0.&&w<2.08&&p.x>-.70+.77*w&&p.x<max(1.10,.965+.428*w))return true;
+    }
+    return false;
+   }
    void main(){
+    vec3 across=dFdx(sight)*size.x,upward=dFdy(sight)*size.y;
     float lens=inversesqrt(dot(sight,sight));
     vec3 ray=sight*lens;
     vec2 uv=gl_FragCoord.xy/size;
@@ -2605,6 +2627,12 @@ function createNeneWash(T,coarse=false){
      offset+=.29*fine.xy;
     #endif
     vec2 d=offset*min(54.,.045*size.y)*coverage/size;
+    if(metal(sight))d=vec2(0.);
+    for(int i=0;i<3;i++){
+     vec3 far=across*d.x+upward*d.y;
+     if(!metal(sight+far)&&!metal(sight+far*.55)&&!metal(sight-far*.43))break;
+     d*=i==2?0.:.4;
+    }
     // Directional streaks where hot and cool air exchange momentum.
     vec4 rest=texture2D(plate,uv);
     vec4 lens0=texture2D(plate,uv+d);
@@ -3074,133 +3102,473 @@ function labelPlate(p,txt,x,y,z,w,h,bg='#181a1a',fg='#eee6ce',outline=true){
  a.castShadow=false
  return a
 }
-// A separate height field keeps raised rivets and recessed seams aligned to the base colour.
-// Paint at the final texture size. Both relief and colour use the original
-// drawing coordinates, even on devices with a limited texture budget.
-function paintCanvas(w,h,draw){
- const scale=compactMaps?.5:1
- const sheet=document.createElement('canvas')
- sheet.width=w*scale;sheet.height=h*scale
- const c=sheet.getContext('2d',{willReadFrequently:true})
- c.scale(scale,scale)
- relief(c).scale(scale,scale)
- draw(c,w,h)
- return sheet
+// --- skin-finish ---
+// The painted skin, for a look from a hand's breadth. Only the colours are drawn in a picture (three masks: red,
+// black and blue over the pearl). Joints, rivets, doors, dents and dirt are worked out for each point from tables of
+// where things are, so they are as sharp at one centimetre as at ten metres. World Flight uses this same section:
+// tools/export_pulqui.cjs copies it to js/fly/pulqui-skin.js.
+// Sheets are measured in drawing units: x runs aft, y runs down the side or out along the span.
+// What is let into the skin. Each: the middle on the sheet, width and height in metres, what it is (0 a door held by turn
+// fasteners, 1 a filler cap, 2 a round cover, 3 louvres), then how the sheet lies on the real surface there: what one unit
+// along x and one along y come to in the door's own two directions, the angle of the door to the airflow, and how the
+// first four change across it. The angle is that of the nearest spar, and the numbers were measured on the model, so a
+// door is a true rectangle on a swept and tapered wing as well.
+const skinDoors={
+ hull:[[447.5,326,.3288,.1998,0,.002401,0,.00004653,.002004,0,1.018e-8,4.443e-7],
+  [755,304,.3552,.07992,0,.002399,0,.00004107,.002112,0,5.037e-9,2.597e-7],
+  [1197,926.5,.6288,.2642,0,.002398,0,.000005494,.002194,0,0,1.198e-7],
+  [1786,885,.3744,.3019,0,.002398,0,3.676e-7,.002256,0,0,1.475e-7],
+  [1953,848.5,.216,.202,0,.002398,0,-6.625e-7,.00228,0,0,0],
+  [2428,882,.2592,.2886,0,.0024,0,0,.00226,0,0,0],
+  [2921,948.5,.5952,.2375,0,.002411,0,-.0000215,.00209,0,5.552e-9,-5.75e-7],
+  [402,851,.2928,.1554,0,.00241,0,.00005955,.00198,0,1.413e-8,4.868e-7],
+  [194.5,543,.2952,.1554,0,.002424,0,.00009611,.001847,0,4.585e-8,8.95e-7],
+  [2890,318,.4416,.1376,0,.002406,0,-.00001692,.002113,0,4.722e-9,-5.567e-7],
+  [595,363,.142,.142,2,.0024,0,.00004508,.002062,0,6.721e-9,3.338e-7],
+  [1505,363,.142,.142,2,.002398,0,-.000003575,.002225,0,0,9.266e-8],
+  [2122,363,.142,.142,2,.002398,0,-1.079e-7,.002297,0,0,4.608e-8],
+  [2592,363,.142,.142,2,.0024,0,-.000006645,.00224,0,0,-3.005e-7],
+  [3212,363,.142,.142,2,.002417,0,-.00002928,.001888,0,1.277e-8,-8.305e-7],
+  [2208,884,.336,.14,3,.0024,0,0,.00226,0,0,0]],
+ wingTop:[[322,192,.1,.15,0,.001195,.0009603,.00003779,.003106,-.6768,-3.264e-7,-2.625e-7],
+  [1300,400,.165,.25,0,.00122,.0007807,.00007296,.002856,-.5692,-3.443e-7,-2.203e-7],
+  [322,400,.1,.15,0,.001126,.0009049,.00003918,.003107,-.6768,-3.17e-7,-2.546e-7],
+  [1300,584,.165,.25,0,.001161,.0007428,.00007838,.002859,-.5694,-3.541e-7,-2.266e-7],
+  [322,584,.1,.15,0,.001071,.0008625,.0000374,.003108,-.6779,-3.388e-7,-2.731e-7],
+  [1300,792,.165,.25,0,.001087,.0006952,.00007681,.002856,-.5691,-3.534e-7,-2.26e-7],
+  [322,792,.1,.15,0,.001002,.000807,.00003744,.003106,-.6779,-3.353e-7,-2.702e-7],
+  [1300,985,.165,.25,0,.001011,.0006477,.00007138,.002853,-.5697,-3.536e-7,-2.265e-7],
+  [322,980,.1,.15,0,.0009352,.0007526,.00003525,.003104,-.6776,-3.096e-7,-2.492e-7],
+  [607,341,.128,.128,1,.001475,0,.001894,.002379,0,-4.136e-7,0],
+  [607,643,.128,.128,1,.001347,0,.001891,.002375,0,-4.493e-7,0],
+  [607,986,.128,.128,1,.001197,0,.001879,.002374,0,-4.362e-7,0]],
+ wingLow:[[322,192,.1,.15,0,.001182,.0009776,.00003748,.003101,-.691,-3.229e-7,-2.67e-7],
+  [1300,400,.165,.25,0,.00122,.0007671,.00007289,.002852,-.5614,-3.442e-7,-2.164e-7],
+  [322,400,.1,.15,0,.001114,.0009212,.00003889,.003102,-.6911,-3.134e-7,-2.592e-7],
+  [1300,584,.165,.25,0,.00116,.0007299,.0000783,.002855,-.5615,-3.539e-7,-2.227e-7],
+  [322,584,.1,.15,0,.001059,.0008779,.00003709,.003103,-.6921,-3.351e-7,-2.778e-7],
+  [1300,792,.165,.25,0,.001087,.0006831,.00007674,.002852,-.5612,-3.533e-7,-2.221e-7],
+  [322,792,.1,.15,0,.000991,.0008214,.00003717,.003102,-.6921,-3.317e-7,-2.749e-7],
+  [1300,985,.165,.25,0,.001011,.0006365,.00007131,.00285,-.5619,-3.535e-7,-2.225e-7],
+  [322,980,.1,.15,0,.0009247,.0007661,.00003499,.003099,-.6918,-3.062e-7,-2.536e-7],
+  [607,341,.128,.128,1,.001475,0,.001894,.002373,0,-4.136e-7,0],
+  [607,643,.128,.128,1,.001347,0,.001891,.002369,0,-4.493e-7,0],
+  [607,986,.128,.128,1,.001197,0,.001879,.002367,0,-4.362e-7,0]],
+ tail:[[1045,315,.085,.17,0,.0005319,-.0002777,-.0002085,.003735,.4812,5.156e-7,-2.689e-7],
+  [1045,965,.085,.17,0,.0005351,.0002794,.0002107,.003737,-.4812,-5.173e-7,-2.698e-7]],
+ fin:[[1246,591.2,.082,.082,2,.001696,0,-.000002116,.001634,0,8.286e-9,-2.084e-7],
+  [1642,513.4,.082,.082,2,.001696,0,.000007622,.001644,0,-4.869e-8,-4.721e-7],
+  [2137,478.6,.082,.082,2,.001702,0,.000009362,.001611,0,4.191e-8,3.699e-8],
+  [2388,585.6,.082,.082,2,.0017,0,0,.00161,0,0,0],
+  [2087,611.8,.115,.175,0,.00129,-.001112,.00108,.001216,.7115,7.551e-9,0]]
 }
-function relief(c){
- if(c._relief)return c._relief
- let r=document.createElement('canvas')
- r.width=c.canvas.width;r.height=c.canvas.height
- let g=r.getContext('2d',{willReadFrequently:true});g.fillStyle='#808080';g.fillRect(0,0,r.width,r.height)
- return c._relief=g
+const skinSheets={
+ hull:{kind:0,size:[4096,1280],pitch:[12.3,11.7],metre:[.0024,.00226],
+  x:[103,301,641,1036,1421,1681,2030,2335,2729,3285,3446,3880,4048],y:[228,483,790,1040,1198],twice:[641,2729],
+  ribs:Array.from({length:26},(_,i)=>162.3+151.42*i),rails:Array.from({length:9},(_,i)=>71.1+142.2*i)},
+ wingTop:{kind:1,size:[2048,2048],pitch:[8.8,20.5],metre:[.00122,.0030],
+  x:[149,441,987,1515,1631,1883],y:[90,295,484,684,900,1110,1290,1646,1765,1953],twice:[1515,900],
+  ribs:[86,328,860,1413,1546],rails:Array.from({length:19},(_,i)=>143+102.4*i)},
+ tail:{kind:3,size:[2048,1280],pitch:[8.8,33],metre:[.00062,.00321],
+  x:[211,704,1448,1565],y:[62,242,389,533,640,747,891,1038,1218],twice:[1448],
+  ribs:[395,1055],rails:[152,315,461,586,694,819,964,1128]},
+ fin:{kind:4,size:[3072,824],pitch:[12.6,16.5],metre:[.0017,.00161],lean:[.8371,784.8],
+  x:[1.05,1.568,2.13,2.804,3.363,3.894,4.295].map(x=>3072*(x-.33)/5.21),y:[.687,1.423].map(y=>824*(1-(y-.459)/1.324)),twice:[],
+  ribs:[1.31,1.85,2.47,3.08,3.63,4.1].map(x=>3072*(x-.33)/5.21),rails:[.82,.955,1.09,1.225,1.36].map(y=>824*(1-(y-.459)/1.324))}
 }
-// Interpolate one scanline of the periodic finish at a time. Grid lookups
-// and smoothstep weights repeat across every row of each large paint map.
-function finishRows(size,w,h){
- const grid=new Float32Array(size*size),offset=new Uint16Array(w),next=new Uint16Array(w),weight=new Float64Array(w)
- for(let i=0;i<grid.length;i++)grid[i]=rnd()*2-1
- for(let x=0;x<w;x++){
-  const u=x/w*size,j=u|0,t=u-j
-  offset[x]=j;next[x]=(j+1)%size;weight[x]=t*t*(3-2*t)
- }
- const a=new Float64Array(w),b=new Float64Array(w),result=new Float64Array(w)
- let last=-1
- return y=>{
-  const v=y/h*size,k=v|0,t=v-k,q=t*t*(3-2*t)
-  if(k!==last){
-   const i=k*size,j=((k+1)%size)*size
-   for(let x=0;x<w;x++){
-    const u=offset[x],n=next[x],p=weight[x]
-    a[x]=mix(grid[i+u],grid[i+n],p);b[x]=mix(grid[j+u],grid[j+n],p)
+skinSheets.wingLow={...skinSheets.wingTop,kind:2}
+const skinOrder=['hull','wingTop','wingLow','tail','fin'],doorStart=[0,128,192,256,320]
+const skinData={}
+// The tables take a tenth of a second and more, so they are made in short steps for a page that must not stand still.
+function skinTables(T,fine=true){
+ for(const _ of skinSteps(T,fine));
+ return skinData[+fine]
+}
+function* skinSteps(T,fine=true){
+ if(skinData[+fine])return
+ const W=512,rows=86,a=new Float32Array(W*rows*4)
+ const put=(x,y,...v)=>a.set(v,4*(y*W+x))
+ let door=1
+ skinOrder.forEach((name,n)=>{
+  const s=skinSheets[name]
+  // For each eighth unit: the line before, the nearest line, the one after, and which it is. A second pair of rows
+  // holds the frames and stringers behind the skin with the joints among them: they bound the bays that dent.
+  const lines=(list,row,mark)=>{
+   for(let i=0;i<W;i++){
+    const p=8*i+4;let k=0
+    for(let j=1;j<list.length;j++)if(Math.abs(list[j]-p)<Math.abs(list[k]-p))k=j
+    put(i,row,list[k-1]??list[k]-900,list[k],list[k+1]??list[k]+900,k+64*mark(list[k]))
    }
-   last=k
   }
-  for(let x=0;x<w;x++)result[x]=mix(a[x],b[x],q)
-  return result
+  const structure=(ribs,joints)=>ribs.filter(r=>!joints.some(j=>Math.abs(j-r)<(s.kind===3?46:34))).concat(joints).sort((p,q)=>p-q)
+  lines(s.x,4*n,x=>+s.twice.includes(x));lines(s.y,4*n+1,y=>+s.twice.includes(y))
+  lines(structure(s.ribs,s.x),4*n+2,x=>+s.x.includes(x));lines(structure(s.rails,s.y),4*n+3,y=>+s.y.includes(y))
+  for(const own of [false,true])for(const [i,[x,y,w,h,type,ax,ay,bx,by,turn,kx,ky]] of skinDoors[name].entries()){
+   // Which door a square of the sheet belongs to: first the ground just aft of each, where its dirt trails, then the doors
+   const id=door+i,det=ax*by-bx*ay,X=.5*(w*Math.abs(by)+h*Math.abs(bx))/Math.abs(det)+5,Y=.5*(w*Math.abs(ay)+h*Math.abs(ax))/Math.abs(det)+5
+   for(let i=Math.floor((x-X)/32);i<=(x+X+(own?0:.16/Math.hypot(ax,ay)))/32;i++)for(let j=Math.floor((y-Y)/32);j<=(y+Y)/32;j++)
+    if(i>=0&&j>=0&&i*32<s.size[0]&&j*32<s.size[1])put(doorStart[n]+i,20+j,id,0,0,0)
+   put(2*id,84,x,y,w/2,h/2);put(2*id+1,84,Math.cos(turn),Math.sin(turn),type,0)
+   put(2*id,85,ax,ay,bx,by);put(2*id+1,85,kx,ky,0,0)
+  }
+  door+=skinDoors[name].length
+ })
+ const table=new T.DataTexture(a,W,rows,T.RGBAFormat,T.FloatType)
+ table.minFilter=table.magFilter=T.NearestFilter;table.needsUpdate=true
+ // Two tiles of grain, both with mipmaps, so that what is finer than a pixel averages out and never shimmers:
+ // heights (broad, middling, fine, and separate specks) and the slopes of the middling and the fine.
+ const N=fine?512:256
+ let seed=77123;const roll=()=>(seed=seed*16807%2147483647)/2147483647
+ const layer=cells=>{
+  const g=new Float32Array(cells*cells);for(let i=0;i<g.length;i++)g[i]=roll()*2-1
+  const at=new Uint16Array(N),to=new Uint16Array(N),f=new Float32Array(N),out=new Float32Array(N*N)
+  for(let i=0;i<N;i++){const u=(i+.5)/N*cells;at[i]=u|0;to[i]=(at[i]+1)%cells;const t=u-at[i];f[i]=t*t*(3-2*t)}
+  for(let y=0,k=0;y<N;y++){
+   const p=at[y]*cells,q=to[y]*cells,v=f[y]
+   for(let x=0;x<N;x++,k++){
+    const l=at[x],r=to[x],u=f[x],top=g[p+l]+(g[p+r]-g[p+l])*u,low=g[q+l]+(g[q+r]-g[q+l])*u
+    out[k]=top+(low-top)*v
+   }
+  }
+  return out
  }
-}
-// A 1D lookup encodes signed distance to each existing transverse or
-// longitudinal lap. At close range, reconstruct the joint and fastener
-// profiles at the exact canvas coordinates used by the painted skin.
-function storePitch(c,x,y,a,b,n){
- if(lightBuild||!(x===a||y===b))return
- const col=x===a,where=col?x:y,offset=col?0:2
- const d=c.canvas.laps??=new Uint8Array(4096*4)
- for(let j=Math.max(0,Math.floor(where-12));j<Math.min(4096,where+12);j++){
-  const i=j*4+offset
-  d[i]=Math.round(128+(j+.5-where)*10);d[i+1]=n>1?255:208
+ const sum=function*(parts){const out=new Float32Array(N*N);for(const [cells,k] of parts){const l=layer(cells);for(let i=0;i<out.length;i++)out[i]+=k*l[i];yield}return out}
+ const broad=yield* sum([[5,.5],[11,.3],[23,.2]]),middle=yield* sum([[19,.45],[41,.33],[87,.22]]),fine_=yield* sum([[71,.35],[139,.35],[251,.3]])
+ const speck=new Float32Array(N*N)
+ for(let i=0;i<(fine?900:300);i++){
+  if(i%128===127)yield
+  const x=roll()*N,y=roll()*N,r=1.4+7*roll()**5,squash=.6+.8*roll(),turn=roll()*3.14,c=Math.cos(turn),d=Math.sin(turn),peak=.35+.65*roll()
+  for(let j=Math.floor(-r*1.6);j<=r*1.6;j++)for(let k=Math.floor(-r*1.6);k<=r*1.6;k++){
+   const X=(Math.floor(x)+k+N)%N,Y=(Math.floor(y)+j+N)%N,p=(k*c+j*d)*squash,q=(j*c-k*d)/squash
+   const v=peak*(1-Math.hypot(p,q)/r);if(v>speck[Y*N+X])speck[Y*N+X]=v
+  }
  }
+ const heights=new Uint8Array(N*N*4),slopes=new Uint8Array(N*N*4),byte=v=>Math.max(0,Math.min(255,Math.round(v)))
+ for(let y=0,i=0;y<N;y++){if(y%64===63)yield;for(let x=0;x<N;x++,i++){
+  const l=y*N+(x+N-1)%N,r=y*N+(x+1)%N,u=((y+N-1)%N)*N+x,d=((y+1)%N)*N+x
+  heights.set([byte(127.5+150*broad[i]),byte(127.5+150*middle[i]),byte(127.5+150*fine_[i]),byte(255*speck[i])],4*i)
+  slopes.set([byte(127.5+310*(middle[r]-middle[l])),byte(127.5+310*(middle[d]-middle[u])),byte(127.5+130*(fine_[r]-fine_[l])),byte(127.5+130*(fine_[d]-fine_[u]))],4*i)
+ }}
+
+ const [grain,slope]=[heights,slopes].map(d=>{
+  const t=new T.DataTexture(d,N,N,T.RGBAFormat)
+  t.wrapS=t.wrapT=T.RepeatWrapping;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.generateMipmaps=true;t.anisotropy=4;t.needsUpdate=true
+  return t
+ })
+ skinData[+fine]={table,grain,slope}
 }
-function panelProfile(c,m){
- if(!c.laps)return
- const texture=new T.DataTexture(c.laps,4096,1)
- texture.minFilter=texture.magFilter=T.LinearFilter
- texture.needsUpdate=true
- const size=new T.Vector2(c.width,c.height).multiplyScalar(compactMaps?2:1)
- const prepare=m.onBeforeCompile
- m.customProgramCacheKey=()=> 'pressed-paint-50'
+function skinUniforms(T,name,side=1,fine=true){
+ const s=skinSheets[name],n=skinOrder.indexOf(name),d=skinTables(T,fine)
+ return {skTable:{value:d.table},skGrain:{value:d.grain},skSlope:{value:d.slope},
+  skSheet:{value:new T.Vector4(...s.size,4*n,doorStart[n])},skPitch:{value:new T.Vector4(...s.pitch,...s.metre)},
+  skWhere:{value:new T.Vector2(s.kind,side)},skLean:{value:new T.Vector2(...(s.lean||[0,0]))}}
+}
+// Declarations, then skinFinish(): give it the sheet coordinate, the outward normal in view space, the masks and the
+// direction aft in view space. Without SK_FINE (small devices) it draws the joints, the tones and the dirt alone.
+const skinPars=`
+uniform sampler2D skTable,skGrain,skSlope;
+uniform vec4 skSheet,skPitch;
+uniform vec2 skWhere,skLean;
+struct SkinCoat{vec3 colour;float rough;float metal;float coat;float coatRough;vec3 slope;};
+float skHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec4 skHash4(vec2 p){vec4 q=fract(vec4(p.xyxy)*vec4(.1031,.103,.0973,.1099));q+=dot(q,q.wzxy+33.33);return fract((q.xxyz+q.yzzw)*q.zywx);}
+// how much of a pixel f wide is covered by a line w wide whose middle is d away
+float skCut(float d,float w,float f){return clamp((w+f)*.5-abs(d),0.,min(w,f))/f;}
+vec4 skLine(float p,float row){return texelFetch(skTable,ivec2(clamp(int(p*.125),0,511),int(skSheet.z+row+.5)),0);}
+float skNear;vec3 skTo;vec2 skWho;
+void skTry(vec2 m,vec3 u,vec3 v,vec2 who){float r=length(m);if(r<skNear){skNear=r;skTo=(u*m.x+v*m.y)/max(r,1.e-5);skWho=who;}}
+SkinCoat skinFinish(vec2 uv,vec3 N,vec3 ink,vec3 aft){
+ SkinCoat s;
+ vec2 p=vec2(uv.x,1.-uv.y)*skSheet.xy,q=p;
+ q.x-=(skLean.y-p.y)*skLean.x;
+ // The sheet's two directions on the real surface, in metres a unit: ga and gb point across the lines, a and b along.
+ vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),r1=cross(py,N),r2=cross(N,px);
+ float det=dot(px,r1);det=abs(det)<1.e-13?1.e-13:det;
+ vec2 qx=dFdx(q),qy=dFdy(q);
+ vec3 ga=(qx.x*r1+qy.x*r2)/det,gb=(qx.y*r1+qy.y*r2)/det;
+ float ma=1./max(length(ga),1.e-5),mb=1./max(length(gb),1.e-5);
+ vec3 ea=ga*ma,eb=gb*mb;
+ vec3 a=cross(gb,N);a/=max(abs(dot(ga,a)),1.e-6)*sign(dot(ga,a)+1.e-12);
+ vec3 b=cross(N,ga);b/=max(abs(dot(gb,b)),1.e-6)*sign(dot(gb,b)+1.e-12);
+ float la=length(a),lb=length(b);vec3 ua=a/max(la,1.e-6),ub=b/max(lb,1.e-6);
+ float fx=(abs(qx.x)+abs(qy.x))*ma+1.e-6,fy=(abs(qx.y)+abs(qy.y))*mb+1.e-6,foot=max(fx,fy);
+ vec4 A=skLine(q.x,0.),B=skLine(q.y,1.),C=skLine(q.x,2.),D=skLine(q.y,3.);
+ float jx=(q.x-A.y)*ma,jy=(q.y-B.y)*mb;
+ vec2 at=vec2(mod(A.w,64.)+step(0.,jx),mod(B.w,64.)+step(0.,jy));
+ vec2 sheetId=at+vec2(skWhere.x*17.+skWhere.y*5.,skWhere.x*29.);
+ vec4 h=skHash4(sheetId+3.7);
+ bool hull=skWhere.x<.5,wing=skWhere.x>.5&&skWhere.x<2.5,fin=skWhere.x>3.5;
+ vec2 sm=p*skPitch.zw+vec2(skWhere.x*3.31+skWhere.y*.77,skWhere.x*1.7);
+ vec4 broad=texture2D(skGrain,sm*.37),mid=texture2D(skGrain,sm*1.71+.31);
+ float land=min(abs(jx),abs(jy));
+ // --- doors ---
+ float inDoor=0.,edge=1.;vec4 hd=vec4(.5);vec2 L=vec2(9.),half_=vec2(1.);float type=-1.;vec2 turn=vec2(1.,0.);
+ float cell=texelFetch(skTable,ivec2(int(skSheet.w)+clamp(int(p.x/32.),0,127),20+clamp(int(p.y/32.),0,63)),0).x;
+ if(cell>.5){
+  vec4 r=texelFetch(skTable,ivec2(int(2.*cell+.5),84),0),t=texelFetch(skTable,ivec2(int(2.*cell+1.5),84),0);
+  vec4 m=texelFetch(skTable,ivec2(int(2.*cell+.5),85),0),k2=texelFetch(skTable,ivec2(int(2.*cell+1.5),85),0);
+  vec2 d=p-r.xy;L=m.xy*d.x+m.zw*d.y+k2.xy*d.x*d.y;turn=t.xy;
+  half_=r.zw;type=t.z;hd=skHash4(vec2(cell,7.3));
+  if(type>.5&&type<2.5)edge=length(L)-half_.x;
+  else{vec2 k=abs(L)-half_+.012;edge=length(max(k,0.))+min(max(k.x,k.y),0.)-.012;}
+  inDoor=clamp(.5-edge/foot,0.,1.);
+ }
+ // --- paint ---
+ vec3 pearl=vec3(.776,.765,.706);
+ vec4 tone=mix(h,hd,inDoor*.8);
+ vec3 col=pearl;
+ float broadTone=broad.r-.5;
+ col*=1.+.052*(tone.x-.5)+.05*broadTone+.03*(mid.g-.5);
+ col*=mix(vec3(1.),vec3(1.012,.998,.955),tone.y*.9+broad.g*.5-.2);
+ float rough=.2+.06*tone.z+.10*(broad.g-.5)+.05*(mid.r-.5),coat=1.,metal=0.,matt=0.;
+ vec3 crimson=(wing||skWhere.x>2.5&&!fin?vec3(.311,.0098,.0148):vec3(.318,.0092,.0152))*(1.+.10*(tone.x-.5)+.13*broadTone+.05*(mid.g-.5));
+ crimson=mix(crimson,vec3(.40,.052,.050),.16*clamp(broad.r+mid.r-.75,0.,1.));
+ col=mix(col,crimson,ink.r);
+ col=mix(col,vec3(.0105,.215,.482)*(1.+.12*broadTone),ink.b);
+ if(hull){
+  vec2 k=(p-vec2(3637.-9.*skWhere.y,670.5))/vec2(54.,85.);
+  float e=length(k),w=fwidth(e)+1.e-4;
+  col=mix(col,vec3(.70,.43,.072)*(1.+.1*broadTone),clamp(.5-(e-1.)/w,0.,1.));
+  // the anti-glare panel ahead of the windscreen is dead matt; the lettering is not
+  matt=ink.g*step(p.y,131.)*step(p.x,742.);
+ }
+ col=mix(col,vec3(.0172,.0182,.0198)*(1.+.35*matt+.5*(mid.g-.5)),ink.g);
+ rough=mix(rough,.62,matt);coat*=1.-.93*matt;
+ vec3 G=vec3(0.);
+ float dirt=0.,bare=0.,primer=0.;
+ vec3 grime=vec3(.105,.088,.068);
+ // --- joints ---
+ float cut=max(skCut(jx,.0011,fx),skCut(jy,.0011,fy))*(1.-inDoor*step(1.5,type));
+ float washed=.45+.9*mid.r+.5*(broad.g-.5);
+ dirt+=.15*exp(-land*190.)*washed+.022*exp(-land*28.)*washed;
+ #ifdef SK_FINE
+ {
+  float w=.0008,k=.00026;vec2 see=1.-smoothstep(vec2(.0004),vec2(.0022),vec2(fx,fy));
+  G+=ea*(2.*jx*k/(w*w)*exp(-jx*jx/(w*w)))*see.x+eb*(2.*jy*k/(w*w)*exp(-jy*jy/(w*w)))*see.y;
+  // the sheet is drawn down a little towards its edge
+  vec2 far=1.-smoothstep(vec2(.002),vec2(.012),vec2(fx,fy));
+  G+=ea*sign(jx)*.021*exp(-abs(jx)*140.)*far.x+eb*sign(jy)*.021*exp(-abs(jy)*140.)*far.y;
+ }
+ // --- dents: each bay between two frames and two stringers is a shallow dish, no two the same depth ---
+ {
+  vec2 lo=vec2(q.x<C.y?C.x:C.y,q.y<D.y?D.x:D.y),hi=vec2(q.x<C.y?C.y:C.z,q.y<D.y?D.y:D.z);
+  vec2 size=max(hi-lo,vec2(1.)),f=(q-lo)/size,span=size*vec2(ma,mb);
+  float deep=(skHash(floor(lo)+skWhere*11.)-.24)*.0052*min(span.x,span.y)/.3;
+  float ragged=.75+.5*mid.r;
+  vec2 sn=sin(3.14159*f),cs=cos(3.14159*f);
+  float calm=1.-inDoor;
+  G-=ea*(deep*ragged*2.*sn.x*cs.x*3.14159/span.x*sn.y*sn.y)*calm*.3+eb*(deep*ragged*2.*sn.y*cs.y*3.14159/span.y*sn.x*sn.x)*calm*.3;
+  vec4 swell=texture2D(skSlope,sm*vec2(1.1,1.5)+.17)-.5;
+  G+=(ua*swell.x+eb*swell.y)*.0105;
+  G+=(ua*(h.z-.5)+eb*(h.w-.5))*.006*(1.-inDoor)+(ua*(hd.z-.5)+eb*(hd.w-.5))*.011*inDoor;
+ }
+ // --- rivets ---
+ skNear=.05;skTo=vec3(0.);skWho=vec2(0.);
+ float kb=floor(q.y/skPitch.x);
+ {
+  float ka=floor(q.x/skPitch.y);
+  float da=(q.x-(ka+.5)*skPitch.y)*la,db=(q.y-(kb+.5)*skPitch.x)*lb;
+  // (on a swept wing the lines do not cross at right angles; without the two leans a round head would come out oval)
+  float r0=.0095,lean=dot(ea,eb),lx=lean*lb/mb*sign(jx),ly=lean*la/ma*sign(jy);
+  skTry(vec2(abs(jx)-r0,db-(abs(jx)-r0)*lx),ea*sign(jx),ub,vec2(A.y+sign(jx),kb));
+  skTry(vec2(abs(jy)-r0,da-(abs(jy)-r0)*ly),eb*sign(jy),ua,vec2(ka,B.y+sign(jy)));
+  if(A.w>63.)skTry(vec2(abs(jx)-r0-.018,db-(abs(jx)-r0-.018)*lx),ea*sign(jx),ub,vec2(A.y+3.*sign(jx),kb));
+  if(B.w>63.)skTry(vec2(abs(jy)-r0-.018,da-(abs(jy)-r0-.018)*ly),eb*sign(jy),ua,vec2(ka,B.y+3.*sign(jy)));
+  if(C.w<63.)skTry(vec2((q.x-C.y)*ma,db-(q.x-C.y)*lean*lb*ma/mb),ea,ub,vec2(C.y,kb+.3));
+  if(D.w<63.)skTry(vec2((q.y-D.y)*mb,da-(q.y-D.y)*lean*la*mb/ma),eb,ua,vec2(ka+.3,D.y));
+ }
+ float loose=1.-inDoor*step(edge,.0),mild=1.;
+ // (the stabilizer: flush heads, and one unbroken sheet across the top of the fin)
+ if(fin)mild=.5;
+ if(skWhere.x>2.5&&skWhere.x<3.5){mild=.3;loose*=smoothstep(92.,118.,abs(q.y-640.));}
+ {
+  float seen=(1.-smoothstep(.0011,.0040,foot))*loose,R=.0026,r=skNear;vec4 k=skHash4(skWho);
+  float ringed=skCut(r-R,.00042,foot)*seen;
+  float inside=clamp(.5-(r-R)/foot,0.,1.)*seen;
+  dirt+=ringed*(.16+.62*k.x*k.x)*(1.-matt*.6)+.075*exp(-r*210.)*k.y*seen;
+  col*=1.+inside*.05*(k.z-.5);
+  float w=.0004;
+  float pucker=mild*(.00009+.00020*k.w)*2.*r/(.0081*.0081)*exp(-r*r/(.0081*.0081))*(1.-smoothstep(.0020,.0075,foot))*loose;
+  G-=skTo*pucker;
+  G+=skTo*((r-R)*2./(w*w)*.000035*mild*exp(-(r-R)*(r-R)/(w*w))*(1.-smoothstep(.0002,.0011,foot))*loose);
+  G+=skTo*(inside*(k.x-.42)*.10*mild*r/R*(1.-smoothstep(.0003,.0014,foot)));
+  // a few heads across the airflow weep: a thread of grime, drawn aft and gone within a hand's breadth
+  for(int i=0;i<2;i++){
+   bool frame=i==1;if(frame&&C.w>63.)break;
+   float x=frame?(q.x-C.y)*ma:jx-.0095,row=frame?kb+.3:kb;
+   vec4 t=skHash4(vec2(frame?C.y:A.y+1.,row));
+   float wide=.0011+.012*max(x,0.),off=(q.y-(kb+.5)*skPitch.x)*lb;
+   dirt+=step(0.,x)*smoothstep(.70,1.,t.y)*.34*exp(-x/(.018+.05*t.w))*exp(-off*off/(wide*wide))*wide/(wide+.5*foot)*(1.-smoothstep(.003,.009,foot))*loose;
+  }
+  // here and there the paint has lifted off a head
+  bare+=inside*step(.968,k.y)*smoothstep(.42,.6,texture2D(skGrain,sm*23.).g+k.x*.2);
+ }
+ #endif
+ // --- what is let into the skin: doors, caps, covers, louvres ---
+ if(type>-.5){
+  float gap=skCut(edge,.0013,foot)*step(-1.,edge);
+  cut=max(cut,gap);dirt+=.17*exp(-abs(edge)*210.)*washed;
+  // what the slot sheds is drawn straight aft: how far back along the airflow the door lies, and a thread for each speck
+  vec2 flow=vec2(turn.x,-turn.y)+vec2(1.e-5),t0=(L-half_*sign(flow))/flow,t1=(L+half_*sign(flow))/flow;
+  float aft0=max(t0.x,t0.y),aft1=min(t1.x,t1.y);
+  if(type>.5&&type<2.5){float c=half_.x*half_.x-L.y*L.y;aft0=L.x-sqrt(max(c,0.));aft1=c>0.?9.:-9.;}
+  if(aft0>0.&&aft0<aft1&&edge>0.){
+   float thread=smoothstep(.50,.80,texture2D(skGrain,sm*vec2(.23,6.3)+.13).b);
+   dirt+=(type>2.5?.30*exp(-aft0*18.):type>.5&&type<1.5?.20*exp(-aft0*22.):.13*exp(-aft0*34.))*(.25+.9*thread)*(1.-smoothstep(.10,.15,aft0));
+  }
+  #ifdef SK_FINE
+  vec2 k=abs(L)-half_+.012;
+  vec2 side=type>.5&&type<2.5?normalize(L+1.e-5):(k.x>0.&&k.y>0.?normalize(k):(k.x>k.y?vec2(1.,0.):vec2(0.,1.)))*sign(L);
+  vec3 out3=ua*(side.x*turn.x-side.y*turn.y)+eb*(side.x*turn.y+side.y*turn.x);
+  float w=.0009,see=1.-smoothstep(.0004,.0024,foot);
+  G+=out3*(2.*edge*.00030/(w*w)*exp(-edge*edge/(w*w)))*see;
+  G+=out3*sign(edge)*.022*exp(-abs(edge)*150.)*(1.-smoothstep(.002,.012,foot));
+  // turn fasteners inside the edge
+  vec2 m=vec2(9.);vec2 who=vec2(0.);float R=.0034;
+  if(type<.5){
+   vec2 e=half_-.0115,n=max(vec2(1.),floor(2.*e/.052+.5)),sp=2.*e/n;
+   vec2 near=clamp(floor((L+e)/sp+.5),vec2(0.),n)*sp-e;
+   vec2 o1=vec2(L.x-sign(L.x)*e.x,L.y-near.y),o2=vec2(L.x-near.x,L.y-sign(L.y)*e.y);
+   m=dot(o1,o1)<dot(o2,o2)?o1:o2;who=L-m;
+  }else if(type<2.5){
+   float n=type<1.5?8.:6.,g=atan(L.y,L.x),c=(floor(g*n/6.28318)+.5)*6.28318/n;
+   vec2 o=vec2(cos(c),sin(c))*(half_.x*(type<1.5?.86:.80));m=L-o;who=o;R=type<1.5?.0028:.0026;
+  }
+  float r=length(m),head=clamp(.5-(r-R)/foot,0.,1.)*(1.-smoothstep(.0011,.0042,foot)),ringed=skCut(r-R-.0003,.0006,foot)*(1.-smoothstep(.001,.004,foot));
+  vec4 kk=skHash4(floor(who*900.)+cell);
+  float g=kk.x*3.14159;vec2 sl=vec2(m.x*cos(g)+m.y*sin(g),m.y*cos(g)-m.x*sin(g));
+  float slot=clamp(.5-(abs(sl.y)-.00042)/foot,0.,1.)*step(abs(sl.x),R*.8)*head;
+  bare=max(bare,head*(.35+.6*kk.y));dirt+=ringed*.75+slot*.9;
+  G+=(ua*(m.x*turn.x-m.y*turn.y)+eb*(m.x*turn.y+m.y*turn.x))/R*head*.12*(1.-smoothstep(.0003,.0016,foot));
+  if(type>.5&&type<1.5){
+   // the filler cap itself: a dished alloy plate with a bar across it to turn it by
+   float rr=length(L),inner=half_.x*.70,cap=clamp(.5-(rr-inner)/foot,0.,1.);
+   cut=max(cut,skCut(rr-inner,.0012,foot));
+   bare=max(bare,cap*.93);
+   vec2 z=vec2(L.x*cos(hd.x*3.)+L.y*sin(hd.x*3.),L.y*cos(hd.x*3.)-L.x*sin(hd.x*3.));
+   float bar=max(abs(z.x)-inner*.80,abs(z.y)-.0075),on=clamp(.5-bar/foot,0.,1.);
+   dirt+=cap*(.32*exp(-abs(bar)*330.)+.25*smoothstep(inner*.4,inner,rr))*(1.-.5*on);
+   G+=out3*cap*(1.-on)*.05*(rr/inner);
+  }else if(type>2.5){
+   float n=11.,sp=2.*half_.x/n,c=(fract((L.x+half_.x)/sp)-.5)*sp,in_=step(abs(L.y),half_.y-.010)*step(abs(L.x),half_.x-.002);
+   float mouth=clamp(.5-(abs(c-.004)-.0032)/foot,0.,1.)*in_*(1.-smoothstep(.004,.016,foot));
+   cut=max(cut,mouth*.96);
+   G-=ua*in_*(1.-mouth)*.32*smoothstep(-.012,.0008,c)*step(c,.0012)*(1.-smoothstep(.002,.008,foot));
+   dirt+=in_*.10*mid.r;
+  }
+  #endif
+ }
+ // --- weather ---
+ float up=dot(N,normalize(cross(aft,vec3(aft.z,0.,-aft.x)+1.e-4)));
+ float fore=-dot(N,aft);
+ float trail=texture2D(skGrain,sm*vec2(.31,5.3)+.4).b;
+ // The airflow draws a little dirt back from every joint that lies across it, in threads a few millimetres wide, each
+ // with its own length; none starts out in the open.
+ float thread=smoothstep(.46,.82,texture2D(skGrain,sm*vec2(.19,7.1)+.07).g*.6+trail*.45);
+ float behind=jx>0.?exp(-jx/(.035+.16*h.y*mid.b)):0.;
+ dirt+=behind*.18*thread*(.35+h.y);
+ float film=.045+.05*smoothstep(.40,.80,broad.r);
+ if(hull){
+  // the belly carries a film of oil and what the wheels throw up, thicker behind the joints and the wheel wells
+  float belly=smoothstep(860.,1240.,p.y);
+  dirt+=belly*(.07+.13*thread*(.35+.65*behind)*smoothstep(700.,2500.,p.x));
+  // a trace of powder smoke behind the mouths of the four cannon troughs
+  for(int i=0;i<2;i++){
+   vec2 g=i==0?vec2(652.,935.):vec2(452.,1029.);
+   float d=p.x-g.x,w=13.+.05*max(0.,d);
+   float y=(p.y-g.y-.02*d)/w;
+   dirt+=step(0.,d+30.)*exp(-y*y)*smoothstep(-30.,20.,d)*exp(-max(0.,d)/210.)*.36*(.6+.6*thread);
+  }
+  // the tail end is dulled by heat and exhaust
+  float hot=smoothstep(3250.,3885.,p.x);
+  dirt+=hot*hot*(.07+.07*thread);
+  col=mix(col,col*vec3(1.02,.93,.80),hot*.6);
+  // hands and boots below the sill, where one climbs in
+  float climb=exp(-pow(abs(p.x-1190.)/330.,2.))*exp(-pow(abs(p.y-420.)/170.,2.));
+  dirt+=climb*.07*smoothstep(.50,.74,mid.r*.6+mid.b*.5);
+ }
+ if(wing){
+  float root=1.-smoothstep(120.,520.,p.y);
+  if(skWhere.x<1.5)dirt+=root*smoothstep(.30,.75,uv.x)*.10*smoothstep(.46,.72,mid.r*.62+mid.b*.45);
+  else dirt+=.035+.08*root*thread;
+  dirt+=.06*smoothstep(.80,1.,uv.x)*thread;
+ }
+ dirt+=film*(.55+.45*smoothstep(-.2,.9,up));
+ // --- chips and pits where the air and the stones come from ---
+ float lead=smoothstep(.10,.80,fore);
+ #ifdef SK_FINE
+ {
+  float s1=texture2D(skGrain,sm*vec2(3.2,3.4)+.2).a,s2=texture2D(skGrain,sm*vec2(9.1,8.7)+.6).a;
+  float limit=1.05-.44*lead-.09*smoothstep(.55,.8,mid.r);
+  float w=.10;
+  float through=max(smoothstep(limit,limit+w,s1),smoothstep(limit+.06,limit+.06+w,s2));
+  primer=max(primer,through);bare=max(bare,smoothstep(limit+.12,limit+.12+w,max(s1,s2-.06)));
+  G+=(texture2D(skSlope,sm*31.).xyz-.5).x*ua*.02*through;
+ }
+ #endif
+ dirt=clamp(dirt,0.,.93);
+ col=mix(col,grime*(.8+.5*mid.g),dirt*(1.-.45*matt));
+ rough+=dirt*.34;coat*=1.-.82*dirt;
+ col=mix(col,vec3(.235,.262,.135),primer*(1.-bare));
+ col=mix(col,vec3(.46,.455,.44)*(.8+.4*mid.b),bare);
+ metal=bare*.62;coat*=1.-max(primer,bare);rough=mix(rough,.36+.2*(mid.b-.5),max(primer*.6,bare));
+ col*=1.-.86*cut;coat*=1.-cut;rough=mix(rough,.8,cut);
+ #ifdef SK_FINE
+ // --- the paint's own surface: the sprayer's fine peel, polishing marks, a little settled dust ---
+ vec4 peel=texture2D(skSlope,sm*7.3)-.5,grit=texture2D(skSlope,sm*41.)-.5;
+ G+=(ua*peel.z+eb*peel.w)*.030+(ua*grit.z+eb*grit.w)*(.012+.05*matt);
+ vec4 close=texture2D(skGrain,sm*37.);
+ float dust=smoothstep(.62,.95,close.a)*smoothstep(.35,.9,up)*.5;
+ col=mix(col,vec3(.42,.39,.34),.34*dust*(1.-ink.g*.4));
+ vec2 swirl=mat2(.83,.56,-.56,.83)*sm;
+ float rub=smoothstep(.66,.86,texture2D(skGrain,swirl*vec2(4.,160.)).b)+smoothstep(.68,.88,texture2D(skGrain,sm*vec2(150.,3.3)).b);
+ rough+=.09*(close.b-.5)+.10*rub*(1.-matt)+.25*dust;
+ col*=1.+.03*(close.g-.5)-.012*rub;
+ #endif
+ s.colour=col;s.rough=clamp(rough+.24,.3,.95);s.metal=metal;s.coat=clamp(coat,0.,1.);s.coatRough=clamp(rough*.62,.075,.8);s.slope=G;
+ return s;
+}
+// The masks are drawn a little soft; this finds their edge again, however near the camera is.
+vec3 skinInk(sampler2D map,vec2 uv){
+ vec3 m=texture2D(map,uv).rgb;
+ vec2 t=vec2(textureSize(map,0));
+ float far=smoothstep(.55,1.3,max(length(dFdx(uv)*t),length(dFdy(uv)*t)));
+ vec3 w=max(fwidth(m)*.75,vec3(.012));
+ return mix(clamp((m-.5)/(2.*w)+.5,0.,1.),m,far);
+}
+`
+const skinBend='normal=normalize(normal-skCoat.slope);'
+const skinGloss=`material.clearcoat=saturate(material.clearcoat*skCoat.coat);material.clearcoatRoughness=clamp(max(skCoat.coatRough,material.clearcoatRoughness),.0525,1.);`
+// --- skin-finish end ---
+// The masks for one sheet, in its own drawing units: '#f00' is the crimson, '#0f0' the black, '#00f' the blue.
+const inks={crimson:'#f00',ink:'#0f0',blue:'#00f',none:'#000'}
+function inkCanvas(w,h,draw){
+ const k=compactMaps?.5:1,c=canvas(w*k,h*k,c=>{c.fillStyle=inks.none;c.fillRect(0,0,w,h);c.scale(k,k);draw(c,w,h)})
+ // An edge one pixel wide wavers when it is enlarged; one a little softer does not.
+ return canvas(c.width,c.height,d=>{d.filter='blur(.7px)';d.drawImage(c,0,0)})
+}
+function skinMaterial(c,name,side=1){
+ const m=new T.MeshPhysicalMaterial({map:texture(c,false),metalness:0,roughness:.5,clearcoat:1,clearcoatRoughness:.06,specularIntensity:.45,side:T.DoubleSide})
+ const uniforms=skinUniforms(T,name,side,!lightBuild)
+ m.userData.sheet=[name,side]
+ m.customProgramCacheKey=()=>'skin-sheet'+lightBuild
  m.onBeforeCompile=s=>{
-  prepare(s)
-  s.uniforms.lapDistance={value:texture}
-  s.uniforms.panelPixels={value:size}
-  s.fragmentShader='uniform sampler2D lapDistance;uniform vec2 panelPixels;\n'+s.fragmentShader
-  .replace('#include <color_fragment>',`#include <color_fragment>
-    vec2 sheet=vec2(vMapUv.x,1.-vMapUv.y)*panelPixels;
-    float magnified=1.-smoothstep(.37,1.55,max(fwidth(sheet.x),fwidth(sheet.y)));
-    vec2 sxPanel=texture2D(lapDistance,vec2(sheet.x/4096.,.5)).rg;
-    vec2 syPanel=texture2D(lapDistance,vec2(sheet.y/4096.,.5)).ba;
-    vec2 delta=(vec2(sxPanel.x,syPanel.x)*255.-128.)*.1;
-    vec2 valid=vec2(sxPanel.y,syPanel.y);
-    vec2 d=mix(vec2(23.),vec2(delta.x,-delta.y),step(vec2(.785),valid));
-    vec2 firstRow=abs(d+5.);
-    vec2 fastener=min(firstRow,abs(d-5.)+35.*(1.-step(vec2(.944),valid)));
-    vec2 stepRivet=mod(sheet.yx+1.42,12.84)-6.42;
-    float rr=sqrt(min(dot(vec2(fastener.x,stepRivet.x),vec2(fastener.x,stepRivet.x)),
-                     dot(vec2(fastener.y,stepRivet.y),vec2(fastener.y,stepRivet.y))));
-    float land=min(abs(d.x),abs(d.y));
-    float groove=1.-smoothstep(.045,.49,land);
-    float lip=smoothstep(.24,.67,land)*(1.-smoothstep(.69,1.11,land));
-    float wash=exp(-land*1.26);
-    float head=1.-smoothstep(.55,1.17,rr);
-    float bevel=exp(-abs(rr-1.068)*6.3);
-    float pit=exp(-rr*rr*54.);
-    float shade=magnified*(.28*groove+.086*wash+.315*bevel+.137*pit);
-    diffuseColor.rgb*=1.-shade+.034*magnified*(head+lip);
-    float reliefM=magnified*(.00025*head-.000089*bevel-.00033*groove+.00008*lip-.000075*pit);`)
-  .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-    roughnessFactor+=shade*.32-.063*magnified*head;`)
-  .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-    vec3 pxLap=dFdx(-vViewPosition),pyLap=dFdy(-vViewPosition);
-    vec3 rxLap=cross(pyLap,normal),ryLap=cross(normal,pxLap);
-    float detLap=dot(pxLap,rxLap);
-    vec3 slopeLap=dFdx(reliefM)*rxLap+dFdy(reliefM)*ryLap;
-    normal=normalize(normal-sign(detLap)*slopeLap/max(abs(detLap),1.e-10));`)
+  Object.assign(s.uniforms,uniforms)
+  s.vertexShader='varying vec3 vSkAft;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n vSkAft=(modelViewMatrix*vec4(1.,0.,0.,0.)).xyz;')
+  s.fragmentShader=(lightBuild?'':'#define SK_FINE\n')+'varying vec3 vSkAft;\n'+s.fragmentShader
+  .replace('#include <common>','#include <common>\n'+skinPars)
+  .replace('#include <map_fragment>',`vec3 skN=normalize(vNormal);
+   #ifdef DOUBLE_SIDED
+    if(!gl_FrontFacing)skN=-skN;
+   #endif
+   SkinCoat skCoat=skinFinish(vMapUv,skN,skinInk(map,vMapUv),normalize(vSkAft));
+   diffuseColor.rgb=skCoat.colour;`)
+  .replace('#include <roughnessmap_fragment>','float roughnessFactor=skCoat.rough;')
+  .replace('#include <metalnessmap_fragment>','float metalnessFactor=skCoat.metal;')
+  .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+skinBend)
+  .replace('#include <clearcoat_normal_fragment_begin>','#include <clearcoat_normal_fragment_begin>\n clearcoatNormal=normal;')
+  .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n'+skinGloss)
  }
- delete c.laps
-}
-function skinMaterial(c){
- let h=c.getContext('2d')._relief
- let m=aged(new T.MeshPhysicalMaterial({map:texture(c),metalness:.115,roughness:.263,clearcoat:.86,clearcoatRoughness:.118,side:T.DoubleSide}),.25,.705,.008,4)
- panelProfile(c,m)
- if(!h)return m
- let w=c.width,n=c.height,data=h.getImageData(0,0,w,n).data,field=new Uint8Array(n*w*4)
- let P=finishRows(132,w,n),N=finishRows(47,w,n)
- for(let y=0,i=0;y<n;y++){
-  const grain=P(y),wrinkle=N(y)
-  for(let x=0;x<w;x++,i+=4){
-  let a=x?i-4:i,b=x<w-1?i+4:i,c=y?i-w*4:i,d=y<n-1?i+w*4:i
-  let v=grain[x],u=wrinkle[x],j=(rnd()-.5)
-  // Small, long-period oil-canning breakup, plus local dimple normals.
-  field[i]=clamp(128+(data[a]-data[b])*.51+2.3*v+1.55*u+1.9*j,0,255)
-  field[i+1]=clamp(128+(data[d]-data[c])*.51-1.9*u+1.47*v+2.1*j,0,255)
-  field[i+2]=254;field[i+3]=255
-  }
- }
- let t=new T.DataTexture(field,w,n,T.RGBAFormat)
- t.flipY=true;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=4;t.needsUpdate=true
- m.normalMap=m.clearcoatNormalMap=t
- m.normalScale.set(.83,.83);m.clearcoatNormalScale.set(.9,.9)
- h.canvas.width=h.canvas.height=1;delete c.getContext('2d')._relief
  return m
 }
 
@@ -3259,38 +3627,9 @@ function hoodRise(t){return .08*t+.019*(1-(1-t)**7)}
 // --- body ---
 // Metres, +X aft, +Y above the centreline, +Z port
 let removableSkin,accessLip
-const pearl='#e7e6df',crimson='#9b1720',bluePaint='#1882bf',ink='#232527'
 function dot(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,TAU);c.fill()}
-function disk(c,x,y,r){for(let [t,col] of [[1,bluePaint],[.66,'#fffcf5'],[.333,bluePaint]])dot(c,x,y,t*r,col)}
+function disk(c,x,y,r,rim,field){for(let [t,col] of [[1,rim],[.66,field],[.333,rim]])dot(c,x,y,t*r,col)}
 function poly(c,col,pts){c.fillStyle=col;c.beginPath();for(let a of pts)c.lineTo(...a);c.closePath();c.fill()}
-function seam(c,x,y,a,b,n=1){
- storePitch(c,x,y,a,b,n)
- let w=Math.hypot(a-x,b-y),r=relief(c),cs=[c,r]
- for(let t of cs){t.save();t.translate(x,y);t.rotate(Math.atan2(b-y,a-x))}
- c.fillStyle='#342d2827';c.fillRect(0,-1.45,w,3.3)
- c.fillStyle='#302e2d71';c.fillRect(0,-.4,w,1.1);c.fillStyle='#ffffffab';c.fillRect(0,.91,w,1.14)
- r.fillStyle='#5a5a5a';r.fillRect(0,-2.5,w,4);r.fillStyle='#393939';r.fillRect(0,-1,w,1.55)
- r.fillStyle='#8d8d8d';r.fillRect(0,.65,w,1.35)
- for(let i=5;i<w-2;i+=12.84)for(let j=0;j<n;j++){
-  let k=j?-5:5
-  dot(c,i,k,.0+1.63,'#4f474341');dot(c,i,k+.34,1.075,'#f9f9f9ac')
-  dot(c,i+.22,k-.21,.951,'#605e534d')
-  dot(r,i,k,2.27,'#646464');dot(r,i,k,1.41,'#a7a7a7')
- }
- for(let t of cs)t.restore()
-}
-function hatch(c,x,y,w,h){
- let r=relief(c)
- for(let a of [0,1.6]){
-  c.strokeStyle=a?'#ffffff71':'#2725238a';c.lineWidth=1.45;c.beginPath();c.roundRect(x+a,y+a,w-2*a,h-2*a,9);c.stroke()
-  r.strokeStyle=a?'#a1a1a1':'#454545';r.lineWidth=1.84;r.beginPath();r.roundRect(x+a,y+a,w-2*a,h-2*a,9);r.stroke()
- }
- for(let a of [x+8,x+w-8])for(let b of [y+8,y+h-8]){
-  dot(c,a,b,2.85,'#343431a5');dot(c,a+.3,b+.35,2.25,'#c9c6bd')
-  dot(r,a,b,3.4,'#555');dot(r,a,b,2.35,'#bbb')
-  c.save();c.translate(a,b);c.rotate(rnd()*pi);c.fillStyle='#181719a0';c.fillRect(-1.9,-.36,3.8,.72);c.restore()
- }
-}
 function wear(c,w,h){
  let g=c.createLinearGradient(0,0,w,h);for(let i=0;i<28;i++)g.addColorStop(i/28,'rgba(62,60,54,'+rnd()*.054+')')
  c.fillStyle=g;c.fillRect(0,0,w,h)
@@ -3298,7 +3637,6 @@ function wear(c,w,h){
 }
 const bump=texture(canvas(512,512,(c,w,h)=>{let a=c.createImageData(w,h);for(let i=0;i<a.data.length;i+=4){let b=100+rnd()*52;a.data.set([b,b,b,255],i)}c.putImageData(a,0,0)}),false)
 bump.wrapS=bump.wrapT=T.RepeatWrapping;bump.repeat.set(6,3)
-const paint=skinMaterial
 const sides=[-1,1],skinHalves=[],wingTops=[],flaps=[],ailerons=[],elevators=[],brakes=[],navLights=[]
 const profile=[[-5.58,.564,.099],[-5.557,.619,.096],[-5.49,.668,.089],[-5.26,.729,.072],[-4.8,.792,.049],[-4,.849,.024],[-3,.887,0],[-1.6,.912,0],[-.35,.936,0],[.68,.91,0],[1.67,.827,.011],[2.67,.69,.032],[3.64,.55,.066],[4.24,.473,.09]]
 function section(x){
@@ -3310,46 +3648,32 @@ function bodyPt(x,t,s,d=0){let [r,y]=section(x);return [x,y+(r+d)*cos(t),s*(r+d)
 // Port positions from the Morón chin and side views. The two openings
 // sit in different transverse sections. Nothing fires in the museum view.
 const chinPorts=[
- {first:65,last:80,a:2.294,front:-4.414,aft:-3.975,axis:.817},
- {first:80,last:90,a:2.525,front:-4.923,aft:-4.46,axis:.765}
+ {first:65,last:82,a:2.294,front:-4.414,aft:-3.975,axis:.817},
+ {first:82,last:90,a:2.525,front:-4.923,aft:-4.46,axis:.765}
 ]
 const hullRows=366,hullSeats=106
 const chinStart=Math.round(14*hullRows/366),chinStop=Math.round(103*hullRows/366),chinRuns=[]
 const chinX=i=>mix(-5.58,4.24,i/hullRows),chinBand=i=>Math.round(i*hullSeats/106)
 for(let s of sides){
- let enamel=paint(paintCanvas(4096,1280,(c,w,h)=>{
-  c.fillStyle=pearl;c.fillRect(0,0,w,h)
-  poly(c,crimson,[[24,669],[1658,558],[1714,511],[1692,563],[2723,565],[2590,589],[3032,622],[1476,688],[1510,728]])
-  c.save();c.translate(3020,687);c.scale(1,1.21);disk(c,0,0,151);c.restore()
-  c.fillStyle='#191a20';c.fillRect(3880,0,220,h)
-  poly(c,'#25292d',[[347,0],[731,0],[689,125],[499,101],[389,73]])
-  c.save();c.translate(2890,318);c.rotate(-.22);hatch(c,-92,-31,184,62);c.restore()
-  for(let x of [103,301,641,1036,1421,1681,2030,2335,2729,3285,3446,3880,4048])seam(c,x,0,x,h,x===2729||x===641?2:1)
-  for(let y of [228,483,790,1040,1198])seam(c,0,y,w,y)
-  for(let a of [[379,281,137,90],[681,286,148,36],[1012,867,262,119],[1708,817,156,136],[1908,803,90,91],[2374,817,108,130],[2797,895,248,107],[341,792,122,70],[123,451,123,70]])hatch(c,...a)
-  for(let x of [595,1505,2122,2592,3212])for(let [r,col] of [[30,'#37363597'],[27,pearl],[9,'#918b85'],[6,'#cbc7c3']])dot(c,x,363,r,col)
-  for(let i=0;i<11;i++){c.fillStyle='#5e5954';c.fillRect(2144+i*12,860,6,47);c.fillStyle='#dad4cc';c.fillRect(2144+i*12,861,3,47)}
+ let enamel=skinMaterial(inkCanvas(4096,1280,(c,w,h)=>{
+  poly(c,inks.crimson,[[24,669],[1658,558],[1714,511],[1692,563],[2723,565],[2590,589],[3032,622],[1476,688],[1510,728]])
+  c.save();c.translate(3020,687);c.scale(1,1.21);disk(c,0,0,151,inks.blue,inks.none);c.restore()
+  c.fillStyle=inks.ink;c.fillRect(3880,0,220,h)
+  poly(c,inks.ink,[[347,0],[731,0],[689,125],[499,101],[389,73]])
   for(let [str,x,y,k] of [['COMBUSTIBLE',1650,320,14],['ACCESO',2420,890,11]]){
-   c.save();c.translate(x,y);c.scale(s*.75,1);c.textAlign='center';c.font='bold '+k+'px Arial';c.fillStyle=ink;c.fillText(str,0,0);c.restore()
+   c.save();c.translate(x,y);c.scale(s*.75,1);c.textAlign='center';c.font='bold '+k+'px Arial';c.fillStyle=inks.ink;c.fillText(str,0,0);c.restore()
   }
-  poly(c,crimson,[[1034,255],[1127,255],[1080,333]]);poly(c,'#fff',[[1041,260],[1119,260],[1080,326]]);poly(c,crimson,[[1049,264],[1111,264],[1080,318]])
-  for(let i=0;i<3;i++){c.fillStyle='#fff';c.fillRect(1060+i*5,273+i*8,40-10*i,2)}
-  // Apply the restored institute marking over the panel finish between
-  // the two seam rows, including the open gaps either side of the disc.
+  poly(c,inks.crimson,[[1034,255],[1127,255],[1080,333]]);poly(c,inks.none,[[1041,260],[1119,260],[1080,326]]);poly(c,inks.crimson,[[1049,264],[1111,264],[1080,318]])
+  for(let i=0;i<3;i++){c.fillStyle=inks.none;c.fillRect(1060+i*5,273+i*8,40-10*i,2)}
+  // The institute's marking. The yellow of its disc is worked out in the shader.
   c.save();c.translate(3637,628);c.scale(s,1.573)
-  c.fillStyle='#17181c';c.font='900 41px Arial';c.textAlign='center'
+  c.fillStyle=inks.ink;c.font='900 41px Arial';c.textAlign='center'
   c.fillText('INSTITUTO AEROTECNICO',0,-48,351)
-  dot(c,-9,27,57,'#17171d');dot(c,-9,27,54,'#e3b953')
-  c.font='1000 119px Arial';c.fillStyle='#181922';c.fillText('IA',-123,69,77)
+  dot(c,-9,27,57,inks.ink);dot(c,-9,27,54,inks.none)
+  c.font='1000 119px Arial';c.fillStyle=inks.ink;c.fillText('IA',-123,69,77)
   c.fillText('X',-9,69,54);c.fillText('33',119,69,99)
   c.restore()
-  // Local shading where seams and fairings meet the fuselage.
-  for(let [x,y,a,b,alpha] of [[2190,359,730,113,.39],[1223,133,584,122,.23],[2240,373,850,163,.13],[2240,973,239,93,.13],[3795,380,57,501,.07]]){
-   c.save();c.translate(x,y);c.scale(a,b)
-   let g=c.createRadialGradient(0,0,.44,0,0,1);g.addColorStop(0,'rgba(33,30,25,'+alpha+')');g.addColorStop(1,'rgba(33,30,25,0)');c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore()
-  }
-  wear(c,w,h)
- }))
+ }),'hull',s)
  let shell=group(hull,'Skin '+s);skinHalves.push(shell)
  enamel.side=T.FrontSide
  let coat=grid(shell,enamel,hullRows,hullSeats,(u,t)=>bodyPt(mix(-5.58,4.24,u),fuselageUV(u,t)*pi,s),(u,t)=>[u,1-fuselageUV(u,t)],s>0,(u,t)=>{
@@ -3512,7 +3836,7 @@ function latheX(p,m,points,y=0,z=0,n=96){
  let g=new T.LatheGeometry(points.map(([x,r])=>new T.Vector2(r,x)),n);g.rotateZ(-pi/2);m.side=T.DoubleSide;return mesh(p,g,m,0,y,z)
 }
 // Annular rounded lip and the broad, white central fairing seen head-on.
-const lipWhite=new T.MeshPhysicalMaterial({color:0xe8e7df,metalness:.13,roughness:.26,clearcoat:.82,clearcoatRoughness:.123,side:T.DoubleSide})
+const lipWhite=new T.MeshPhysicalMaterial({color:0xe8e7df,metalness:.13,roughness:.26,clearcoat:.82,clearcoatRoughness:.123,side:T.DoubleSide}),shoePaint=lipWhite.clone()
 latheX(outside,lipWhite,[[-5.58,.565],[-5.584,.546],[-5.585,.53],[-5.58,.511],[-5.569,.493],[-5.54,.477],[-5.51,.467],[-5.44,.453],[-5.31,.45]],.099,0,144)
 
 // Mast and retaining flange.
@@ -3534,22 +3858,11 @@ for(let j=0;j<42;j++){
 function foil(c){return 5*(.2969*Math.sqrt(c)-.126*c-.3516*c*c+.2843*c**3-.1036*c**4)}
 // The wing finish is shared between the fixed skins and moving leaves.
 function wingTexture(lower){
- let m=paint(paintCanvas(2048,2048,(c,w,h)=>{
-  c.fillStyle=pearl;c.fillRect(0,0,w,h)
-  c.fillStyle='#971920';c.fillRect(0,1810,w,350);c.fillRect(0,1787,w,10)
-  c.save();c.translate(900,1395);c.transform(2.29,0,-1.705,1,0,0);disk(c,0,0,154);c.restore()
-  for(let y of [90,295,484,684,900,1110,1290,1646,1765,1953])seam(c,0,y,w,y,y===900?2:1)
-  for(let x of [149,441,987,1515,1631,1883])seam(c,x,0,x,h,x===1515?2:1)
-  for(let i=0;i<5;i++){hatch(c,1230,i*204+139,172,82);hatch(c,277,i*204+168,105,51)}
-  if(!lower){c.font='bold 26px Arial';c.fillStyle=ink;c.fillText('NO PISAR',1180,339);c.fillText('NO PISAR',1166,1074)}
-  for(let y of [341,643,986]){c.save();c.translate(607,y);c.scale(1.7,1);dot(c,0,0,34,ink);dot(c,0,0,31,'#cbc9be');dot(c,0,0,24,'#aaa79f');c.fillStyle='#3c3e40';c.fillRect(-13,-5,26,10);c.restore()}
-  let shade=c.createLinearGradient(0,0,0,288)
-  shade.addColorStop(0,'#1c1a19b0');shade.addColorStop(.5,'#28252529');shade.addColorStop(1,'#38312c00');c.fillStyle=shade;c.fillRect(0,0,w,h)
-  // Smaller variations in the reflection at the end of each lacquered panel.
-  c.save();c.globalAlpha=.54;wear(c,w,h);c.restore()
- }))
- m.roughness=.228;m.clearcoatRoughness=.12
- m.normalScale.setScalar(.494);m.clearcoatNormalScale.setScalar(.525)
+ let m=skinMaterial(inkCanvas(2048,2048,(c,w,h)=>{
+  c.fillStyle=inks.crimson;c.fillRect(0,1810,w,350);c.fillRect(0,1787,w,10)
+  c.save();c.translate(900,1395);c.transform(2.29,0,-1.705,1,0,0);disk(c,0,0,154,inks.blue,inks.none);c.restore()
+  if(!lower){c.font='bold 26px Arial';c.fillStyle=inks.ink;c.fillText('NO PISAR',1180,339);c.fillText('NO PISAR',1166,1168)}
+ }),lower?'wingLow':'wingTop')
  return m
 }
 const wingPaints=[wingTexture(false),wingTexture(true)]
@@ -3612,26 +3925,36 @@ function wingPatch(p,at,s,u0,u1,t0,t1,h,m=wingPaints[h>0?0:1],recess=1){
 }
 // A thin pressed-aluminium fence with a tapered leading radius and a riveted foot.
 function wingFence(parent,at,s){
- const station=.518
- function point(u,h,lateral){
-  let x=.0012+.756*u*u,pt=at(x,station,1)
-  let fade=Math.min(1,Math.sqrt(1-(1-Math.min(1,u*4.6))**2),Math.sqrt(1-(Math.max(0,1-(1-u)*6.6))**2))
-  pt[1]+=.099*h*fade-.00051
-  pt[2]+=s*lateral;return pt
+ // A sheet 6 mm thick with a rolled edge, between two formed angles that lie on the wing and are screwed down to it.
+ const station=.518,half=.0031,along=u=>.0012+.756*u*u
+ const fade=u=>Math.min(1,Math.sqrt(1-(1-Math.min(1,u*4.6))**2),Math.sqrt(1-(Math.max(0,1-(1-u)*6.6))**2))
+ // the wing's surface as far aft as the fence's own line there, and `side` metres outboard of it
+ function beside(u,side,lift=0){
+  const t=station+side/4.845,want=at(along(u),station,1)[0];let a=along(u)
+  for(let i=0;i<7;i++)a=clamp(a+(want-at(a,t,1)[0])/(3.31-1.76*t),.0008,1)
+  const p=at(a,t,1);p[1]+=lift;return p
  }
+ const web=(u,h,side)=>{const p=at(along(u),station,1);p[1]+=.099*h*fade(u)-.0008;p[2]+=s*side;return p}
+ for(let j of sides)grid(parent,lipWhite,96,3,(u,t)=>web(u,t,j*half),undefined,s*j>0)
+ grid(parent,lipWhite,96,5,(u,t)=>{const a=pi*t,p=web(u,1,half*cos(a));p[1]+=half*sin(a)*fade(u);return p},undefined,s>0)
+ // the angle's section: how far from the sheet, how far off the wing
+ const section=[[0,.0222],[.0013,.0221],[.0019,.0214],[.0019,.0058],[.0024,.0036],[.0036,.0024],[.0058,.0019],[.0236,.0019],[.0243,.0016],[.0246,.0008],[.0247,-.0008]]
+ const u0=.045,u1=.984
+ const end=u=>{const e=Math.min(1,(u-u0)/.03,(u1-u)/.0075);return Math.sqrt(Math.max(0,1-(1-e)**2))}
  for(let j of sides){
-  grid(parent,lipWhite,84,3,(u,t)=>point(u,t,j*.0027))
-  let foot=(u,t)=>{let q=point(u,.021,j*(.0024+.013*t));q[1]-=.003*t;return q}
-  grid(parent,lipWhite,72,2,foot)
-  curve(parent,ivory,Array.from({length:50},(_,i)=>point(i/49,.021,j*.0031)),.0037,false,82,7)
-  for(let i=0;i<17;i++){
-   let u=Math.sqrt((i+.66)/17.66)
-   let q=point(u,.052,j*.0026)
-   ball(parent,ivory,...q,.0036,.0035,.0014,7)
+  grid(parent,lipWhite,110,section.length-1,(f,t)=>{
+   const u=mix(u0,u1,f),[out,up]=section[Math.round(t*(section.length-1))],e=Math.max(.02,end(u))
+   return beside(u,j*(half+out*(out>.005?mix(.35,1,e):1)),up>0?up*(up>.004?Math.min(e,fade(u)):e):up)
+  },undefined,s*j<0,null,true)
+  for(let i=0;i<25;i++){
+   const u=Math.sqrt((.03+.70*(i+.5)/25)/.756),p=beside(u,j*(half+.0148),.0021)
+   screw(parent,...p,.0031,'y',1,nickel)
+  }
+  for(let i=0;i<40;i++){
+   const u=Math.sqrt((.022+.72*(i+.5)/40)/.756),p=beside(u,j*(half+.0019),.0135)
+   ball(parent,lipWhite,...p,.0024,.0024,.0011,8)
   }
  }
- grid(parent,lipWhite,84,2,(u,t)=>point(u,1,.0027*(2*t-1)))
- curve(parent,ivory,Array.from({length:67},(_,i)=>point(i/66,1,0)),.0028,false,110,6)
 }
 function sealedAileron(wing,at,patch,s){
  const a=.518,b=1
@@ -3802,7 +4125,8 @@ function fairing(top,bottom,at,s){
    }
    let t=(lo+hi)*.5,Q=at(u,t,h),x=Q[0],[r,y]=section(x)
    let a=Math.atan2(Math.abs(Q[2]),Q[1]-y)
-   let edge=h>0?.11:.082,fade=Math.min(1,.21+5.5*Math.sqrt(u),.24+(1-u)*5.6)
+   let edge=h>0?.11:.082,front=Math.min(1,Math.sqrt(u)/.3),back=Math.min(1,(1-u)/.19)
+   let fade=Math.min(1-(1-front)**2,.24+.76*(1-(1-back)**2))
    let A=bodyPt(x-.047*fade,a-h*edge*fade,s,.0034)
    let B=at(u,t+.028*fade,h);B[1]+=.002*h
    Q[1]+=.011*h*fade;Q[2]+=.004*s
@@ -3813,8 +4137,15 @@ function fairing(top,bottom,at,s){
    let [a,m,b]=points(u)
    return a.map((x,j)=>x*(1-t)**2+2*t*(1-t)*m[j]+t*t*b[j])
   }
-  grid(parent,lipWhite,106,8,(u,t)=>f(u**1.68,t),undefined,s*h>0)
-  for(let k of [.002,.995])curve(parent,k>.5?lipWhite:gap,Array.from({length:72},(_,j)=>f((j/71)**1.6,k)),k>.5?.0027:.00178,false,120,6)
+  const rows=lightBuild?64:160,row=q=>(.3*q+.7*q**3)**2
+  grid(parent,lipWhite,rows,8,(q,t)=>f(row(q),t),undefined,s*h>0,null,true)
+  // A round bead on exactly the same points, so that it never leaves the edge.
+  const bead=(m,k,r)=>grid(parent,m,rows,6,(q,t)=>{
+   const p=f(row(q),k),a=v(...f(row(Math.max(0,q-.5/rows)),k)),b=v(...f(row(Math.min(1,q+.5/rows)),k))
+   const along=b.sub(a).normalize(),up=v(0,p[1]-section(p[0])[1],p[2]).normalize(),side=v().crossVectors(along,up).normalize();up.crossVectors(side,along)
+   return p.map((c,i)=>c+r*(cos(TAU*t)*up.getComponent(i)+sin(TAU*t)*side.getComponent(i)))
+  },undefined,false,null,true)
+  bead(gap,.002,.00178);bead(lipWhite,.995,.0027)
   for(let i=0;i<43;i++){
    let q=f((i+.387)/43,.174)
    let [x,y,z]=q
@@ -3956,7 +4287,6 @@ const fin=group(plane,'Fin and fairing')
 const tailTop=group(tailplane,'Removable upper skin')
 const finPort=group(fin,'Removable fin panel')
 const finRoot=group(fin,'Port fillet')
-const tailCrimson='#991921'
 const tailRed=aged(new T.MeshPhysicalMaterial({color:0x991921,metalness:.113,roughness:.236,clearcoat:.83,clearcoatRoughness:.139,side:T.DoubleSide}),.34,1.71,.013)
 const tailJoint=aged(mat(0x491116,.36,.42,{side:T.DoubleSide}),.95,7,.033)
 const tailSeal=aged(mat(0x2d2423,.22,.485,{side:T.DoubleSide}),.91,3,.024)
@@ -3971,15 +4301,7 @@ function tailAt(s,u,t,h){
  let half=(.096-.012*t)*c*foil(u)*end*(1+.113*Math.exp(-t*t*162))+.00135
  return [x+u*c+Math.pow(u,2.84)*extra,y+h*half,t*s*2.056]
 }
-const tailPaint=skinMaterial(paintCanvas(2048,1280,(c,w,h)=>{
- c.fillStyle=tailCrimson;c.fillRect(0,0,w,h)
- for(let i of [211,704,1448,1565])seam(c,i,0,i,h,i===1448?2:1)
- for(let i of [62,242,389,533,640,747,891,1038,1218])seam(c,0,i,w,i)
- for(let t of [258,950])hatch(c,981,t,127,72)
- c.save();c.globalAlpha=.317;wear(c,w,h);c.restore()
-}))
-tailPaint.clearcoat=.89;tailPaint.clearcoatRoughness=.144
-tailPaint.normalScale.set(.37,.37);tailPaint.clearcoatNormalScale.set(.51,.51)
+const tailPaint=skinMaterial(inkCanvas(compactMaps?16:32,compactMaps?16:32,(c,w,h)=>{c.fillStyle=inks.crimson;c.fillRect(0,0,w,h)}),'tail')
 // Spanwise markings follow the swept chord on either side of the crown.
 function bladePatch(p,s,edge,width,spanA,spanB,h,across=false){
  let a=edge===0
@@ -4026,12 +4348,6 @@ for(let s of sides){
    }
   }
  }
- for(let u of [.193,.515,.741]){
-  for(let i=0;i<37;i++){
-   let P=at(u,.025+.024*i,1)
-   ball(tailTop,tailRed,...P,.0029,.00117,.003,6)
-  }
- }
 }
 
 
@@ -4044,7 +4360,7 @@ function finPt(x,t,s){
  let [R,H]=section(x)
  let z=(.00042+(.382-.177*t)*foil(u))*s
  let base=H+Math.sqrt(Math.max(.01,(R-.013)**2-z*z))
- if(x>4.22)base=mix(base,.5608,clamp((x-4.22)/.095))
+ if(x>3.88)base=mix(base,.5608,travelEase((x-3.88)/.42))
  // The leading fillet follows the upper fuselage before it sweeps upwards.
  let height=mix(base,1.491,t)
  return [x,height,z]
@@ -4054,24 +4370,16 @@ const finUV=p=>[(p[0]-.33)/5.21,(p[1]-.459)/1.324]
 const skinFin={}
 // Project paint markings over the moving panel and fixed skin in one space.
 for(let s of sides){
- skinFin[s]=skinMaterial(paintCanvas(3072,824,(c,w,h)=>{
+ skinFin[s]=skinMaterial(inkCanvas(3072,824,(c,w,h)=>{
   const X=x=>w*(x-.33)/5.21,Y=y=>h*(1-(y-.459)/1.324)
-  c.fillStyle=pearl;c.fillRect(0,0,w,h)
-  c.fillStyle=tailCrimson;c.fillRect(0,0,w,Y(1.409))
+  c.fillStyle=inks.crimson;c.fillRect(0,0,w,Y(1.409))
   for(let [a,b] of [[1.385,1.367],[1.345,1.336]])c.fillRect(0,Y(a),w,Y(b)-Y(a))
   c.save();c.translate(X(s>0?4.165:4.023),Y(1.165));c.scale(s,1)
-  c.textAlign='center';c.font='italic bold 121px Georgia';c.fillStyle='#801d25'
+  c.textAlign='center';c.font='italic bold 121px Georgia';c.fillStyle=inks.crimson
   if(s>0){c.fillText('PULQUI',-91,0,583);c.fillText('II',333,0,115)}
   else c.fillText('PULQUI  II',0,0,515)
   c.restore()
-  for(let x of [1.05,1.568,2.13,2.804,3.363,3.894,4.295])seam(c,X(x),Y(.522),X(x+.902),Y(1.543))
-  for(let y of [.687,1.423])seam(c,0,Y(y),w,Y(y))
-  for(let [x,y] of [[2.443,.833],[3.115,.958],[3.954,1.014],[4.38,.842]]){
-   for(let [r,col] of [[24,'#42362b45'],[22,pearl],[3,'#413e35be']])dot(c,X(x),Y(y),r,col)
-  }
-  c.save();c.translate(X(3.798),Y(.705));c.rotate(-.73);hatch(c,-57,-35,114,70);c.restore()
-  wear(c,w,h)
- }))
+ }),'fin',s)
 }
 
 
@@ -4218,14 +4526,19 @@ function shroudLip(x,a,s,r=0){
  return [x,y+R*cos(a),s*R*sin(a)]
 }
 function skirtStart(t){
- return 3.725+.222*travelEase(t)
+ return 3.725
 }
 function skirtEnd(x){
- let h=travelEase((x-4.251)/.33)
+ let h=travelEase((x-4.251)/.36)
  return .731*(1-h)+.0005
+}
+// Behind the jet pipe the lower edge of the sheet turns up to the tail of the fin.
+function shroudRise(x){
+ return travelEase((x-4.36)/.17)*Math.max(0,.5565-section(x)[1]-shroudRadius(x))+4*Math.max(0,x-4.5)**2
 }
 function skirtAt(x,t,s){
  let a=skirtEnd(x),start=shroudLip(x,a,s,-.001)
+ start[1]+=shroudRise(x)
  let end=finPt(x,.069,s)
  let w=1-t,d=Math.max(.012,Math.abs(start[2]-end[2]))
  let r=.091*clamp((4.582-x)/.19)
@@ -4273,7 +4586,7 @@ for(let s of sides){
  // same vertices as the upper sheet to avoid a gap when viewed from aft.
  grid(cover,shroudFinish,46,30,(u,t)=>{
   let x=mix(4.266,4.581,u)
-  return shroudLip(x,t*skirtEnd(x),s,-.001)
+  const p=shroudLip(x,t*skirtEnd(x),s,-.001);p[1]+=shroudRise(x);return p
  })
  grid(cover,shroudEdge,29,4,(u,t)=>{
   let a=skirtAt(4.581,u,s);a[2]*=t;return a
@@ -4281,19 +4594,19 @@ for(let s of sides){
  // Rolled flange and two rows of fasteners along the lower rudder sill.
  function flangePt(u,t){
   let x=mix(3.137,4.582,u),q=finPt(x,.068,s)
-  let h=.14+.86*travelEase(u/.16)
+  let h=(.14+.86*travelEase(u/.16))*(1-.93*travelEase((u-.94)/.06))
   q[1]+=(t-.5)*.022*h
-  q[2]+=s*(.018-.009*t+.0013*sin(t*pi))*h
+  q[2]+=s*(.0095-.0045*t+.0009*sin(t*pi))*h
   return q
  }
  grid(cover,lipWhite,84,9,flangePt)
  grid(cover,ivory,84,3,(u,t)=>{
-  let a=flangePt(u,0);a[2]-=.0174*s*t;return a
+  let a=flangePt(u,0);a[2]-=.0092*s*t;return a
  })
  grid(cover,ivory,84,4,(u,t)=>{
-  let a=flangePt(u,1);a[2]-=.011*s*t;return a
+  let a=flangePt(u,1);a[2]-=.0055*s*t;return a
  })
- for(let k of [0,1])curve(cover,k?ivory:shroudEdge,Array.from({length:62},(_,j)=>flangePt(j/61,k)),.00154,false,68,5)
+ for(let [k,m,a,c] of [[1,ivory,0,1],[0,ivory,0,.407],[0,shroudEdge,.407,1]])curve(cover,m,Array.from({length:62},(_,j)=>flangePt(mix(a,c,j/61),k)),.00154,false,68,5)
  for(let j=0;j<38;j++){
   let u=(j+.59)/38
   ball(cover,bare,...flangePt(u,.53),.0031,.0032,.0021,7)
@@ -4471,7 +4784,7 @@ function wheelFace(wheel,r,w,s){
   nut(face,nickel,r*.102*cos(a),r*.102*sin(a),w*.58,.0039,'z')
  }
  nut(face,steel,0,0,w*.604,.017,'z',1,true)
- for(let t of [.689,.815])ring(face,black,0,0,w*.491,t*r,.005*r,'z')
+ for(let [t,k] of [[.752,.4915],[.829,.4795]])ring(face,rubber,0,0,w*k,t*r,.0042*r,'z',96)
  let val=xy(3.83,.5,0)
  cyl(face,hubWell,...val,w*.484,.008,.021,'z')
  cyl(face,brass,...val,w*.573,.0046,.011,'z')
@@ -4520,7 +4833,7 @@ function tyre(p,r,w){
    cyl(p,steel,r*.457*cos(a),r*.457*sin(a),s*w*.455,r*.019,.009,'z',r*.019,6)
   }
 
-  for(let k of [.56,.777])ring(p,black,0,0,s*w*.49,k*r,.006*r,'z')
+  for(let [k,d] of [[.6,.4735],[.777,.4905]])ring(p,rubber,0,0,s*w*d,k*r,.005*r,'z',96)
   let mark=[r*.42*cos(1.58),r*.42*sin(1.58),s*w*.471]
   let tip=[mark[0]-.013,mark[1]-.014,s*(w*.478+.019)]
   rod(p,brass,mark,tip,.005,.004,10)
@@ -4685,6 +4998,12 @@ function makeNoseLeg(leg){
   }
  }
  cyl(leg,strutCast,.008,-.393,0,.011,.082,'z',.011,20)
+ // A band round the leg and a lug on it for the clevis of each jack.
+ sleeve(bare,.329,.409,.0615)
+ for(let [t,z] of [[.369,0],[.5,.041]]){
+  const [x,y]=P(t),lug=group(leg,'Jack lug',x-.958*.057,y+.287*.057,z);lug.rotation.z=Math.atan2(.287,-.958)
+  box(lug,strutCast,0,0,0,.075,.042,.02,.003);cyl(lug,strutCast,.0265,0,0,.021,.021,'z',.021,24)
+ }
  let points=[[.008,-.08,.062],[-.018,-.21,.059],[-.039,-.324,.061],[-.076,-.403,.062],[-.128,-.579,.047],[-.161,-.648,.048],[-.182,-.693,.079]]
  curve(leg,strutLine,points,.0062,false,28,9)
  for(let [x,y,z] of points.slice(2,6))cyl(leg,nickel,x,y,z,.0086,.019,'y',.0085,12).rotation.z=-.288
@@ -4711,6 +5030,7 @@ for(let s of sides){
   curve(hinge,metal,Array.from({length:16},(_,i)=>pt(t,i/15,-.014)),.011)
   grid(hinge,ivory,21,1,(u,k)=>pt(t>.5?1:0,u,mix(-.01,.005,k)))
  }
+ for(const line of [t=>pt(t,.001,.0036),t=>pt(.001,t,.0036),t=>pt(.999,t,.0036)])curve(hinge,seal,Array.from({length:19},(_,i)=>line(i/18)),.0018,false,24,6)
  // Rolled hems and the pressed margins around the door lining.
  for(let u of [.061,.94]){
   for(let i=0;i<12;i++){
@@ -4726,7 +5046,7 @@ for(let s of sides){
   }
  }
  for(let u of [.116,.54,.834]){
-  let [x,y,z]=pt(u,.023,-.013)
+  let [x,y,z]=pt(u,.023,-.0195)
   cyl(hinge,strutCast,x,y,z,.015,.118,'x',.015,20)
   for(let dir of sides){
    cyl(hinge,mainHubCast,x+.037*dir,y,z,.017,.039,'x',.017,16)
@@ -4761,6 +5081,7 @@ for(let s of sides){
    grid(parent,doorSilver,N,2,(u,f)=>L(u,k,mix(-.006,.0057,f)))
    grid(parent,doorSilver,K,2,(t,f)=>L(k,t,mix(-.006,.0057,f)))
    curve(parent,seal,Array.from({length:N+1},(_,i)=>L(i/N,k,.0042)),.0019,false,N+4,6)
+   if(k!==(rear?0:1))curve(parent,seal,Array.from({length:17},(_,i)=>L(k,i/16,.0042)),.0019,false,20,6)
    curve(parent,doorSilver,Array.from({length:24},(_,i)=>L(k?.968:.032,i/23,-.0074)),.0032,false,28,6)
    for(let j=0;j<(lower?9:17);j++){
     let p=L((j+.4)/(lower?9:17),k?.964:.033,.0051)
@@ -4784,7 +5105,7 @@ for(let s of sides){
     for(let k of sides)nut(parent,steel,p[0]+k*.031,p[1],p[2],.008,'x',k)
    }
   }else{
-   for(let u of [.109,.906])curve(parent,hingeMetal,Array.from({length:19},(_,i)=>L(u,i/18,.009)),.0051,false,22,8)
+   for(let u of [.109,.906])curve(parent,hingeMetal,Array.from({length:19},(_,i)=>L(u,i/18,-.0125)),.0051,false,22,8)
   }
  }
  for(let rear of [true,false])for(let lower of [true,false])leaf(rear,lower)
@@ -4810,7 +5131,7 @@ for(let s of sides){
   a.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()
  }
  for(let u of [.032,.259,.53,.668,.972]){
-  const p=place(mix(begin,end,u),.006,-.004)
+  const p=place(mix(begin,end,u),.006,-.0135)
   cyl(hinge,hingeMetal,...p,.0095,.067,'x',.0095,14)
   for(let k of [-1,0,1])cyl(hinge,doorSilver,p[0]+k*.021,p[1],p[2],.011,.016,'x',.011,14)
  }
@@ -6207,24 +6528,45 @@ for(let s of sides)for(let outer of [true,false]){
   for(let k=1;k<18;k++)ball(admission,bandInside,...inletPt(x-.013,pi*k/18,s,outer,.0003),.0038,.0038,.0038,7)
  }
  for(let t of [.336,.587])curve(admission,bandInside,row3E(63,u=>inletPt(mix(-4.405,-1.699,u),t*pi,s,outer,.0011)),.0021,false,86,5)
- if(!outer){
-  const trim=(x,t)=>inletPt(x,pi*t,s,false,-.0004)
-  curve(admission,ivory,row3E(49,f=>trim(-4.922,.235+.563*f)),.00153,false,53,6)
-  for(let k of [.231,.8])curve(admission,ivory,row3E(29,f=>trim(-4.922+.34*f,k)),.00156,false,32,6)
-  for(let k of [.307,.503,.721])ball(admission,hubLip,...trim(-4.773,k),.0036,.0038,.0021,9)
+
+}
+// The openings are cut out of the painted fairing. Each has a turned ring let into the front, and behind it a sleeve of
+// bare sheet that runs back to a blank wall.
+for(let [y,r,deep] of [[.375,.024,.17],[.036,.031,.19],[-.167,.0125,.075]]){
+ const x0=-5.0634,w=r>.02?.0098:.0062
+ latheX(admission,bare,[[x0+.02,r+w],[x0+.0012,r+w],[x0+.0005,r+w-.0002],[x0+.0001,r+w-.0008],[x0,r+w-.0015],[x0,r+.0019],[x0+.0002,r+.0010],[x0+.0008,r+.0003],[x0+.0018,r],[x0+.012,r]],y,0,r>.02?52:34)
+ const beads=r>.02?[.36,.70]:[],sleeve=[]
+ for(let i=0;i<=26;i++){const f=i/26;let b=0;for(const at of beads)b+=Math.exp(-(((f-at)*deep/.0030)**2));sleeve.push([x0+.012+f*(deep-.012),r-.0022*b])}
+ latheX(admission,bare,sleeve,y,0,r>.02?44:26)
+ cyl(admission,seal,x0+deep,y,0,r+.001,.002,'x',r+.001,30)
+ if(r>.02)for(let k=0;k<6;k++){const a=(k+.5)*TAU/6;screw(admission,x0-.0002,y+(r+.0055)*cos(a),(r+.0055)*sin(a),.0021,'x',-1,nickel)}
+}
+for(let s of sides)for(let y of [-.205,-.129])screw(admission,-5.0552,y,s*.043,.0031,'x',-1,bare)
+// Where the wall between the two channels stands in the lip: a formed angle round its nose, top and bottom, riveted to
+// the wall and bolted down to the lip.
+for(let top of sides){
+ const floor=(x,z)=>{
+  if(x<-5.061)return .099+top*Math.sqrt((.47+(x+5.061)*.0909)**2-z*z)
+  const [,y0,z0]=inletPt(x,0,1,true),[,mid,z1]=inletPt(x,pi/2,1,true)
+  const side=clamp((Math.abs(z)-z0)/(z1-z0),0,.99);return mid+top*(y0-mid)*Math.sqrt(1-side*side)
  }
-}
-for(let [y,r] of [[.375,.024],[.036,.031],[-.167,.0125]]){
- let stop=-5.061+r*r/.281
- // Short, recessed sleeves. The openings are clipped out of the painted
- // fairing and the back plates sit at a real distance behind its surface.
- cyl(admission,graphite,stop+.025,y,0,r+.0017,.052,'x',r+.0014,46,true)
- cyl(admission,offBlack,stop+.048,y,0,r+.002,.002,'x',r+.002,46)
- ring(admission,oxide,stop+.02,y,0,r,.0014,'x',46)
- ring(admission,y===.036?nickel:bare,stop-.001,y,0,r,y===.036?.0037:.00165,'x',54)
-}
-for(let s of sides){
- for(let y of [-.205,-.167,-.129])screw(admission,-5.055,y,s*.043,.00277,'x',-1,bare)
+ const aft=.30,line=w=>{const x=-5.061+aft*w*w;return [x,Math.sign(w)*inletPt(x,0,1,true)[2]]}
+ const facing=w=>{const e=.004,a=line(w-e),b=line(w+e),dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);return [-dz/l,dx/l]}
+ // `out` from the wall, `up` from the lip
+ const at=(w,out,up)=>{
+  const [x,z]=line(w),n=facing(w)
+  const h=inletPt(x,0,1,true)[1]-inletPt(x,pi/2,1,true)[1],a=Math.acos(clamp(1-up/h,0,1))
+  const lean=inletPt(x,0,1,true)[2]-inletPt(x,a,1,false)[2],X=x+n[0]*(out-lean),Z=z+n[1]*(out-lean)
+  return [X,floor(X,Z)-top*up,Z]
+ }
+ const section=[[-.001,.0302],[.0014,.0301],[.0022,.0292],[.0022,.0072],[.0028,.0046],[.0043,.0030],[.0068,.0023],[.0262,.0023],[.0271,.0019],[.0275,.0010],[.0276,-.0015]]
+ const end=w=>{const e=Math.min(1,(.985-Math.abs(w))/.045);return Math.sqrt(Math.max(0,1-(1-e)**2))}
+ grid(admission,shoePaint,120,section.length-1,(f,t)=>{
+  const w=mix(-.985,.985,f),[out,up]=section[Math.round(t*(section.length-1))],e=Math.max(.02,end(w))
+  return at(w,out>.006?mix(.006,out,e):out,up>.004?mix(.004,up,e):up)
+ },undefined,top<0,null,true)
+ for(let i=0;i<13;i++){const w=(i-6)/6*.86;nut(admission,nickel,...at(w,.0168,.0022),.0042,'y',-top)}
+ for(let i=0;i<22;i++){const w=(i-10.5)/10.5*.88,[x,y,z]=at(w,.0024,.0195);ball(admission,shoePaint,x,y,z,.0026,.0026,.0026,8)}
 }
 const inletCollar=[[-1.675,.628],[-1.63,.637],[-1.511,.638],[-1.375,.62],[-1.166,.574],[-.949,.547],[-.808,.535],[-.756,.526],[-.734,.506],[-.72,.5]]
 latheX(admission,internalAlloy,inletCollar)
@@ -6284,7 +6626,7 @@ function ram(g,origin,joint,offset,r,carrier,transverse=false){
   nut(end,nickel,0,0,a*(r+.004),.009,'z',a)
  }
  cyl(end,ramPaint,0,0,0,r*.768,r*2.24,'z',r*.768,16)
- movingRams.push({update(){
+ movingRams.push({p,piston,b,end,update(){
   if(carrier){start.copy(carrier.position).add(v(...origin));p.position.copy(start)}
   let q=v(...offset).multiply(joint.scale).applyQuaternion(joint.quaternion).add(joint.position)
   let d=q.sub(start),h=d.length()
@@ -6426,8 +6768,8 @@ for(let front of [true,false]){
   movingRams.push({update(){
    crossMember.position.y=-.272-.269*travelEase(1+struts[0].leg.rotation.z/.723)
   }})
-  ram(vault,[0,-.089,0],struts[0].leg,[-.075,-.236,0],.022,crossMember)
-  ram(vault,[-4.128,-.265,.135],struts[0].leg,[-.101,-.32,.041],.023)
+  ram(vault,[0,-.089,0],struts[0].leg,[-.151,-.2122,0],.022,crossMember)
+  ram(vault,[-4.128,-.265,.135],struts[0].leg,[-.176,-.296,.041],.023)
  }else{
   for(let s of sides){
    let slot=deckPt(-.581,s*.208,.013)
@@ -6833,14 +7175,15 @@ for(let s of [1,-1]){
   for(let [i,k] of keys.entries()){
    let x=.048*(i-1)
    togglePart(deck,k,x,y,.011,part,styles[i])
-   plateText(deck,actions[k][1],x,y+.03,.0106,.0445,.012)
-   box(deck,dullEdge,x,y-.02,.011,.01,.0011,.001)
+   // (the pilot looks down from behind: a lever that is on would lean over a name beyond it)
+   plateText(deck,actions[k][1],x,y-.0275,.0106,.0445,.012)
+   box(deck,dullEdge,x,y+.02,.011,.01,.0011,.001)
   }
  }
  if(port){
   board(.245,.164,'COMBUSTIBLE')
-  bank(.235,['fuel','transfer','power'],['red','metal','red'])
-  for(let [i,key] of ['fuelOK','transfer','run'].entries())lamp(deck,key,(i-1)*.048,.19,.0066,key==='transfer'?0xffac26:0x71cd8a,.015)
+  bank(.247,['fuel','transfer','power'],['red','metal','red'])
+  for(let [i,key] of ['fuelOK','transfer','run'].entries())lamp(deck,key,(i-1)*.048,.192,.0066,key==='transfer'?0xffac26:0x71cd8a,.015)
   board(.019,.253,'POTENCIA')
   // Slotted throttle gate, edge guides and engraved quadrant
   box(deck,offBlack,0,.014,.01,.028,.185,.005,.002)
@@ -6888,10 +7231,10 @@ for(let s of [1,-1]){
   }
  }else{
   board(.245,.164,'ALUMBRADO')
-  bank(.235,['landing','beacon','flood'],['white','metal','white'])
-  for(let [i,key] of ['landing','beacon','flood'].entries())lamp(deck,key,(i-1)*.048,.19,.0066,i===1?0xff4935:0xf4cc78,.015)
+  bank(.247,['landing','beacon','flood'],['white','metal','white'])
+  for(let [i,key] of ['landing','beacon','flood'].entries())lamp(deck,key,(i-1)*.048,.192,.0066,i===1?0xff4935:0xf4cc78,.015)
   board(.077,.147,'SERVICIOS')
-  bank(.062,['sensors','tank','canopy'],['metal','white','red'])
+  bank(.082,['sensors','tank','canopy'],['metal','white','red'])
   plateText(deck,'RESERVA',0,.021,.0109,.049,.01)
   board(-.09,.157,actions.dimmer[1])
   board(-.253,.145,actions.trim[1])
@@ -6994,16 +7337,26 @@ glass.onBeforeCompile=shader=>{
    #include <opaque_fragment>`)
 }
 let row3=(n,f)=>Array.from({length:n+1},(_,i)=>f(i/n))
-function glazing(p,n,k,fn,flip=false){
- let a=grid(p,glass,n,k,fn,undefined,flip)
+function glazing(p,n,k,fn,flip=false,hidden=[0,0,0,0]){
+ // The game draws the thickness of the sheet at its rim: each point carries how far it is from the frame, in metres,
+ // fore and aft and up and down (less than nothing where the frame covers it).
+ const run=f=>{let d=0,a=f(0);for(let i=1;i<=14;i++){const b=f(i/14);d+=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);a=b}return d}
+ const [u0,u1,t0,t1]=hidden
+ let a=grid(p,glass,n,k,fn,(u,t)=>{const U=run(f=>fn(f,t)),V=run(f=>fn(u,f));return [Math.min(u*U-u0,(1-u)*U-u1),Math.min(t*V-t0,(1-t)*V-t1)]},flip)
  a.castShadow=false;a.renderOrder=3;return a
 }
 const frameEnamel=aged(new T.MeshPhysicalMaterial({color:0xe3e0d5,metalness:.224,roughness:.292,clearcoat:.78,clearcoatRoughness:.135,side:T.DoubleSide}),.359,2.7,.013)
 const gasket=aged(mat(0x282724,.07,.715,{side:T.DoubleSide}),.66,8,.041)
-glazing(hood,60,70,(u,t)=>bubble(mix(archX+.017,glassEnd,u),t*2-1),true)
-grid(hood,frameEnamel,46,56,(u,t)=>bubble(mix(glassEnd-.007,-1.352,u),t*2-1,.004),undefined,true)
+glazing(hood,60,70,(u,t)=>bubble(mix(archX+.017,glassEnd,u),t*2-1),true,[.056,.032,.036,.036])
+grid(hood,frameEnamel,46,56,(u,t)=>{
+ const p=bubble(mix(glassEnd-.007,-1.352,u),t*2-1,.004)
+ p[1]-=.0026*travelEase((Math.abs(t*2-1)-.9)/.1)*travelEase(u/.06);return p
+},undefined,true,null,true)
+curve(hood,gasket,Array.from({length:81},(_,i)=>{
+ const q=i/40-1,[x,y,z]=bubble(mix(-1.352,-1.985,Math.abs(q)**1.5),q<0?-1:1);return [x,y-.0031,z]
+}),.0027,false,150,6)
 for(let [x,p,width] of [[archX,windscreen,.057],[archX+.047,hood,.027],[glassEnd,hood,.039]]){
- for(let [m,d,w] of [[gasket,.004,width+.025],[frameEnamel,.011,width],[gasket,-.018,width+.015]]){
+ for(let [m,d,w] of [[gasket,.0053,width+.025],[frameEnamel,.011,width],[gasket,-.018,width+.015]]){
   grid(p,m,6,76,(u,t)=>bubble(x+(u-.5)*w,t*2-1,d+.002*cos((u-.5)*pi)),undefined,d>0)
  }
  for(let s of sides){
@@ -7024,7 +7377,7 @@ function pane(u,t){
  let first=foot(t),last=bubble(archX,t*.299)
  return first.map((a,j)=>mix(a,last[j],u))
 }
-glazing(windscreen,17,28,(u,t)=>pane(u,2*t-1),true)
+glazing(windscreen,17,28,(u,t)=>pane(u,2*t-1),true,[.023,.041,.028,.028])
 curve(windscreen,gasket,row3(22,t=>foot(2*t-1)),.023)
 curve(windscreen,frameEnamel,row3(22,t=>foot(2*t-1)),.018)
 for(let s of sides){
@@ -7035,7 +7388,7 @@ for(let s of sides){
   let A=low(u),B=pane(u,s),C=bubble(archX,s*(1-.701*t))
   return A.map((a,j)=>mix(a,B[j],t)+u*(C[j]-mix(low(1)[j],pane(1,s)[j],t)))
  }
- glazing(windscreen,36,22,quarter,s<0)
+ glazing(windscreen,36,22,quarter,s<0,[0,.041,.036,.028])
  // Rigid windshield frame, visible fasteners and black inner bead.
  let L=row3(15,u=>pane(u,s))
  curve(windscreen,gasket,L,.027)
@@ -7052,10 +7405,17 @@ for(let s of sides){
   for(let y of [.651,.732])nut(cabin,steel,x,y,.383*s,.006,'z',-s)
  }
  for(let j=0;j<3;j++){
-  let y=.65+j*.025
-  curve(cabin,j===0?black:j===1?oxide:steel,[[-3.334,y+.084,.351*s],[-3.271,y,.366*s],[-3.18,y,.386*s],[-2.91,y-.004,.389*s],[-2.642,y+.012,.394*s],[-2.564,y+.017,.393*s],[-2.495,.718,.392*s]],j===0?.011:.0065)
-  for(let x of [-3.073,-2.836,-2.74])cyl(cabin,dullEdge,x,y,.388*s,j===0?.013:.0085,.011)
+  // They rest on the brackets, run straight and end in a union on the block at the back.
+  let y=.668+j*.022,r=j===0?.011:.0065,z=.386-r
+  curve(cabin,j===0?black:j===1?oxide:steel,[[-3.334,y+.072,.351*s],[-3.283,y+.018,(z-.01)*s],[-3.215,y,z*s],[-3.13,y,z*s],[-3,y,z*s],[-2.88,y,z*s],[-2.76,y,z*s],[-2.634,y,z*s]],r,false,52)
+  cyl(cabin,nickel,-2.647,y,z*s,r+.0034,.015,'x',r+.0034,6)
+  for(let x of [-3.073,-2.836,-2.74]){
+   cyl(cabin,dullEdge,x,y,z*s,r+.0018,.011,'x',r+.0018,18)
+   box(cabin,dullEdge,x,y,(z+.398)/2*s,.011,r*1.1,.398-z,.0008)
+  }
  }
+ box(cabin,slate,-2.622,.69,.379*s,.036,.088,.04,.005)
+ for(let y of [.655,.725])nut(cabin,steel,-2.622,y,.358*s,.005,'z',-s)
 }
 // Glazing back wall and ribbed floor. The sidewall is inside the intake ducts.
 box(cabin,panelInk,-2.337,.521,0,.13,.56,.716,.028)
@@ -7183,20 +7543,20 @@ function formedRun(where,m,n,fn,profile){
 }
 for(const s of sides){
  const railAt=(x,y,z)=>{
-  const h=clamp((-1.356-x)/.112,.08,1),w=sillWidth(x)
-  return [x,sillY(x,w)+y*h,s*(w+z*h)]
+  const w=sillWidth(x)
+  return [x,sillY(x,w)+y,s*(w+z)]
  }
- const zone=(a,b)=>(t,y,z)=>railAt(mix(a,b,t),y,z)
- const runs=[[frontFoot,screenToe-.014,archX+.028,10],[sliderGuide,archX+.032,-1.357,24]]
+ const zone=(a,b,taper=0)=>(t,y,z)=>{const x=mix(a,b,t);return railAt(x,y-(taper&&.056*travelEase((x-b+taper)/taper)),z)}
+ const runs=[[frontFoot,screenToe-.014,archX+.028,10],[sliderGuide,archX+.032,-1.9,24]]
  for(const [where,a,b,n] of runs){
-  const at=zone(a,b)
+  const at=zone(a,b,where===sliderGuide?.095:0)
   formedRun(where,gasket,n*4,at,[[-.012,-.016],[-.002,-.029],[.013,-.03],[.029,-.017],[.034,-.004],[.032,.006],[.024,.013],[.013,.01],[.003,.02],[-.013,.021]])
   formedRun(where,frameEnamel,n*4,at,[[.007,-.022],[.017,-.018],[.024,-.011],[.026,-.003],[.025,.004],[.021,.012],[.014,.017],[-.002,.024],[-.006,.028],[-.011,.029],[-.015,.026],[-.014,.016],[-.009,.004]])
   formedRun(where,gasket,n*4,at,[[-.008,.02],[-.014,.026],[-.018,.024],[-.018,.016],[-.011,.013]])
   curve(where,frameEnamel,row3(76,t=>at(t,-.007,.026)),.0025,false,118,8)
   for(let i=0;i<n;i++){
    const t=(i+.52)/n
-   if(mix(a,b,t)>-1.501)break
+   if(mix(a,b,t)>-1.995)break
    const [x,y,z]=at(t,.009,.0187)
    const q=group(where,'Countersunk rail fastener',x,y,z)
    q.rotation.x=-.421*s
@@ -7225,7 +7585,7 @@ for(const s of sides){
  }
  // The fixed guide is a shallow inset following the curvature of the
  // opening. Its front closes behind the windscreen foot.
- let guide=zone(archX+.009,-1.976)
+ let guide=zone(archX+.009,-1.99,.03)
  formedRun(canopyTracks,recess,95,guide,[[-.044,-.052],[-.013,-.05],[.003,-.039],[.009,-.027],[.009,-.017],[.004,-.007],[-.004,.008],[-.017,.008],[-.041,-.018]])
  formedRun(canopyTracks,sillMetal,95,guide,[[.005,-.032],[.009,-.031],[.01,-.023],[.007,-.019],[.005,-.019]])
  curve(canopyTracks,gasket,row3(72,t=>guide(t,.002,-.043)),.0072,false,90,9)
@@ -7265,7 +7625,7 @@ for(const s of sides){
 const shelf=group(cabin,'Aft cockpit deck')
 function parcelPoint(x,z,extra=0){
  let w=sillWidth(x)
- return [x,sillY(x,w)-.008+.018*clamp((x+2.456)/.45)+extra+.006*(1-(z/w)**2),z]
+ return [x,sillY(x,w)-.008+.018*clamp((x+2.456)/.45)+extra+.006*(1-(z/w)**2)-.026*travelEase((x-glassEnd-.012)/.07),z]
 }
 grid(shelf,wellLining,46,38,(t,u)=>{
  const x=mix(-2.464,-1.88,t),w=sillWidth(x)-.001
@@ -7329,7 +7689,7 @@ function rearWall(t,h){
 }
 grid(turtle,wellLining,64,6,(u,t)=>rearWall(2*u-1,t))
 grid(turtle,recess,64,28,(u,t)=>{
- let [x,y,z]=rearWall(2*u-1,1),X=x+.209*t
+ const X=glassEnd+.016+.209*t,[,y,z]=bubble(X,(2*u-1)*.988,-.021)
  return [X,mix(y,sillY(X,z)-.009,t),z]
 })
 curve(turtle,gasket,row3(65,i=>rearWall(2*i-1,1)),.01,false,92,9)
@@ -7432,7 +7792,7 @@ function makeFlightCrew(){
  const {head,suit,breath}=aviator
  const guard=seed
  const fabric=(hex,k=.93,scale=14,rough=.722)=>aged(mat(hex,.036,rough,{side:T.DoubleSide}),k,scale,.107)
- const wool=fabric(0x595a41),sleeve=fabric(0x686a52),shade=fabric(0x414332),welt=fabric(0x313227,.78,17)
+ const wool=fabric(0x595a41),sleeve=fabric(0x686a52),shade=fabric(0x414332),crease=fabric(0x4f5039),welt=fabric(0x313227,.78,17)
  const webbing=fabric(0xb6a074,.91,18,.78),selvedge=fabric(0x77633c),flax=fabric(0xe6d3a8)
  const hide=fabric(0x3b2921,.82,8,.456),palm=fabric(0x251e1a,1.1,7,.46),lining=fabric(0x51362a,.67,9,.527)
  const sealSkin=fabric(0x232523,.8,13,.574),vulcan=fabric(0x43463a,.76,19,.569)
@@ -7444,7 +7804,7 @@ function makeFlightCrew(){
  const skinShadow=mat(0x81523d,.04,.678,{side:T.DoubleSide})
  const visor=new T.MeshPhysicalMaterial({color:0x242f2d,metalness:.34,roughness:.122,clearcoat:1,clearcoatRoughness:.069,envMapIntensity:1.62,side:T.DoubleSide})
  visor.name='Flying goggles';shell.name='Helmet enamel'
- for(let m of [wool,sleeve,shade,welt,webbing,selvedge,flax])m.name='Twill'
+ for(let m of [wool,sleeve,shade,crease,welt,webbing,selvedge,flax])m.name='Twill'
  for(let m of [palm,hide,lining])m.name='Glove leather'
  const power=(x,n)=>Math.sign(x)*Math.pow(Math.abs(x),n)
  const smooth=x=>{x=clamp(x);return x*x*(3-2*x)}
@@ -7635,7 +7995,7 @@ function makeFlightCrew(){
  // Cotton suit gathered at the waist, shoulder yoke and collar.
  const torso=tailor(suit,wool,[[.554,-2.706,0,.086,.138],[.598,-2.691,0,.123,.167],[.677,-2.68,0,.124,.143],[.728,-2.675,0,.129,.134],[.808,-2.667,0,.135,.145],[.876,-2.662,0,.128,.165],[.91,-2.653,0,.104,.17],[.938,-2.652,0,.078,.14],[.95,-2.647,0,.058,.072]],{n:56,k:56,shape:.676,fold:.0057})
  for(let s of sides){
-  curve(suit,shade,row3E(24,t=>torso(.078+.763*t,.224*s,.002)),.0029)
+  curve(suit,crease,row3E(24,t=>torso(.078+.763*t,.224*s,.002)),.0029)
   for(let d of [.268,.458])curve(suit,sleeve,row3E(22,t=>torso(d+.017*sin(t*5.65),s*(t*.18+.021),.001)),.00245)
   grid(suit,sleeve,16,16,(u,t)=>torso(.49+.27*u,s*(.078+.088*t),.0033))
   curve(suit,welt,row3E(14,t=>torso(.732,s*(.075+.093*t),.0056)),.0017)
@@ -7698,9 +8058,9 @@ function makeFlightCrew(){
   const fore=tailor(B,wool,[[-.037,0,0,.002,.002],[-.021,0,0,.04,.038],[.008,0,0,.055,.057],[.052,0,0,.054,.05],[.1,0,0,.045,.044],[.166,0,0,.041,.041],[.183,0,0,.047,.042],[.209,0,0,.033,.032],[.227,0,0,.032,.031]],{n:40,k:27,fold:.0044})
   for(const point of [upper,fore]){
    let p=point===upper?A:B,side=point===upper?.714*s:.25*s
-   curve(p,shade,row3E(40,t=>point(.132+.735*t,side,.0022)),.00177)
+   curve(p,crease,row3E(40,t=>point(.132+.735*t,side,.0022)),.00177)
    for(let k of [.684,.748,.824]){
-    curve(p,shade,row3E(36,t=>point(k+.029*sin(5.51*t),t,.0009)),.0014)
+    curve(p,crease,row3E(36,t=>point(k+.029*sin(5.51*t),t,.0009)),.0014)
    }
   }
   cyl(B,palm,0,.218,0,.037,.052,'y',.031,26)
@@ -7725,7 +8085,7 @@ function makeFlightCrew(){
   const thigh=group(suit,'Trouser leg',-2.694,.612,s*.114)
   thigh.rotation.z=1.725;thigh.rotation.y=.105*s;thigh.rotation.x=.027*s
   const legSkin=tailor(thigh,wool,[[-.048,0,0,.05,.046],[.03,0,0,.07,.076],[.12,0,0,.069,.065],[.25,0,0,.065,.064],[.311,0,0,.067,.063],[.363,0,0,.048,.053],[.394,0,0,.003,.003]],{n:33,k:26,fold:.004})
-  for(let k of [.65,.71,.866])curve(thigh,shade,row3E(20,u=>legSkin(k+.029*cos(TAU*u),u,.0007)),.0016)
+  for(let k of [.65,.71,.866])curve(thigh,crease,row3E(20,u=>legSkin(k+.029*cos(TAU*u),u,.0007)),.0016)
   tailor(aviator['leg'+id],shade,[[-.029,0,0,.018,.027],[.002,0,0,.055,.062],[.092,0,0,.054,.058],[.177,0,0,.046,.044],[.24,0,0,.039,.041]],{n:24,k:18,fold:.0034})
   cyl(boot,palm,0,.044,0,.047,.123,'y',.049,20)
   box(boot,hide,-.025,-.011,0,.124,.087,.087,.03).rotation.z=-.249
@@ -8031,10 +8391,11 @@ const chinMouths=group(outside,'Recessed chin ports')
 const chins=[]
 {
  const ferrule=aged(mat(0x585651,.752,.354,{side:T.DoubleSide}),1.46,6.41,.043)
- const sleeve=aged(mat(0x272624,.61,.507,{side:T.DoubleSide}),1.56,4.52,.067)
+ const sleeve=aged(mat(0x74756e,.16,.6,{side:T.DoubleSide}),1.2,4.52,.05)
  const blueSteel=aged(mat(0x353840,.789,.341,{side:T.DoubleSide}),1.32,6.53,.054)
+ const barrelSteel=aged(mat(0x9a9992,.35,.44,{side:T.DoubleSide}),1.1,6.53,.05)
  const seatSteel=aged(mat(0x676560,.699,.443),1.21,4.63,.044)
- const shadow=mat(0x090908,.29,.58,{side:T.DoubleSide})
+ const shadow=mat(0x1d1d1b,.2,.66,{side:T.DoubleSide})
  const seatBand=aged(mat(0x717262,.395,.581),1.06,5.77,.074)
  function aperture({s,enamel,innerM,shell,coat},part){
   const {a,axis,front,aft}=part,first=chinBand(part.first),last=chinBand(part.last)
@@ -8042,7 +8403,7 @@ const chins=[]
   const sinA=sin(a),cosA=cos(a)
   const point=(x,r,t=0)=>[x,r*cosA-t*sinA,s*(r*sinA+t*cosA)]
   const hinge=(x,r,t,angle)=>point(x,r+t*cos(angle),t*sin(angle))
-  const incline=part.first===80?.017:.01,axial=x=>axis-(x-aft)*incline
+  const incline=part.first===82?.017:.01,axial=x=>axis-(x-aft)*incline
   // Fan out to the exact indexed boundary of the original paint mesh.
   // Subdivide the aperture for a round lip while preserving the boundary.
   const samples=[],tc=a+Math.asin(section(middle)[1]*sinA/section(middle)[0])
@@ -8074,7 +8435,7 @@ const chins=[]
    const tip=Math.max(0,x-aft)
    const rise=travelEase((x-front+.062)/(aft-front+.072))*(1-travelEase(tip/.659))
    const lateral=travelEase(Math.abs((t-a)*section(x)[0]-section(x)[1]*sinA)/.11)
-   const d=(part.first===80?.071:.076)*rise*(1-.78*lateral)*(1-travelEase(u))
+   const d=(part.first===82?.071:.076)*rise*(1-.78*lateral)*(1-travelEase(u))
    return [x,t,d]
   }
   const meshPoint=(u,w)=>{const [x,t,d]=surface(u,w);return bodyPt(x,t,s,d)}
@@ -8122,6 +8483,9 @@ const chins=[]
   }
   latheX(entry,sleeve,[[0,.053],[.006,.054],[.062,.053],[.094,.045],[.1,.029]],0,0,44)
   latheX(entry,shadow,[[.087,.031],[.108,.028],[.105,.012],[.035,.01]],0,0,40)
+  // The barrel reaches forward into the mouth of the trough.
+  latheX(entry,barrelSteel,[[.07,.0195],[-.128,.0195],[-.134,.018],[-.134,.0112],[-.07,.0104],[.05,.0104]],0,0,40)
+  latheX(entry,offBlack,[[-.09,.0105],[-.089,0]],0,0,20)
   latheX(entry,blueSteel,[[.111,.03],[.077,.029],[.065,.026],[.041,.026],[.039,.023],[.039,.01],[.064,.01]],0,0,46)
   ring(entry,seatSteel,.039,0,0,.0198,.0015,'x',40)
   cyl(entry,offBlack,.069,0,0,.0101,.004,'x',.0101,28)
@@ -8132,7 +8496,7 @@ const chins=[]
  // Tapered jackets and dark cast housings run aft in the cheeks. The
  // blister fairings lift with the skin. The barrels remain on their beds.
  for(const {entry,cradle:g,part,s,axis,x0,point,axial} of chins){
-  const inner=part.first===80,rise=inner?.012:.036,side=inner?s:-s
+  const inner=part.first===82,rise=inner?.012:.036,side=inner?s:-s
   latheX(g,blueSteel,[[.093,.021],[.12,.022],[.14,.026],[.196,.026],[.214,.023],[.751,.027],
    [.772,.031],[.864,.031],[.889,.035],[1.026,.035],[1.048,.041],[1.077,.041]],0,0,32)
   for(let [x,r,d] of [[.135,.029,.013],[.174,.029,.005],[.199,.028,.006],[.749,.033,.014],[.783,.034,.009],[.855,.035,.013],[.948,.039,.009],[1.039,.043,.013]]){

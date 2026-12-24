@@ -17,7 +17,7 @@ export class Rig {
     this.dist = 11.5; this.height = 2.5;
     this.minDist = 6.5; this.size = 1;         // the nearest the arm may be drawn in, and how big the aircraft is beside the first one
     this.q = new THREE.Quaternion(); this.ready = false;       // the arm's own (smoothed) direction
-    this.pull = 0; this.fov = 55; this.shake = new THREE.Vector3(); this.t = 0; this.vPrev = 0;
+    this.pull = 0; this.fov = 55; this.shake = new THREE.Vector3(); this.head = new THREE.Vector3(); this.t = 0; this.vPrev = 0;
     this.spot = new THREE.Vector3(); this.spotAge = 1e9;
     this.eye = jet.body(EYE.x, EYE.y, EYE.z);
     this._f = new THREE.Vector3(); this._u = new THREE.Vector3(); this._r = new THREE.Vector3(); this._p = new THREE.Vector3();
@@ -61,17 +61,19 @@ export class Rig {
     this.t += dt;
     if (!this.ready) this.snap();
     const acc = dt > 0 ? (F.V - this.vPrev) / dt : 0; this.vPrev = F.V;
-    // The picture stays steady. Only when the airframe itself shakes (wing near the stall, air brake out) does a
-    // slow, small tremor come through.
-    const amp = 0.0035 * Math.min(F.buffet, 1.5);
+    // The picture stays steady. Only when the airframe itself shakes (wing near the stall, air brake out, wheels on rough
+    // ground, a tail on the runway) does a slow, small tremor come through.
+    const amp = 0.0035 * Math.min(F.buffet + 0.8 * (F.rumble || 0), 1.5);
     const t = this.t;
     this.shake.set(Math.sin(t * 19) + Math.sin(t * 13.3 + 1), Math.sin(t * 17 + 2) + Math.sin(t * 11.1), Math.sin(t * 15 + 4)).multiplyScalar(amp);
 
     if (this.mode === 'cockpit') {
       const p = this._p.copy(this.jet.active?.eye || this.eye);
-      p.y -= clamp((F.n - 1) * 0.012, -0.03, 0.05);                 // the head sinks under g
-      p.z += clamp(acc * 0.0025, -0.03, 0.03);
-      p.add(this.shake);
+      // The head gives a little to what the seat does to it: down under g, back under power, to the side in a slip. It has
+      // weight, so gusts and bumps arrive softened. Never more than five centimetres, and never a turn of the view.
+      const H = this.head, k = 1 - Math.exp(-dt * 7);
+      H.x += (clamp(-(F.gy || 0) * 0.02, -0.02, 0.02) - H.x) * k; H.y += (clamp(-(F.gz - 1) * 0.012, -0.05, 0.03) - H.y) * k; H.z += (clamp((F.gx || 0) * 0.025, -0.03, 0.03) - H.z) * k;
+      p.add(H).add(this.shake);
       cam.position.copy(p).applyQuaternion(J.quaternion).add(J.position);
       cam.quaternion.copy(J.quaternion).multiply(this._q.setFromEuler(this._e.set(this.look.pitch - (this.down ?? .10), this.look.yaw, 0, 'YXZ')));
       this.fov += ((this.field ?? 68) - this.fov) * (1 - Math.exp(-dt * 6)); this.near = 0.03;

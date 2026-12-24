@@ -3,7 +3,7 @@
 import {Blackbird} from './systems.js';
 
 export function blackbirdURL(query,airborne,view){
-  const q=new URLSearchParams({view:airborne?'cockpit':view,v:'blackbird61'});
+  const q=new URLSearchParams({view:airborne?'cockpit':view,v:'blackbird63'});
   for(const k of ['test','quality','labels','rso','station','focus','section','oil','unit','side','inlet','flow','slice','bay','gear','sensor','route','isolate','cycle','surface','light','angle','aft','raised','crew','port','hatch','canopy','rear','cover','travel','detail']){
     if(query.has(k)&&(!airborne||k==='test'||k==='quality'))q.set(k,query.get(k));
   }

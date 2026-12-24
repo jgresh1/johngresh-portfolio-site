@@ -1,16 +1,21 @@
-// Photographic treatment of the hangar only. Resolve a multisampled linear
-// image before applying the camera response once. The plane surface nearest
-// the subject and the centre of the focus band retain their full resolution.
+// Photographic treatment of the hangar only. The room itself is photographed by
+// lens.js. The close-ups of parts in the film (lab/cinema.js) and the engine by
+// itself keep the treatment below: resolve a multisampled linear image before
+// applying the camera response once.
 import * as THREE from 'three';
 import {wake} from './wake.js';
+import {Lens} from './lens.js';
 
 export class Optics {
-  constructor(r, samples=4) {
-    this.r=r;
-    const depthTexture=new THREE.DepthTexture(4,4,THREE.UnsignedIntType);
+  // light: no shading of creases, no gathering of frames, no blur: phones and weak cards
+  constructor(r, samples=4, light=false) {
+    this.r=r; this.samples=Math.min(samples,r.capabilities.maxSamples);
+    // the light way never looks at depth, and does with half the memory for its colours
+    this.light=light;
+    const depthTexture=light?null:new THREE.DepthTexture(4,4,THREE.UnsignedIntType), small=light&&r.extensions.has('EXT_color_buffer_float');
     this.rt=new THREE.WebGLRenderTarget(4,4,{
-      depthTexture,samples:Math.min(samples,r.capabilities.maxSamples),
-      type:THREE.HalfFloatType, depthBuffer:true,
+      depthTexture,samples:this.samples,
+      type:small?THREE.UnsignedInt101111Type:THREE.HalfFloatType, format:small?THREE.RGBFormat:THREE.RGBAFormat, depthBuffer:true,
     });
     this.size=new THREE.Vector2(); this.screen=new THREE.Scene();this.eye=new THREE.Camera();
     const u=this.u={
@@ -108,12 +113,16 @@ export class Optics {
     });
     const plane=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.shader);
     plane.frustumCulled=false;this.screen.add(plane);
+    this.lens=new Lens(r,this.rt,light);
   }
-  draw(hangar) {
+  draw(hangar, how) {
     const {r,rt,size,u}=this,c=hangar.camera,prev=r.getRenderTarget();
     r.getDrawingBufferSize(size);
-    if(size.x*size.y>4350000){r.render(hangar.scene,c);return;}
+    // Two samples a pixel are enough on a very large picture, whose frames are gathered besides.
+    const samples=size.x*size.y>4350000?Math.min(2,this.samples):this.samples;
+    if(rt.samples!==samples){rt.dispose();rt.samples=samples;}
     if(rt.width!==size.x || rt.height!==size.y)rt.setSize(size.x,size.y);
+    if(!hangar.exhibit||this.light){this.lens.draw(hangar,hangar.stageKey,{exposure:r.toneMappingExposure,blur:hangar.open>0?3.04:3.7,con:.85+.5*(hangar.open||0),...how});return;}
     u.lens.value.set(c.near,c.far,c.userData.focus || 15,hangar.exhibit?.28:hangar.open>0?3.04:3.69);
     u.effects.value.set(hangar.exhibit?.081:.072,hangar.exhibit?.45:.84);
     const plume=hangar.plume;
@@ -127,6 +136,8 @@ export class Optics {
     finally { r.setRenderTarget(prev); }
     r.render(this.screen,this.eye);
   }
-  dispose(){this.rt.dispose();this.shader.dispose();this.screen.children[0].geometry.dispose();}
+  // in flight the hangar's pictures are not needed; they come back by themselves with the next draw
+  release(){this.lens.rest();this.rt.dispose();}
+  dispose(){this.lens.dispose();this.rt.dispose();this.shader.dispose();this.screen.children[0].geometry.dispose();}
 }
 

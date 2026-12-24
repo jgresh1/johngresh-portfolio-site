@@ -23,7 +23,7 @@ export function bow(b,root,s){
     const r=j<7?.0091:.0076;
     b.rod(root,'joint',p(-.0015),p(.002),1.32*r,1.21*r,12);
     b.rod(root,'steel',p(.001),p(.0033),r*1.09,r*1.1,12);
-    b.rod(root,'fire',p(.0033),p(.009),r,r*.94,6);
+    b.rod(root,'steel',p(.0033),p(.009),r,r*.94,6);
     b.rod(root,'thermal',p(.009),p(.0101),r*.484,r*.46,9);
     if(!b.flight){
       const a=p(.0102);

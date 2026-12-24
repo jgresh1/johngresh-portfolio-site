@@ -79,7 +79,7 @@ function tailEquipment(b,g){
     b.rod(housing,'steel',[-.531,s*.281,-.259],[.523,s*.281,-.259],.024);
   }
 }
-function chute(b,g){
+function* chute(b,g){
   // Vented ribbon canopy. A 40 foot nominal diameter gives a smaller
   // projected opening under tension. Each gore has a raised load seam.
   const panels=b.flight?28:40;
@@ -92,6 +92,7 @@ function chute(b,g){
     return [3.812*sin(t)+.134*billow,cos(a)*rr,sin(a)*rr];
   }
   for(let i=0;i<panels;i++){
+    if(i%3===0)yield;
     const angle=TAU*i/panels;
     const n=b.flight?4:7;
     for(let k=0;k<9;k++){
@@ -104,7 +105,7 @@ function chute(b,g){
   }
   for(const u of [0,1])b.wire(g,'webbing',sample(panels+1,t=>point(u,t*TAU)),.026,6,2*panels);
 }
-export function tailKit(b,root){
+export function* tailKit(b,root){
   Object.assign(b.m,{khaki:b.m.lapKhaki});
   for(const [k,c]of [['silk',0xd34217],['silkLight',0xe4501d]]){
     const m=b.m[k]=b.m.wool.clone();
@@ -112,7 +113,7 @@ export function tailKit(b,root){
     m.color.setHex(c);m.metalness=.008;m.roughness=.646;
   }
   const aft=group(root,'Tail cone'),box=group(root,'Drag chute compartment'),pack=group(box,'Packed canopy');
-  compartment(b,box,pack);
+  compartment(b,box,pack);yield;
   if(!b.flight)tailEquipment(b,aft);
   const mount=group(root,'Drag chute',29.66,0,1.344),cord=group(mount,'Tow bridle');
   b.rod(cord,'tan',[0,0,0],[4.545,0,0],.023,.025);
@@ -130,7 +131,7 @@ export function tailKit(b,root){
     for(const dx of [.029,.093,.153])b.rod(cord,'webbing',[dx,0,0],[dx+.013,0,0],.033,.033,18);
     for(const s of sides)b.bolt(sling,[29.66,.058*s,1.344],[0,s,0],.021);
   }
-  const parachute=group(mount,'Vented canopy',15.015,0,0);chute(b,parachute);
+  const parachute=group(mount,'Vented canopy',15.015,0,0);yield* chute(b,parachute);
   return {box,mount,parachute,pack,update(p,v){
     const isolated=!!v.bay||v.mode==='engine'||v.mode==='cockpit';
     const cut=v.mode==='cutaway'&&!isolated;

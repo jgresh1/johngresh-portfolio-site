@@ -105,9 +105,9 @@ export function fork(b,g,main,H,btm,steer){
       }
     }
   }else{
-    b.rod(steer,'iron',[0,0,-btm+.02],[0,0,-H],.075,.063,b.micro?36:18);
+    b.rod(steer,'iron',[0,0,-btm+.02],[0,0,-H],.075,.063,b.micro||b.near?36:18);
     for(const [t,r,h,m] of [[.048,.088,.032,'steel'],[.093,.076,.01,'mag'],[.124,.075,.01,'mag'],
-      [.237,.069,.087,'red'],[.314,.069,.016,'joint'],[.36,.07,.075,'mag']]){
+      [.237,.0762,.087,'red'],[.314,.0762,.016,'joint'],[.36,.07,.075,'mag']]){
       collar(b,steer,-btm-t,r,h,m);
     }
     b.rod(steer,'forged',[0,-.074,-H],[0,.074,-H],.068,.068,b.micro?36:18);

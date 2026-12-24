@@ -1,6 +1,7 @@
 // atmo.js — sun position for any place on Earth, sky colours through the day, haze, sky dome, sun shadows,
 // and the shader patch every material in the scene goes through.
 import * as THREE from 'three';
+import { Air, AIR, AIR_GLSL, HM, sunlight, skylight } from './air.js';
 
 const D2R = Math.PI / 180;
 
@@ -20,7 +21,8 @@ export const ATMO = {
     uZenith: { value: new THREE.Color(0.11, 0.26, 0.66) },
     uHorizon: { value: new THREE.Color(0.62, 0.74, 0.9) },
     uHaze: { value: 0.55e-4 },          // extinction at sea level, 1/m
-    uHazeH: { value: 1400 },            // haze scale height, m
+    uHazeH: { value: HM },              // haze scale height, m
+    ...AIR.uniforms,                    // the air's own light (air.js)
     uNight: { value: 0 },
     uTime: { value: 0 },
     uBake: { value: 0 },                // 1 while the ground photo is being copied into the roof lookup
@@ -46,8 +48,9 @@ export const ATMO = {
     uSea: { value: 0.25 },              // how rough the wind makes the water, 0 calm .. 1 a gale
     uShift: { value: new THREE.Vector2() },             // metres the page's origin has moved so far (east, south), so patterns tied to the ground stay put when it moves
   },
-  // the clear-sky values for the hour (setTime); the weather greys and dims them into the uniforms (weather.js)
-  clear: { zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), haze: 0.55e-4, light: 0 },
+  eye: 100,                             // the camera's height above the sea, as the light was last worked out for it
+  // the clear-sky values for the hour and height (relight); the weather greys and dims them into the uniforms (weather.js)
+  clear: { zenC: new THREE.Color(), horC: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), haze: 5e-5, light: 0, all: 1 },     // (all: what level ground gets of sun and sky together, as light sent back by white paper)
   sunCut: 1,                            // how much of the sun the cloud over the camera lets through (weather.js)
 };
 const U = ATMO.uniforms;
@@ -65,17 +68,57 @@ export function sunAt(hour, dayOfYear) {
   return { el: el / D2R, az: ((az / D2R) % 360 + 360) % 360 };
 }
 
-const KEYS = [   // sun elevation (deg) -> zenith, horizon, sun colour, direct light, haze
-  { el: -18, zen: [0.0035, 0.0055, 0.013], hor: [0.030, 0.024, 0.022], sun: [0, 0, 0], light: 0, haze: 0.50 },
-  { el: -8, zen: [0.012, 0.022, 0.060], hor: [0.110, 0.070, 0.062], sun: [0.30, 0.10, 0.03], light: 0, haze: 0.55 },
-  { el: -3, zen: [0.040, 0.085, 0.230], hor: [0.520, 0.300, 0.190], sun: [1.00, 0.36, 0.10], light: 0, haze: 0.70 },
-  { el: 0, zen: [0.075, 0.150, 0.380], hor: [0.800, 0.500, 0.300], sun: [1.00, 0.44, 0.14], light: 0.10, haze: 0.85 },
-  { el: 4, zen: [0.095, 0.200, 0.480], hor: [0.820, 0.640, 0.470], sun: [1.00, 0.60, 0.30], light: 0.55, haze: 0.90 },
-  { el: 12, zen: [0.105, 0.240, 0.580], hor: [0.700, 0.720, 0.760], sun: [1.00, 0.82, 0.60], light: 0.85, haze: 0.80 },
-  { el: 28, zen: [0.110, 0.260, 0.650], hor: [0.620, 0.730, 0.880], sun: [1.00, 0.94, 0.84], light: 1.00, haze: 0.62 },
-  { el: 75, zen: [0.105, 0.250, 0.660], hor: [0.600, 0.720, 0.880], sun: [1.00, 0.96, 0.90], light: 1.00, haze: 0.55 },
-];
-const lerp = (a, b, t) => a + (b - a) * t;
+export const SUN = 3.3;                 // the scene's strength of light that turns white paper in the midday sun to 1.05 (the picture is exposed for that)
+const CLEAR_HAZE = 4.0e-5;              // a clear day's haze at the ground, 1/m: about 75 km to the far hills
+const NIGHT_Z = [0.0035, 0.0055, 0.013], NIGHT_H = [0.030, 0.024, 0.022];       // the night sky's own light, overhead and low down over lit country
+const lum3 = (c) => 0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2], ramp = (a, b, x) => { x = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const L_ = { sun: [0, 0, 0], low: [0, 0, 0], zen: [0, 0, 0], hor: [0, 0, 0], zenC: [0, 0, 0], horC: [0, 0, 0], q: [0, 0, 0], g: [0, 0, 0] };
+
+// What the light is, at the camera's height and the sun's: worked out from the air itself (air.js), and how far the
+// camera opens for it. A camera opens up as the day goes, but never all the way: evening still looks like evening.
+// The opening is put on the daylight here and not on the finished picture, so lamps, windows and flames, which are set
+// for the night, keep their own brightness and come out of the dusk as they would.
+function light() {
+  const el = ATMO.sunEl, mu = Math.sin(el * D2R), h = ATMO.eye, b = CLEAR_HAZE, K = ATMO.clear;
+  sunlight(h, mu, b, L_.sun); sunlight(0, mu, b, L_.low); skylight(h, 1, 0, mu, b, L_.zen, 16);
+  const dip = -Math.sqrt(2 * h / 6371000), low = Math.sin(2 * D2R + dip); L_.hor[0] = L_.hor[1] = L_.hor[2] = 0;
+  for (let i = 0; i < 3; i++) { skylight(h, low, (0.7 + 0.85 * i), mu, b, L_.q, 20); for (let c = 0; c < 3; c++) L_.hor[c] += L_.q[c] / 3; }
+  // the same two for the clouds, from about their height: what a high aircraft sees of the sky is not what lights the clouds far below it
+  const hc = Math.min(h, 1800); skylight(hc, 1, 0, mu, b, L_.zenC, 16); L_.horC[0] = L_.horC[1] = L_.horC[2] = 0;
+  for (let i = 0; i < 3; i++) { skylight(hc, 0.14, (0.7 + 0.85 * i), mu, b, L_.q, 16); for (let c = 0; c < 3; c++) L_.horC[c] += L_.q[c] / 3; }
+  const sky = 0.62 * lum3(L_.zen) + 0.38 * lum3(L_.hor), flat = lum3(L_.sun) * Math.max(mu, 0) + Math.PI * sky;       // what level ground gets
+  const seen = 0.30 * lum3(L_.hor) + 0.15 * lum3(L_.zen) + 0.077 / Math.PI * (lum3(L_.sun) * (0.25 + 0.75 * Math.max(mu, 0)) + Math.PI * sky);
+  const open = Math.min(1.42 * Math.pow(0.056 / Math.max(seen, 1e-7), 0.88), 420) * (1 - 0.3 * ramp(2, -5, el)), n = ramp(-1, -11, el);
+  // the camera's colour balance follows the light, but less than half of the way: evening stays warm and dusk blue, neither all over
+  const G = L_.g; for (let c = 0; c < 3; c++) G[c] = L_.sun[c] * Math.max(mu, 0.12) + Math.PI * (0.62 * L_.zen[c] + 0.38 * L_.hor[c]) + 1e-7;
+  const gl = lum3(G); for (let c = 0; c < 3; c++) G[c] = SUN * open * Math.pow(gl / G[c], 0.42);
+  const gw = lum3(G) / (SUN * open); for (let c = 0; c < 3; c++) G[c] /= gw;
+  U.uGain.value.setRGB(G[0], G[1], G[2]);
+  U.uNightZ.value.setRGB(NIGHT_Z[0] * n, NIGHT_Z[1] * n, NIGHT_Z[2] * n); U.uNightH.value.setRGB(NIGHT_H[0] * n, NIGHT_H[1] * n, NIGHT_H[2] * n);
+  K.zen.setRGB(...L_.zen.map((v, c) => v * G[c] + NIGHT_Z[c] * n)); K.hor.setRGB(...L_.hor.map((v, c) => v * G[c] + NIGHT_H[c] * n));
+  K.zenC.setRGB(...L_.zenC.map((v, c) => v * G[c] + NIGHT_Z[c] * n)); K.horC.setRGB(...L_.horC.map((v, c) => v * G[c] + NIGHT_H[c] * n));
+  const sr = L_.sun[0] * G[0], sg = L_.sun[1] * G[1], sb = L_.sun[2] * G[2], m = Math.max(sr, sg, sb, 1e-9);
+  K.sun.setRGB(sr / m, sg / m, sb / m); K.light = ATMO.sunLight = m < 6e-3 ? 0 : m / SUN; K.haze = b;
+  K.all = flat * SUN * open / Math.PI;
+  // the ground far below a high aircraft gets a lower, redder sun than the aircraft does
+  U.uSunLow.value.set(...L_.sun.map((v, c) => v > 1e-5 ? Math.min(L_.low[c] / v, 1) : 1), 1 / Math.max(h, 400));
+  U.uZenith.value.copy(K.zen); U.uHorizon.value.copy(K.hor); U.uSunCol.value.copy(K.sun); U.uHaze.value = b;
+}
+// The sun as something at height h gets it, in the camera's present opening: its strength (the midday sun's is 1) and, in
+// `col`, its colour. Clouds are lit after the sun has set on the ground, and those far below a high aircraft before it rises on them.
+export function sunOver(h, col) {
+  const g = U.uGain.value, q = sunlight(Math.max(h, 0), Math.sin(ATMO.sunEl * D2R), CLEAR_HAZE, L_.q), r = q[0] * g.r, y = q[1] * g.g, b = q[2] * g.b, m = Math.max(r, y, b, 1e-9);
+  col.setRGB(r / m, y / m, b / m); return m < 6e-3 ? 0 : m / SUN;
+}
+// The camera has climbed or gone down: true when the light was worked out afresh for its height.
+export function relight(h) {
+  h = Math.max(h, 2);
+  if (Math.abs(h - ATMO.eye) < Math.max(120, 0.06 * ATMO.eye)) return false;
+  const z = U.uZenith.value.clone(), o = U.uHorizon.value.clone(), b = U.uHaze.value;
+  ATMO.eye = h; light();
+  U.uZenith.value.copy(z); U.uHorizon.value.copy(o); U.uHaze.value = b;        // (the weather puts the new ones in, through its own cloud and haze)
+  return true;
+}
 
 export function setTime(hour, dayOfYear = ATMO.dayOfYear) {
   ATMO.hour = hour; ATMO.dayOfYear = dayOfYear;
@@ -86,19 +129,7 @@ export function setTime(hour, dayOfYear = ATMO.dayOfYear) {
   ATMO.sunDir.set(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize();
   const eg = el * D2R;
   U.uSunDir.value.set(Math.cos(eg) * Math.sin(a), Math.sin(eg), -Math.cos(eg) * Math.cos(a)).normalize();
-  let i = 0;
-  while (i < KEYS.length - 2 && el > KEYS[i + 1].el) i++;
-  const k0 = KEYS[i], k1 = KEYS[i + 1];
-  let t = THREE.MathUtils.clamp((el - k0.el) / (k1.el - k0.el), 0, 1);
-  t = t * t * (3 - 2 * t);
-  const mix3 = (p, q) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t), lerp(p[2], q[2], t)];
-  U.uZenith.value.setRGB(...mix3(k0.zen, k1.zen));
-  U.uHorizon.value.setRGB(...mix3(k0.hor, k1.hor));
-  U.uSunCol.value.setRGB(...mix3(k0.sun, k1.sun));
-  U.uHaze.value = 0.55e-4 * lerp(k0.haze, k1.haze, t);
-  ATMO.sunLight = lerp(k0.light, k1.light, t);
-  ATMO.clear.zen.copy(U.uZenith.value); ATMO.clear.hor.copy(U.uHorizon.value); ATMO.clear.sun.copy(U.uSunCol.value);
-  ATMO.clear.haze = U.uHaze.value; ATMO.clear.light = ATMO.sunLight;
+  light();
   ATMO.night = THREE.MathUtils.clamp((2 - el) / 9, 0, 1);       // lights come on from just before sunset to -7 deg
   U.uNight.value = ATMO.night;
   // The night has a moon. Not the real one (which is down half the time, and then a night flight is a black
@@ -125,6 +156,7 @@ uniform vec2 uCloudInv, uShadeFar;
 uniform vec3 uCloudShA, uFog, uEnvCloud;
 uniform vec4 uCloudShB;
 uniform float uCloudOn, uShadeOn, uCamAlt, uGrey, uEnvSky, uFlash, uWet, uSnow, uSea;
+${AIR_GLSL}
 float apHash( vec2 p ) { p = fract( p * vec2( 0.1031, 0.1030 ) ); p += dot( p, p.yx + 33.33 ); return fract( ( p.x + p.y ) * p.x ); }
 float apHash3( vec3 p ) { p = fract( p * 0.1031 ); p += dot( p, p.zyx + 31.32 ); return fract( ( p.x + p.y ) * p.z ); }
 float apNoise( vec2 x ) {
@@ -136,33 +168,17 @@ float apFbm( vec2 p ) {
   for ( int i = 0; i < 4; i ++ ) { s += a * apNoise( p ); p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p + 7.3; a *= 0.5; }
   return s;
 }
-// At stratospheric heights the horizon dips below the local tangent.
-// Use the same limb for empty sky and for the far side of the terrain so
-// a change in streaming range cannot expose the edge of a distant tile.
-float apHigh( ) { return smoothstep(5100.,24800.,uCamAlt); }
-float apLimb( vec3 d ) {
-  vec3 up=normalize(cameraPosition+vec3(0.,6371000.,0.));
-  return dot(d,up)+sqrt(max(0.,uCamAlt)*.00000031392246);
-}
-vec3 apStratosphere( vec3 ray, float limb ) {
-  float h=max(limb,0.);
-  float thin=exp(-13.8*h);
-  float viewSun=max(0.,dot(ray,uSunDir));
-  float grazing=(.78+.21*viewSun*viewSun);
-  vec3 blue=uZenith*vec3(.044,.065,.086)*grazing;
-  vec3 band=uZenith*vec3(.579,.874,1.05)*exp(-7.45*h)*grazing;
-  vec3 dust=uHorizon*(.66+.18*pow(viewSun,4.))*exp(-32.*h);
-  vec3 nearSide=mix(uHorizon*vec3(.30,.39,.53),uHorizon*vec3(.45,.68,.95),smoothstep(-.10,.0,limb));
-  vec3 atmosphere=mix(nearSide,blue+band+dust,smoothstep(-.049,.016,limb));
-  return atmosphere+.132*uSunCol*pow(viewSun,15.)*(.22+.56*thin);
-}
+// The sky in a direction: the air's own light (air.js); under a closed sky, the grey of the cloud; at night, its own glow.
+// AIR_NEAR is for what is only ever seen close to (the aircraft): no picture to read, for want of room among its own.
 vec3 apSky( vec3 d ) {
-  float h = max( d.y, 0.0 );
-  float t = pow( 1.0 - h, 4.5 );
-  vec3 col = mix( uZenith, uHorizon, t );
-  float mu = max( dot( d, uSunDir ), 0.0 );
-  col += uSunCol * ( 0.07 * pow( mu, 8.0 ) + 0.45 * pow( mu, 64.0 ) ) * ( 0.35 + 0.65 * t ) * ( 1.0 - uGrey );      // no glow round a sun that is behind cloud
-  return col;
+  float h = max( d.y, 0.0 ), t = pow( 1.0 - h, 4.5 );
+  #ifdef AIR_NEAR
+  return mix( uZenith, uHorizon, t );
+  #else
+  vec3 col = airSky( d );
+  if ( uGrey > 0.0 ) col = mix( col, uOver * mix( vec3( 0.72, 0.75, 0.82 ), vec3( 0.93, 0.97, 1.03 ), t ), uGrey );
+  return col + mix( uNightZ, uNightH, t );
+  #endif
 }
 // height above the sea of a point in the scene: the scene is a flat sheet touching the Earth at Tokyo Station,
 // and the Earth falls away under it by the distance squared over twice its radius
@@ -193,31 +209,42 @@ vec3 apClouded( vec3 col, float dist ) {
   float Tf = exp( - min( tauT, g * ( dist - zA ) / max( zM - zA, 1.0 ) ) );
   return col * Tf + c.rgb * ( ( 1.0 - Tf ) / max( 1.0 - T, 1e-4 ) );
 }
-// aerial perspective: haze thins with height, takes the colour of the sky near the horizon in that direction;
-// fog and falling rain are a second, shallower layer; then the clouds
+// aerial perspective: gas and haze between here and there stop some of its light, blue more than red, and send light of
+// their own (air.js); fog and falling rain are another, shallower layer; then the clouds
 vec3 apHazed( vec3 col, vec3 wp ) {
   vec3 ray = wp - cameraPosition;
   float dist = length( ray );
   ray /= max( dist, 1e-3 );
   col *= 1.0 + uFlash;
   float a1 = apAlt( wp );
-  float od = apLayer( uHaze, uHazeH, dist, a1 ) + apLayer( uFog.x, uFog.y, dist, a1 );
-  float f = 1.0 - exp( - od );
-  vec3 air = apSky( normalize( vec3( ray.x, abs( ray.y ) * 0.3 + 0.02, ray.z ) ) );
-  vec3 regular=mix(col,air*.92,f);
-  if(uCamAlt>5100.){
-    float limb=apLimb(ray),h=apHigh();
-    float taper=smoothstep(32000.,133000.,dist);
-    vec3 lower=apStratosphere(ray,limb);
-    // Blue scatter through the air column, strongest near the horizon.
-    float path=1.-exp(-1.24e-5*dist);
-    vec3 ground=mix(col,lower,clamp(.62*path+.061,0.,1.));
-    float meet=max(taper,smoothstep(-.181,-.006,limb));
-    vec3 high=mix(mix(ground,regular,.17),lower,meet);
-    regular=mix(regular,high,h*smoothstep(5.,8300.,dist));
-  }
-  return apClouded(regular,dist);
+  #ifdef AIR_NEAR
+  col = mix( uHorizon * 0.92, col, exp( - apLayer( uHaze, uHazeH, dist, a1 ) ) );
+  #else
+  // far off, the last squares of ground give way to the plain ground the sky dome has under its horizon
+  float far = uCamAlt > 4000.0 ? smoothstep( 90000.0, 170000.0, dist ) : 0.0;
+  vec2 longer; vec3 air = airFront( ray, dist, longer );
+  float sp = abs( a1 - uCamAlt ), lo = min( a1, uCamAlt ), gas = sp > 8.0 ? 8000.0 * exp( - lo / 8000.0 ) * ( 1.0 - exp( - sp / 8000.0 ) ) / sp : exp( - lo / 8000.0 );
+  vec3 T = exp( - AIR_BR * ( gas * dist * longer.x ) - AIR_HUE * ( apLayer( uHaze, uHazeH, dist, a1 ) * longer.y ) );
+  col = mix( mix( air, uOver * vec3( 0.93, 0.97, 1.03 ), uGrey ) + uNightH, col, T );
+  if ( far > 0.0 ) col = mix( col, apSky( ray ), far );
+  #endif
+  if ( uFog.x > 0.0 ) col = mix( uHorizon * 0.95, col, exp( - apLayer( uFog.x, uFog.y, dist, a1 ) ) );
+  return apClouded( col, dist );
 }
+// The page's tone curve (three.js, Neutral) takes 0.04 off every colour, for the gloss a picture of goods on white has.
+// Out of doors that turns a wood in daylight black. This gives most of it back (uToe) before the curve is put on;
+// nothing changes where uToe is nil: indoors, on the globe, and at night.
+vec3 apFilm( vec3 c ) {
+  #ifdef TONE_MAPPING
+  if ( uToe > 0.0 ) {
+    float x = min( c.r, min( c.g, c.b ) ) * toneMappingExposure, off = x < 0.08 ? x - 6.25 * x * x : 0.04, t = max( x - ( 1.0 - uToe ) * off, 0.0 );
+    c += ( ( t < 0.04 ? sqrt( t * 0.16 ) : t + 0.04 ) - x ) / toneMappingExposure;
+  }
+  #endif
+  return c;
+}
+// the sun's strength at a height, over that at the camera: low down it has come through more air
+vec3 apSunAt( vec3 wp ) { return mix( uSunLow.rgb, vec3( 1.0 ), clamp( max( wp.y, 0.0 ) * uSunLow.w, 0.0, 1.0 ) ); }
 // how much of the sun reaches a point through the clouds above it
 float apCloudShade( vec3 wp ) {
   if ( uShadeOn < 0.5 || uSunDir.y < 0.02 ) return 1.0;
@@ -238,7 +265,7 @@ float apCloudShade( vec3 wp ) {
 export const WEATHERED = /* glsl */`
     if ( uWet + uSnow > 0.001 ) {
       float wUp = clamp( vWn.y, 0.0, 1.0 );
-      float wWet = uWet * ( 0.35 + 0.65 * wUp ) * WX_DRY;
+      float wWet = uWet * ( 0.35 + 0.65 * wUp ) * WX_DRY * WX_SOAK;
       diffuseColor.rgb *= 1.0 - 0.27 * wWet;
       float wPud = smoothstep( 0.42, 0.74, apNoise( vWp.xz * 0.21 ) * 0.6 + apNoise( vWp.xz * 0.9 ) * 0.4 );
       roughnessFactor = mix( roughnessFactor, mix( 0.40, 0.07, wPud * wUp ), wWet * 0.88 );
@@ -246,6 +273,7 @@ export const WEATHERED = /* glsl */`
       diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.80, 0.83, 0.88 ) * ( 0.94 + 0.06 * apNoise( vWp.xz * 1.7 ) ), wSn * WX_SNOW );
       roughnessFactor = mix( roughnessFactor, 0.86, wSn );
     }`;
+const NEAR = /^(jet-|hg-|pilot)/;            // seen from close to only (apSky, apHazed)
 const INDOORS = /^(jet-|hg-|pilot)/;         // the aircraft's own surfaces and the hangar's are not rained on
 
 /* ------------------------------------------------------------------ material patch */
@@ -262,15 +290,16 @@ export function patch(material, key, parts = {}, extraUniforms = {}) {
         vWn = normalize( mat3( modelMatrix ) * objectNormal );
         ${parts.vert || ''}`);
     let fs = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n#define AP_PATCHED\nvarying vec3 vWp;\nvarying vec3 vWn;\n${ATMO_GLSL}\n${parts.fragPars || ''}`)
+      .replace('#include <common>', `#include <common>\n#define AP_PATCHED\n${NEAR.test(key) ? '#define AIR_NEAR\n' : ''}varying vec3 vWp;\nvarying vec3 vWn;\n${ATMO_GLSL}\n${parts.fragPars || ''}`)
       .replace('#include <tonemapping_fragment>', `${parts.final || ''}
         if ( uBake < 0.5 ) gl_FragColor.rgb = apHazed( gl_FragColor.rgb, vWp );
+        gl_FragColor.rgb = apFilm( gl_FragColor.rgb );
         #include <tonemapping_fragment>`);
     const after = (chunk, code) => { if (code) fs = fs.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`); };
     if (parts.map) fs = fs.replace('#include <map_fragment>', `${parts.map}\n${parts.color || ''}`);       // replaces the stock texture lookup
     else after('map_fragment', parts.color);
     // the weather on it, unless it is indoors; `wet` and `snowed` are GLSL for how much of each this surface takes (the ground: none on water)
-    const weathered = INDOORS.test(key) ? '' : WEATHERED.replaceAll('WX_DRY', parts.wet || '1.0').replaceAll('WX_SNOW', parts.snowed || '1.0');
+    const weathered = INDOORS.test(key) ? '' : WEATHERED.replaceAll('WX_DRY', parts.wet || '1.0').replaceAll('WX_SOAK', parts.soak || '1.0').replaceAll('WX_SNOW', parts.snowed || '1.0');
     after('roughnessmap_fragment', (parts.rough || '') + weathered);
     after('normal_fragment_maps', parts.normal);
     after('emissivemap_fragment', parts.emissive);
@@ -318,7 +347,7 @@ export function installCascades() {
 	csmShadow = ( directLight.visible && receiveShadow ) ? csmShadow : 1.0;
 	directLight.color *= csmShadow;
 	#ifdef AP_PATCHED
-	directLight.color *= apCloudShade( vWp );
+	directLight.color *= apCloudShade( vWp ) * apSunAt( vWp );
 	#endif
 	RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 #endif`);
@@ -423,7 +452,7 @@ export class SunShadows {
       if (moon) l.color.setRGB(0.56, 0.70, 1.0); else l.color.setRGB(c.r / m, c.g / m, c.b / m);
       // Every texture here is a photograph of an already sunlit surface, so the sun is kept modest:
       // at full strength roads and roofs come out twice as bright as they were photographed.
-      l.intensity = i === 0 ? 3.3 * ATMO.sunLight + MOONLIGHT * ATMO.moon : 0;
+      l.intensity = i === 0 ? SUN * ATMO.sunLight + MOONLIGHT * ATMO.moon : 0;
     });
     // With no direct light there is nothing to shade. The lights go on casting all the same (see setOn): when they
     // stopped as the sun went down, the number of shadow maps changed, every lit shader was rebuilt in one frame
@@ -436,6 +465,13 @@ export class SunShadows {
     }
     this.lit = lit; this._sd.copy(d); this.turn.fill(false);
     this.keys.fill('');
+  }
+
+  // the light's colour and strength alone (the camera has climbed): nothing is drawn again
+  tint() {
+    const c = U.uSunCol.value, m = Math.max(c.r, c.g, c.b, 1e-3), l = this.all[0]; if (!l) return;
+    if (ATMO.moon > 0 && ATMO.sunLight < 1e-3) l.color.setRGB(0.56, 0.70, 1.0); else l.color.setRGB(c.r / m, c.g / m, c.b / m);
+    l.intensity = SUN * ATMO.sunLight + MOONLIGHT * ATMO.moon;
   }
 
   // call when casters appear / disappear; cascades then re-render, the far ones less often
@@ -476,10 +512,18 @@ export class SunShadows {
 }
 
 /* ------------------------------------------------------------------ sky dome */
+const SUNE = { value: 1 };
+let AIRP = null;
+// The air's picture for this frame, drawn only when the sun, the height or the haze has moved (air.js). Before anything that reads it.
+export function drawAir(renderer, light = false) {
+  if (!AIRP) AIRP = new Air(renderer, { steps: light ? 16 : 28 });
+  SUNE.value = ATMO.sunLight;
+  return AIRP.update(U.uCamAlt.value, Math.sin(ATMO.sunEl * D2R), U.uHaze.value, U.uLift.value, U.uHazeH.value, U.uSunDir.value, light ? 6 : 1);
+}
 export function makeSky() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { ...U, uSunDisc: { value: 1 } },
+    uniforms: { ...U, uSunDisc: { value: 1 }, uSunE: SUNE },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() {
@@ -490,29 +534,27 @@ export function makeSky() {
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vDir;
-      uniform float uSunDisc;
+      uniform float uSunDisc, uSunE;
       ${ATMO_GLSL}
       void main() {
         vec3 d = normalize( vDir );
         vec3 col = apSky( d );
-        if(uCamAlt>5100.)col=mix(col,apStratosphere(d,apLimb(d)),apHigh());
-        float mu = dot( d, uSunDir );
         float day = 1.0 - uNight;
-        // sun disc and stars
-        col += uSunDisc * uSunCol * ( 60.0 * smoothstep( 0.99990, 0.99996, mu ) + 1.2 * pow( max( mu, 0.0 ), 1200.0 ) );
+        // the sun: a disc half a degree wide, and the little light a clean lens spreads round it
+        float sa = dot( d, uSunDir ) > 0.0 ? length( cross( d, uSunDir ) ) : 1.0, sUp = smoothstep( - 0.0065, 0.0025, d.y + sqrt( max( uCamAlt, 0.0 ) * 3.1392e-7 ) );
+        col += uSunDisc * uSunCol * uSunE * ( 60.0 * smoothstep( 0.0056, 0.0044, sa ) * sUp + 0.55 * exp( - sa * 130.0 ) + 0.05 * exp( - sa * 22.0 ) );
         float mm = dot( d, uMoon.xyz );
         col += uSunDisc * uMoon.w * vec3( 0.80, 0.86, 1.0 ) * ( 2.6 * smoothstep( 0.999962, 0.999982, mm ) + 0.07 * pow( max( mm, 0.0 ), 1600.0 ) + 0.014 * pow( max( mm, 0.0 ), 60.0 ) );
         vec3 sd = d * 420.0; vec3 cell = floor( sd );
         float st = step( 0.9965, apHash3( cell ) ) * smoothstep( 0.45, 0.0, length( fract( sd ) - 0.5 ) );
         col += vec3( 0.9, 0.95, 1.0 ) * st * 0.5 * smoothstep( 0.6, 1.0, uNight ) * smoothstep( 0.0, 0.25, d.y );
-        col = mix( col, uHorizon * 0.5, (1.-apHigh())*(1.-smoothstep(-.25,0.,d.y)) );
-        if ( uEnvSky > 0.5 ) {
+                if ( uEnvSky > 0.5 ) {
           // The reflection map has no picture of the clouds to read, so they are painted on it flat: enough for the
           // light they send down and for what polished metal mirrors.
           if ( d.y > 0.012 ) {
             vec3 sunC = uSunCol * ( 1.0 * day * ( 1.0 - uGrey ) + 0.08 ) + uHorizon * 0.45;
             vec3 base = uZenith * 0.5 + uHorizon * 0.42;
-            float fade = smoothstep( 0.012, 0.16, d.y )*(1.-apHigh());
+            float fade = smoothstep( 0.012, 0.16, d.y ) * ( 1.0 - smoothstep( 5100.0, 24800.0, uCamAlt ) );
             vec2 q = d.xz * ( 9000.0 / d.y );
             float ci = smoothstep( 1.0 - 0.6 * uEnvCloud.z, 1.25 - 0.6 * uEnvCloud.z, apFbm( q / vec2( 6200.0, 17000.0 ) + 4.0 ) + 0.25 ) * 0.5;
             col = mix( col, mix( uHorizon, sunC, 0.7 ), ci * fade );
@@ -527,7 +569,7 @@ export function makeSky() {
           vec4 c = texture2D( tCloud, gl_FragCoord.xy * uCloudInv );
           col = col * c.a + c.rgb;
         }
-        gl_FragColor = vec4( col, 1.0 );
+        gl_FragColor = vec4( uEnvSky > 0.5 ? col : apFilm( col ), 1.0 );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -550,7 +592,7 @@ export function makeEnvironment(renderer, sky, prev) {
     // the uniform dictionary also tried to clone live render-target textures.
     const {vertexShader,fragmentShader,side,depthTest,depthWrite}=sky.material;
     const s2 = new THREE.Mesh(sky.geometry,new THREE.ShaderMaterial({
-      vertexShader,fragmentShader,side,depthTest,depthWrite,fog:false,uniforms:{...U}
+      vertexShader,fragmentShader,side,depthTest,depthWrite,fog:false,uniforms:{...U,uSunE:SUNE}
     }));
     s2.material.uniforms.uSunDisc = { value: 0 };
     s2.material.uniforms.uEnvSky = { value: 1 }; s2.material.uniforms.uCloudOn = { value: 0 };
@@ -562,8 +604,10 @@ export function makeEnvironment(renderer, sky, prev) {
     ENV = { renderer, sky, pm, sc, g };
   }
   // the lower half is the city itself: sunlit streets and roofs by day, a dim warm glow at night
-  const h = U.uHorizon.value, z = U.uZenith.value, day = ATMO.sunLight;
-  const floor = new THREE.Color(0.05 * (h.r + z.r) + 0.24 * day + 0.012, 0.05 * (h.g + z.g) + 0.23 * day + 0.009, 0.05 * (h.b + z.b) + 0.21 * day + 0.006);
+  // (what level ground sends back: a sixth of the light it gets, a little warm; under closed cloud, of the cloud's light)
+  const h = U.uHorizon.value, z = U.uZenith.value, c = U.uSunCol.value, sun = SUN / Math.PI * ATMO.sunLight * Math.max(Math.sin(ATMO.sunEl * D2R), 0) * (1 - U.uGrey.value);
+  const f = (sk, k, s, n) => k * (sun * s + sk) + n;
+  const floor = new THREE.Color(f(0.4 * h.r + 0.6 * z.r, 0.17, c.r, 0.012), f(0.4 * h.g + 0.6 * z.g, 0.165, c.g, 0.009), f(0.4 * h.b + 0.6 * z.b, 0.145, c.b, 0.006));
   ENV.g.material.color.copy(floor);
   const rt = ENV.pm.fromScene(ENV.sc, 0, 1, 2000);
   if (prev) prev.dispose();

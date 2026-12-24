@@ -79,14 +79,16 @@ function glove(b,g,p,s){
   }
   b.bead(g,'lining',[p[0]-.021,p[1]-.04*s,p[2]+.011],.017,[1.937,.884,1]);
 }
-export function crew(b,parent,rear){
+export function* crew(b,parent,rear){
   fittings(b);
   const body=group(parent,'Crew in full pressure assembly');
   const g=group(body,'Sitting pressure suit'),limbs=group(body,'Pilot sleeves'),arms=[];
-  const head=helmet(b,g,rear),hoses=sides.map(s=>breathingHose(b,g,head,s));
-  tunic(b,g);
+  const head=helmet(b,g,rear);yield;
+  const hoses=sides.map(s=>breathingHose(b,g,head,s));yield;
+  tunic(b,g);yield;
   retainer(b,g);
   for(const s of sides){
+    yield;
     const Y=.112*s;
     if(!rear)arms.push(pilotArm(b,limbs,s,sleeve));
     else{

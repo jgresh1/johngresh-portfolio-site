@@ -171,7 +171,7 @@ export function livePanel(model,ad,flight=false,mats=null,lite=false){
     bogie.add(wheel);wheel.position.copy(model.parts.wheel_N.at).sub(bogie.position);
     const metal=(x,y,z)=>x>1.68&&x<1.98&&z<.273&&abs(y)<.11?bogie:false;
     partition(model.model,{AD1Steel:metal});
-    drives.push(p=>{bogie.rotation.z=-PI/9*p.air.yaw});
+    drives.push(p=>{bogie.rotation.z=-(p.air.steer??PI/9*p.air.yaw)});
   }
   function batAt(f,u,v,id,zone='panel'){
     const p=group(f.g,id,u,v,.0048);

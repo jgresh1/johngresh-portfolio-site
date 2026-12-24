@@ -39,7 +39,7 @@ export function levers(b){
     const normal=top?[0,0,1]:[1,0,0];
     b.cover(g,'joint',location(0,0,-.00376),ext(.0059,w+.0011,h+.0013),.00197);
     b.cover(g,key,location(0,0,-.0025),ext(.0068,w,h),.00191);
-    if(!b.flight)for(const s of sides){
+    if(!b.flight||b.desk)for(const s of sides){
       wear(g,location(0,s*(h*.5-.009),.000975),w-.006,.013,top,s>0?0:PI);
       wear(g,location(s*(w*.5-.009),0,.000975),h-.005,.013,top,-s*PI*.5);
       for(const d of sides){
@@ -65,7 +65,7 @@ export function levers(b){
       b.rod(g,'seal',at(.0005),at(.003*q),r*1.216,r*1.222,14);
       b.rod(g,'steel',at(.003*q),at(.006*q),r*1.117,r*1.112,f?16:6);
       b.rod(g,'machined',at(.006*q),at(.008*q),r*.831,r*.801,16);
-      if(b.micro&&!f){
+      if((b.micro||b.desk)&&!f){
         b.rod(g,'fastCap',at(.0074*q),at(.00792*q),r*.814,r*.843,16);
         b.rod(g,'seal',at(.0078*q),at(.0081*q),r*.705,r*.641,17);
         b.rod(g,'titanium',at(.0057*q),at(.0061*q),r*.952,r*.942,18);
@@ -82,7 +82,7 @@ export function levers(b){
       b.rod(knob,'mag',dir(.021*q),dir(.0219*q),r*.807,r*.804,21);
       b.rod(knob,'black',dir(.0219*q),dir(.0227*q),r*.71,r*.685,21);
       b.join(knob,'cream',dir(.023*q,0),dir(.023*q,r*.84),.002,.001);
-      if(!b.flight)circular(b.lite?10:18,a=>{
+      if(!b.flight||b.desk)circular(b.lite?10:18,a=>{
         const path=l=>dir(l,q*cap*.978*sin(a),q*cap*.978*cos(a));
         b.rod(knob,'rubber',path(.002),path(.018*q),.0011,.0011,5);
       });
@@ -126,10 +126,11 @@ export function levers(b){
       }
     }
     if(label){
-      const dy=f?.029*q:kind==='press'?.0187*q:.0248*q;
+      // (on a flat console the pilot looks down from behind: a lever that is on would lean over a name beyond it)
+      const dy=(top?-1:1)*(f?.029*q:kind==='press'?.0187*q:.0248*q);
       word(g,label,at(.0018,dy),Math.min((f?.05:.038)*q,(label.length+1)*.0064*q),.0088*q,top,alertKey(key)?'#f0ba93':bone);
     }
-    if(!b.flight&&kind==='switch'&&top){
+    if((!b.flight||b.desk)&&kind==='switch'&&top){
       for(const d of sides)b.join(g,'cream',at(.00135,d*r*1.25,r*1.031),at(.00135,d*r*1.25,r*1.39),.001,.0003);
       b.rod(g,'seal',at(.008*q),at(.009*q),r*.626,r*.573,13);
     }
@@ -140,7 +141,7 @@ export function levers(b){
     b.rod(g,'seal',[.001,y,z],[.007,y,z],r*1.37,r*1.31,22);
     b.rod(g,'mag',[.006,y,z],[.01,y,z],r*1.23,r*1.161,17);
     b.bead(n,lampsM[tint][0],[.001,0,0],r,[.715,1,1]);
-    if(b.micro){
+    if(b.micro||b.desk){
       b.rod(g,'joint',[.00982,y,z],[.01073,y,z],r*1.179,r*1.129,24);
       b.rod(g,'fastCap',[.01065,y,z],[.01117,y,z],r*1.17,r*1.11,24);
       b.rod(g,'seal',[.01113,y,z],[.01142,y,z],r*1.078,r*1.063,24);
@@ -207,7 +208,7 @@ export function levers(b){
       const origin=plate(lib,true,[x,0,.001],W-.009,w-.006,title);
       const space=(w-.023)/rows.length;
       for(const [i,values]of rows.entries()){
-        const y=(w-.023)*.5-(i+.5)*space-.018;
+        const y=(w-.023)*.5-(i+.5)*space-.003;
         for(const [j,item]of values.entries()){
           if(!item)continue;
           const [key,label]=item.split(':');
@@ -306,13 +307,13 @@ export function levers(b){
       }
       lamp(g,'emerald','RDY',-.177,.805,p=>p.refuel>.988,.008,-1);
       lamp(g,'ruby','OXY',-.094,.81,p=>!p.sw.oxygen||p.oxygen<=0,.0078,-1);
-      lamp(g,'gold','A/B',.071,.505,p=>p.engines.some(e=>e.ab>.02),.008,-1);
+      lamp(g,'gold','A/B',.071,.505,p=>p.engines.some(e=>e.ab>.02),.008,-1.5);
       plate(g,false,[0,.39,.362],.06,.191,'TRANS');
       for(const [i,[key,label]]of [['forward','FWD'],['balance','AUTO'],['aft','AFT']].entries()){
         add(g,key,label,[.002,.396,.398-.049*i],false,'panel','switch',.85);
       }
       add(g,'gauge','TANK',[.002,.341,.319],false,'panel','dial',.89);
-      add(g,'door','REFUEL',[.002,-.207,.796],false,'panel','switch',.772);
+      add(g,'door','REFUEL',[.002,-.207,.771],false,'panel','switch',.772);
       add(g,'brake','BRAKES',[.002,-.24,.332],false,'panel','press',.844);
       plate(g,false,[.001,-.129,.387],.165,.121,'STABILITY');
       for(const [i,[key,label]]of [['roll','ROLL'],['pitch','PITCH'],['yaw','YAW']].entries()){

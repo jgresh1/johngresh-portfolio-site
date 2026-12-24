@@ -38,6 +38,8 @@ function globe(b){
   print.emissiveMap=print.map;
   print.emissive.setHex(0xffefd9);print.emissiveIntensity=.12;
   print.roughness=.47;print.metalness=.124;
+  // by day the pale half was as bright as the clouds outside
+  if(b.desk){print.color.setScalar(.62);print.emissive.multiplyScalar(.55)}
   return print;
 }
 function dialKnob(b,g,tiles,key,label,x,y,z,r,metal='blackPaint'){
@@ -113,7 +115,7 @@ function flightDirector(b,g,y,z,r,small,pilot,kit){
   return (p,k)=>{
     const powered=p.powered;
     flag.visible=!powered;paint.emissiveIntensity=.138+.46*k;
-    arm.rotation.x=bank.rotation.x=-p.air.bank;
+    arm.rotation.x=bank.rotation.x=p.air.bank;
     arm.rotation.y=p.air.theta+(p.sw[key]-.5)*20*D;
     knob.rotation.x=(p.sw[key]-.5)*-PI*1.92;
   };
@@ -144,7 +146,7 @@ function courseDisplay(b,g,y,z,r,pilot,kit){
   R('inspection',[[.158,0],[.158,.57]]);
   const card=group(g,'Compass card',...pos(0,0,0));
   const tile=scales.tile('card',c=>{
-    sphere(c,212,'#242321');
+    sphere(c,212,b.desk?'#302f2e':'#242321');
     for(let j=0;j<72;j++){
       const q=TAU*j/72,N=j%6===0;
       azimuth(c,q,192,N?169:j%2?183:178,bone,N?4.1:j%2?2.76:3.23);

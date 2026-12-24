@@ -17,10 +17,10 @@ export const toeY=2.474,frontX=10.43,mainX=22.644;
 function rubber(b,g,r,main){
   const w=section[+main];
   const tread=b.flight?(main?'tire':'rubber'):main?'mainTyre':'noseTyre';
-  b.lathe(g,tread,casing(r,w),b.flight?38:b.lite?68:113);
+  b.lathe(g,tread,casing(r,w),b.flight?38:b.near?116:b.lite?68:113);
   if(!b.flight)for(const s of sides){
     for(const [z,d]of [[.681,.984],[.861,.97],[.91,.927]]){
-      b.torus(g,main?'tire':'rubber',s*w*d,r*z,.00166,b.lite?57:97,6);
+      b.torus(g,main?'tire':'rubber',s*w*d,r*z,.00166,b.near?115:b.lite?57:97,6);
     }
     const mark=(material,q,width)=>b.grid(g,material,6,2,(u,v)=>{
       const z=.716+u*.115;
@@ -33,7 +33,7 @@ function rubber(b,g,r,main){
 // web and rear of the aperture form one casting. A stationary brake
 // stack can be seen between the ribs while the wheel changes angle.
 function ventilated(b,g,s,r,h,metal,main){
-  const n=b.lite?12:24,facets=n*3; // four exact quarter corners per hole
+  const n=b.lite?12:24,facets=n*(b.near?6:3); // four exact quarter corners per hole
   const q=(a,w,t)=>around(s*h*w,r*t,a);
   const ax=t=>.902-.311*Math.pow(clamp((t-.24)/.214),1.42);
   b.lathe(g,metal,[[.131,.093],[.716,.128],[.931,.191],[.916,.224],[.902,.24]].map(([x,y])=>[x*h*s,y*r]),facets);
@@ -164,7 +164,7 @@ function bayWall(b,g,s,main){
     b.wire(g,'steel',sample(16,v=>pt(mix(a,x,u),v,main?.981:1)),main?.016:.0115);
   }
 }
-export function landing(b,root){
+export function* landing(b,root){
   b.wheelTypes=new Map();
   b.m.tyreInk=ink('Tyre rating',1024,192,c=>{
     c.fillStyle='#262623';c.font='bold 60px Arial';c.textAlign='center';
@@ -184,18 +184,18 @@ export function landing(b,root){
     const H=z-ground-tyreR[+main];
     const leg=group(pivot,'Suspension');
     const steer=main?null:group(leg,'Steering post');
-    oleo(b,leg,main,H,steer);
+    oleo(b,leg,main,H,steer);yield;
     const kit=wheelset(b,pivot,s,main);
-    kit.wheels.position.z=-H;
+    kit.wheels.position.z=-H;yield;
     const doors=[];
     for(const d of main?[s]:sides){
-      doors.push(...wellDoors(b,bay,d,main));
+      doors.push(...wellDoors(b,bay,d,main));yield;
       if(!b.flight)bayWall(b,bay,d,main);
     }
     if(!b.flight)equipWell(b,bay,s,x);
-    suspension(b,bay,pivot,s,x,z,wellLid);
+    yield;suspension(b,bay,pivot,s,x,z,wellLid);yield;
     const jack=retractor(b,station,bay,leg,pivot,s,x,wellLid);
-    sets.push({s,x,H,station,bay,leg,pivot,steer,kit,jack,doors});
+    sets.push({s,x,H,station,bay,leg,pivot,steer,kit,jack,doors});yield;
   }
   return {sets,update(p,v){
     const inspect=v.bay==='gear';
@@ -210,7 +210,7 @@ export function landing(b,root){
       pivot.rotation.set(s?-s*angle:0,s?0:angle,0);
       const length=H+(s?.108*unfold-Math.min(.039,.741*unfold)*(1-step(.17,.29,unfold)):0);
       leg.scale.z=length/H;kit.wheels.position.z=-length;
-      if(steer)steer.rotation.z=kit.wheels.rotation.z=p.sw?.nws===false?0:-p.air.yaw*.327*stroke;
+      if(steer)steer.rotation.z=kit.wheels.rotation.z=p.sw?.nws===false?0:-(p.air.steer??p.air.yaw*.327)*stroke;
       for(const {y,tyre,hub}of kit.parts){
         tyre.rotation.x=-p.rolled/kit.r+y*3.711+s*.291;
         tyre.position.x=inspect&&v.explode?Math.sign(y)*v.spread*.515:0;

@@ -64,7 +64,9 @@ export function blackbirdCut(m){
     const air=createBlackbird({parent:st.scene,lite:st.lite});
     for(const key of air.request(v)){
       if(signal.aborted)break;
-      air.build(key);
+      // (a frame of the film between one part of the work and the next)
+      let since=performance.now();
+      for(const _ of air.steps(key))if(performance.now()-since>20){await next();if(signal.aborted)break;since=performance.now()}
       await next();
     }
     if(!signal.aborted)wipe=uncover(air);

@@ -11,7 +11,7 @@
 //   the card     the place's name and the ways to start: in the air over it, or lined up on a runway nearby
 import * as THREE from 'three';
 import { dirOf, geoOf } from './globe.js';
-import { CITIES, IDEAS } from './places.js?v=pu34';
+import { CITIES, IDEAS } from './places.js';
 import { tileLon, tileLat, lonTile, latTile } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -35,6 +35,7 @@ export class Picker {
     this.ui = $('globeUI'); this.card = $('gCard'); this.hits = $('gHits'); this.q = $('gQ');
     this.sel = null; this.labels = []; this.pool = []; this.labelAt = 0; this.dots = null; this.namesAsked = new Set(); this.namesRev = -1;
     this.layer = document.createElement('div'); this.layer.className = 'layer'; this.layer.id = 'gLabels'; this.ui.insertBefore(this.layer, this.ui.firstChild);
+    this.wait = document.createElement('div'); this.wait.id = 'gWait'; this.wait.appendChild(document.createElement('i')); this.layer.after(this.wait);       // (over the globe and its names until it has its first picture)
     this.pin = document.createElement('div'); this.pin.className = 'gPin'; this.layer.appendChild(this.pin);
     this._s = {}; this._v = new THREE.Vector3();
     this.pointers(); this.search(); this.ideas();
@@ -43,10 +44,11 @@ export class Picker {
   }
 
   open(canBack) {
-    this.ui.classList.add('on'); $('gBack').classList.toggle('on', !!canBack); this.select(null); this.hits.classList.remove('on');
+    this.ui.classList.add('on'); this.wait.classList.toggle('on', !this.globe.shown); $('gBack').classList.toggle('on', !!canBack); this.select(null); this.hits.classList.remove('on');
     $('gTip').textContent = this.touch ? 'Drag the globe. Pinch to come in. Tap anywhere.' : 'Drag the globe. Scroll to come in. Click anywhere.';
-    this.airports.load().then(() => this.makeDots());
+    this.ready();
   }
+  ready() { return this.airports.load().then(() => this.makeDots()); }
   close() { this.ui.classList.remove('on'); this.globe.held = false; this.q.blur(); }
 
   /* ---------------------------------------------------------------- the hand on the globe */
@@ -58,7 +60,7 @@ export class Picker {
     cv.addEventListener('pointerdown', (e) => {
       if (!this.isOpen()) return;
       P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch { /* gone */ }
-      if (P.size === 1) { moved = 0; x0 = e.clientX; y0 = e.clientY; slack = e.pointerType === 'mouse' ? 6 : 12; downAt = performance.now(); lastT = downAt; this.globe.held = true; this.globe.vel.lon = this.globe.vel.lat = 0; }
+      if (P.size === 1) { moved = 0; x0 = e.clientX; y0 = e.clientY; slack = e.pointerType === 'mouse' ? 6 : 12; downAt = e.timeStamp; lastT = performance.now(); this.globe.held = true; this.globe.vel.lon = this.globe.vel.lat = 0; }
       if (P.size === 2) { const [a, b] = [...P.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
       this.q.blur(); this.hits.classList.remove('on');
     });
@@ -80,7 +82,8 @@ export class Picker {
         this.globe.held = false;
         // let go after a pause: it stays where it was put. Let go in a flick: it carries on.
         if (performance.now() - lastT > 90) this.globe.vel.lon = this.globe.vel.lat = 0;
-        if (this.isOpen() && moved <= slack && performance.now() - downAt < 1200 && e.type === 'pointerup') { const [nx, ny, h] = norm(e); this.click(nx, ny, h, slack > 6 ? 12 : 9); }
+        // (timed by when the finger moved, not by when the page got to it: a click in a slow moment was lost)
+        if (this.isOpen() && moved <= slack && e.timeStamp - downAt < 1200 && e.type === 'pointerup') { const [nx, ny, h] = norm(e); this.click(nx, ny, h, slack > 6 ? 12 : 9); }
       }
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -280,15 +283,16 @@ export class Picker {
     const L = this.airports.list, pos = new Float32Array(L.length * 3), size = new Float32Array(L.length), v = this._v;
     L.forEach((a, i) => { dirOf(a.lat, a.lon, v); pos.set([v.x, v.y, v.z], i * 3); size[i] = a.size; });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
-    this.uMin = { value: 2 }; this.uPx = { value: 1 }; this.uOn = { value: 1 };
-    this.dots = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { uMin: this.uMin, uPx: this.uPx, uOn: this.uOn }, transparent: true, depthTest: false, depthWrite: false,
-      vertexShader: `attribute float aSize; uniform float uMin, uPx; varying float vA; void main() {
+    this.uMin = { value: 2 }; this.uPx = { value: 1 }; this.uOn = { value: 1 }; this.uFar = { value: 1 };
+    this.dots = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { uMin: this.uMin, uPx: this.uPx, uOn: this.uOn, uFar: this.uFar }, transparent: true, depthTest: false, depthWrite: false,
+      vertexShader: `attribute float aSize; uniform float uMin, uPx, uFar; varying float vA; void main() {
         float face = dot( position, cameraPosition ) - 1.0;                       // over the horizon from here: not drawn
         vA = step( uMin - 0.5, aSize ) * smoothstep( 0.0, 0.02 * length( cameraPosition ), face );
         gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-        gl_PointSize = vA > 0.0 ? ( 4.2 + 2.4 * aSize - 1.6 * uMin ) * uPx : 0.0; }`,
-      fragmentShader: `precision highp float; varying float vA; uniform float uOn; void main() { float d = length( gl_PointCoord - 0.5 ) * 2.0; if ( d > 1.0 || vA <= 0.0 ) discard;
-        float ring = smoothstep( 1.0, 0.72, d ); vec3 c = mix( vec3( 0.02, 0.05, 0.11 ), vec3( 0.66, 0.86, 1.0 ), smoothstep( 0.80, 0.56, d ) ); gl_FragColor = vec4( c, ring * vA * uOn ); }` }));
+        gl_PointSize = vA > 0.0 ? ( 4.2 + 2.4 * aSize - 1.6 * uMin ) * uPx * ( 1.0 - 0.5 * uFar ) : 0.0; }`,
+      fragmentShader: `precision highp float; varying float vA; uniform float uOn, uFar; void main() { float d = length( gl_PointCoord - 0.5 ) * 2.0; if ( d > 1.0 || vA <= 0.0 ) discard;
+        float ring = smoothstep( 1.0, 0.72, d ); vec3 c = mix( vec3( 0.02, 0.05, 0.11 ), vec3( 0.66, 0.86, 1.0 ), smoothstep( 0.80, 0.56, d ) ); // (from far out only a small soft point: the Earth is what is looked at)
+        c = mix( c, vec3( 0.66, 0.86, 1.0 ), uFar ); ring *= mix( 1.0, 0.5 * smoothstep( 1.0, 0.25, d ), uFar ); gl_FragColor = vec4( c, ring * vA * uOn ); }` }));
     this.dots.frustumCulled = false; this.dots.renderOrder = 30; this.globe.scene.add(this.dots);
   }
   // the map's names round a place, asked for once per tile
@@ -301,8 +305,8 @@ export class Picker {
   label() { let e = this.pool.pop(); if (!e) { e = document.createElement('div'); this.layer.appendChild(e); } return e; }
 
   update(dt, w, h) {
-    const G = this.globe, now = performance.now(), alt = G.altKm;
-    if (this.dots) { this.uMin.value = this.minSize(); this.uPx.value = Math.max(1, h / 900) * (window.devicePixelRatio > 1.5 ? 1.5 : 1); this.dots.visible = true; }
+    const G = this.globe, now = performance.now(), alt = G.altKm; if (G.shown) this.wait.classList.remove('on');
+    if (this.dots) { this.uMin.value = this.minSize(); this.uFar.value = Math.min(1, Math.max(0, Math.log(alt / 1800) / Math.log(8000 / 1800))); this.uPx.value = Math.max(1, h / 900) * (window.devicePixelRatio > 1.5 ? 1.5 : 1); this.dots.visible = true; }
     if (this.sel) { const p = G.screen(this.sel.lat, this.sel.lon, w, h, this._s); this.pin.style.display = p ? 'block' : 'none'; if (p) this.pin.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`; }
     if (now - this.labelAt < 140) { for (const L of this.labels) { const p = G.screen(L.lat, L.lon, w, h, this._s); L.el.style.display = p ? 'block' : 'none'; if (p) L.el.style.transform = `translate(${(p.x + 7).toFixed(1)}px, ${(p.y - 8).toFixed(1)}px)`; } return; }
     this.labelAt = now;

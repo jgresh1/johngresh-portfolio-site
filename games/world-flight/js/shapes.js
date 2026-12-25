@@ -18,13 +18,13 @@
 // the one that can see all of it (a tile reaches `M` units past its edge). One too large for that is cut at the edge, each
 // square draws its part, and what it looks like is decided from the cut alone, so both parts come out the same.
 // Everything drawn by lot is drawn from the building's place on the Earth, so it is the same on every visit.
-import { ih, rnd, area2, inside, clipBox, axes, frameOf, inset, circle, boxRing, clamp, lerp, tidy, swell, fract } from './plan.js?v=wf33';
-import { outset } from './ridges.js?v=wf33';
-import { Out, skirt, emit, lathe, domeProf, walls, prism, deck, band, cone, spotIn, SURF, ROLE } from './solid.js?v=wf33';
-import { region, draw, C, WALLS, ROOFS, COVER, MAT } from './regions.js?v=wf33';
-import { trimmings, Bits } from './kit.js?v=wf33';
-import { CITIES } from './places.js?v=wf33';
-import { marksIn, within as markHas } from './landmarks.js?v=wf33';
+import { ih, rnd, area2, inside, clipBox, axes, frameOf, inset, circle, boxRing, clamp, lerp, tidy, swell, fract } from './plan.js?v=wf40';
+import { outset } from './ridges.js?v=wf40';
+import { Out, skirt, emit, lathe, domeProf, walls, prism, deck, band, cone, spotIn, SURF, ROLE } from './solid.js?v=wf40';
+import { region, draw, C, WALLS, ROOFS, COVER, MAT } from './regions.js?v=wf40';
+import { trimmings, Bits } from './kit.js?v=wf40';
+import { CITIES } from './places.js?v=wf40';
+import { marksIn, within as markHas } from './landmarks.js?v=wf40';
 
 const pick = (list, r) => list[Math.min(Math.floor(r * list.length), list.length - 1)];
 // the colours the map itself gives for the commonest wall materials, and what each is
@@ -416,8 +416,8 @@ function sacred(it, d, r, R) {
      d.wall = Math.max(h - rise, 0.4); d.bay = 2.2; if (d.wall < 2.2) d.win = WIN.NONE; }
 }
 // A famous building: what its walls and roofs are (landmarks.js), whatever the draw said.
-// (what stands with its heights given above the sea is told to city.js by a foot no building has, and one can fly
-// through it: facade.js leaves out of the picture of the heights what has this kind of ground floor)
+// (what stands with its heights given above the sea is told to city.js by a foot no building has. facade.js leaves what has
+// this kind of ground floor out of the picture of the heights: a bridge, with air under it; fly/touch.js knows its blocks)
 export const SEA = -5000; const OPEN = 15;
 function faced(it, least) {
   const m = it.mark, d = it.d, hh = it.h - it.base; if (m.from && it.h < m.from) return;

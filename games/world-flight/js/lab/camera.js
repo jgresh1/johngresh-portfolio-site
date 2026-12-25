@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {vec,group,object,PI,TAU,cos,sin} from './metal.js';
+import {probe} from './probe.js';
 const clip=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=a=>Math.atan2(sin(a),cos(a));
 const D=PI/180;
@@ -85,6 +86,37 @@ export function rig(st,ad,air,view){
   let dist=1,yaw=0,pitch=0,fov=28,toD=1,toY=0,toP=0,toF=28,homeD=1;
   let scale=1,shift=0,toShift=0,focusSize=2,detached=false;
   let special='',preset=null,cockpit=false,active=false,lastMode='';
+  // The view turns about the place the visitor came closer to: the subject of
+  // the view until then, and again once they have backed away. The place that
+  // was pressed has no say in it. The pivot keeps its spot in the picture.
+  const pivot=vec(),hub=vec(),aim=vec(),tmp=vec(),find=probe(st.renderer,st.scene,cam,air.dress);
+  let struck=false,lastZoom=-1,hubD=1,top=1,shade=1;const shaded=vec();
+  const frame=(y,p)=>[vec(sin(y)*cos(p),-cos(y)*cos(p),sin(p)),vec(cos(y),sin(y),0),vec(-sin(y)*sin(p),cos(y)*sin(p),cos(p))];
+  function swing(y,p){
+    if(cockpit||destination.distanceToSquared(pivot)<1e-10)return;
+    const from=frame(y,p),to=frame(toY,toP);
+    tmp.copy(destination).sub(pivot);destination.copy(pivot);
+    const part=from.map(a=>tmp.dot(a));
+    to.forEach((a,i)=>destination.addScaledVector(a,part[i]));
+  }
+  function surface(x,y){
+    // The nearest solid part at a point of the picture. With the covers off
+    // or a cut through the aircraft, the skin that was taken away is skipped
+    // (the finder's paint follows the skin's own rule for that).
+    return find(x,y,...dim(),m=>{
+      const k=m.material;
+      return !(k.isShaderMaterial||k.transparent||k.colorWrite===false);
+    });
+  }
+  function settle(){
+    // A turn is about to start. If the pivot has been moved out of the
+    // picture, whatever is in the middle of the picture takes over.
+    if(cockpit)return;
+    const p=tmp.copy(pivot).project(cam),[w,h]=dim();
+    if(p.z<1&&Math.abs(p.x)<.85&&Math.abs(p.y)<.85)return;
+    p.copy(now).project(cam);
+    pivot.copy(surface((p.x+1)*.5*w,(1-p.y)*.5*h)||destination);
+  }
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dim=()=>[st.renderer.domElement.clientWidth,st.renderer.domElement.clientHeight];
   function cameraPose(at,dir,width,height,angle=27,locked=false,pad=.91){
@@ -188,21 +220,62 @@ export function rig(st,ad,air,view){
     light.distance=dist*2.53;
   }
   function focus(r=1){
+    shade=r;shaded.copy(destination);
     st.focus(destination,Math.max(.075,focusSize*r));
   }
   function home(direct=false,which='',obj=null){
     special=which;preset=obj;
     layout();scale=1;
+    pivot.copy(destination);hub.copy(destination);hubD=top=homeD;lastZoom=-1;
+    // Backing away from a part ends at the whole aircraft.
+    // On an upright phone the whole of it needs more room.
+    const [w,h]=dim(),whole=Math.max(ad?20:14,(ad?11.6:6.8)/Math.max(.2,w/h*.91)/(2*Math.tan(12*D)));
+    if(view.mode!=='engine'&&homeD<.95*whole){hub.set(ad?4.995:2.725,0,ad?.686:1.158);hubD=whole}
+    if(view.mode==='engine'){
+      const {root,L}=air.parts.engines[view.unit];
+      if(homeD<2.6*L){hub.copy(root.position);hub.x+=L*.501;hubD=2.6*L}
+    }
     if(direct||reduce||lastMode!==view.mode){
       now.copy(destination);yaw=toY;pitch=toP;dist=toD;fov=toF;shift=toShift;place();
     }else toY=yaw+wrap(toY-yaw);
     focus();lastMode=view.mode;active=true;
   }
-  function zoom(factor){
-    const base=scale;
-    scale=clip(base*factor,cockpit?.337:.065/homeD,cockpit?1.25:3.9);
+  function zoom(factor,x,y){
+    const base=scale,was=toD;
+    scale=clip(base*factor,cockpit?.337:.065/homeD,cockpit?1.25:Math.max(3.9,1.3*hubD/homeD));
     if(cockpit){toF=clip(toF*scale/base,13,100)}
-    else toD=homeD*scale;
+    else{
+      toD=homeD*scale;
+      const k=toD/was;
+      if(k<1){
+        // One look at the surface serves a whole run of the wheel or a whole
+        // pinch, so that repeated events cannot jump from part to part.
+        const t=performance.now();
+        if(t-lastZoom>220||lastZoom<0){
+          const p=x!=null&&surface(x,y)||ahead();struck=!!p;aim.copy(p||pivot);
+        }
+        lastZoom=t;
+        const [axis]=frame(toY,toP),before=(was+tmp.copy(destination).sub(aim).dot(axis))/was;
+        destination.lerp(aim,1-k);
+        if(struck){
+          pivot.lerp(aim,1-k**3);
+          // Bring the focal distance to the skin as the view closes in. The
+          // camera stays where it is; only the point it is said to look at
+          // slides along the line of sight.
+          const depth=before*toD,d=depth/(1-(1-before)*k);
+          if(depth>.02&&d>.065){destination.addScaledVector(axis,toD-d);toD=d;scale=d/homeD}
+        }
+        top=Math.min(top,toD*1.15);
+      }else if(toD>top){
+        // Further back than since the last approach: hand over to the whole.
+        const from=Math.max(was,top);
+        if(from<hubD){
+          const u=clip((toD-from)/(hubD-from),0,1);
+          destination.lerp(hub,u);pivot.lerp(hub,u);
+        }
+        top=toD;if(toD>=hubD)pivot.copy(hub);
+      }
+    }
     if(scale<.61||base<.61)focus(Math.max(.059,scale*1.291));
     active=true;detached=true;
   }
@@ -217,21 +290,32 @@ export function rig(st,ad,air,view){
       detached=true;
     }else{
       const r=4.68/Math.max(380,Math.min(w,h));
-      toY-=dx*r;toP=clip(toP+dy*r,-1.565,1.565);
+      const y=toY,p=toP;
+      toY-=dx*r;toP=clip(toP+dy*r,-1.565,1.565);swing(y,p);
     }
     active=true;
   }
   function step(h){
-    if(view.spin&&!cockpit){toY+=h*.167;active=true}
+    if(view.spin&&!cockpit){const y=toY;toY+=h*.167;swing(y,toP);active=true}
     if(!active){if(cockpit)st.local.intensity=view.lamp?.241:.025;return false}
     const k=reduce?1:1-Math.exp(-Math.max(.001,h)*(view.drag?56:13));
     now.lerp(destination,k);dist+=(toD-dist)*k;fov+=(toF-fov)*k;
+    // a turn about a place off the middle carries the view out of its shadows
+    if(shaded.distanceTo(destination)>.25*Math.max(.075,focusSize*shade))focus(shade);
     yaw+=(toY-yaw)*k;pitch+=(toP-pitch)*k;shift+=(toShift-shift)*k;
     const remain=Math.abs(dist-toD)/dist+Math.abs(toF-fov)*.014+Math.abs(toY-yaw)+Math.abs(toP-pitch)+now.distanceTo(destination)/dist+Math.abs(shift-toShift);
     if(remain<.00003&&!view.spin)active=false;
     place();return true;
   }
   function resize(){if(!detached)home(true,special,preset);else place()}
-  return {home,rotate,zoom,resize,step,focus,centre:now,get distance(){return dist},get moving(){return active},
+  function ahead(){
+    // Nothing under the pointer, or no pointer: towards the pivot, and to
+    // the skin in front of it, so that the view cannot end up inside.
+    settle();
+    const p=tmp.copy(pivot).project(cam),[w,h]=dim();
+    return p.z<1?surface((p.x+1)*.5*w,(1-p.y)*.5*h):null;
+  }
+  const prime=()=>surface();
+  return {home,rotate,zoom,settle,prime,resize,step,focus,centre:now,pivot,get distance(){return dist},get moving(){return active},
     get close(){return scale<.76||special==='component'||special==='tail'||special==='pivot'},get special(){return special}};
 }

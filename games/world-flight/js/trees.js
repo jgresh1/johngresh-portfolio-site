@@ -228,6 +228,7 @@ export class Trees {
   constructor(renderer, scene, terrain, land, tier) {
     this.renderer = renderer; this.terrain = terrain; this.land = land; this.group = new THREE.Group(); this.group.name = 'trees'; this.group.matrixAutoUpdate = false; scene.add(this.group);
     const T = this.reach = REACH[tier] || REACH.mid, U = ATMO.uniforms; this.tier = tier; this.sheet = tier === 'high' ? 1024 : 512; this.made = 0; this.ok = true;
+    renderer.domElement.addEventListener('webglcontextrestored', () => { this.made = 0; this.shoot = null; });          // (the pictures of the trees went with the card's memory: they are taken again)
     Object.assign(U, TREES);
     // the pieces of every kind, as a table the card reads by the number of the corner
     const table = (Q, fine) => { const w = 1024, per = Q * 4 * FLOATS / 4, rows = Math.ceil(per / w), d = new Uint16Array(w * rows * KINDS * 4); for (let k = 0; k < KINDS; k++) { const v = buildTree(k, Q, fine); for (let i = 0; i < v.length; i++) d[k * w * rows * 4 + i] = THREE.DataUtils.toHalfFloat(v[i]); } const t = new THREE.DataTexture(d, w, rows * KINDS, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return { t, rows }; };

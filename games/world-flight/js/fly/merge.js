@@ -25,6 +25,7 @@ export function mergeGeo(parts, full = true) {
     const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, C = g.attributes.color, n = P.count;
     const plain = P.array instanceof Float32Array && !P.isInterleavedBufferAttribute && !P.normalized;
     if (plain && !matrix) pos.set(P.array.subarray(0, n * 3), v0 * 3);
+    else if (plain) { const a = P.array, e = matrix.elements; for (let i = 0, k = v0 * 3; i < n * 3; i += 3, k += 3) { const x = a[i], y = a[i + 1], z = a[i + 2]; pos[k] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[k + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[k + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } }
     else for (let i = 0; i < n; i++) { _v.fromBufferAttribute(P, i); if (matrix) _v.applyMatrix4(matrix); pos[(v0 + i) * 3] = _v.x; pos[(v0 + i) * 3 + 1] = _v.y; pos[(v0 + i) * 3 + 2] = _v.z; }
     if (nor && N) {
       if (matrix) _n.getNormalMatrix(matrix);
@@ -74,12 +75,15 @@ function byAnchor(root, anchors, want) {
 }
 
 // Hand the shadow casting of everything under `root` to one stand-in per moving node. Returns how many were made.
-export function shadowProxies(root, anchors = []) {
+export function shadowProxies(root, anchors) { const work = shadowPieces(root, anchors); let r; do r = work.next(); while (!r.done); return r.value; }
+// The same with a rest after each, for a model that puts itself together while the page runs (ready.js, inPieces).
+export function* shadowPieces(root, anchors = []) {
   const groups = new Map();
   for (const f of byAnchor(root, anchors, (o) => o.castShadow)) { if (!groups.has(f.anchor)) groups.set(f.anchor, []); groups.get(f.anchor).push(f); }
   for (const [anchor, parts] of groups) {
     anchor.add(new ShadowProxy(mergeGeo(parts, false)));
     for (const p of parts) p.mesh.castShadow = false;
+    yield;
   }
   return groups.size;
 }

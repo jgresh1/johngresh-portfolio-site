@@ -2,6 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>FMA I.Ae. 33 · Pulqui II</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a2c30'/%3E%3Cg fill='%23e9ebee'%3E%3Crect x='7' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='7' width='7.5' height='7.5' rx='2'/%3E%3Crect x='7' y='17.5' width='7.5' height='7.5' rx='2'/%3E%3Crect x='17.5' y='17.5' width='7.5' height='7.5' rx='2' fill='%23ffb44f'/%3E%3C/g%3E%3C/svg%3E">
 <style>*{box-sizing:border-box}
 :root{--ink:#171c22;--red:#c82830;--surface:#ffffffb8;--edge:clamp(22px,3.6vw,72px);--bottom:clamp(18px,4.6vh,50px)}
 body{margin:0;overflow:hidden;height:100dvh;user-select:none;overscroll-behavior:none;color:var(--ink);font:14px/1.4 'Segoe UI',Arial,sans-serif;background:radial-gradient(ellipse at 47% 62%,#f0f3f5,transparent 78%),linear-gradient(#b9c5cf,#d6dee4 49%,#c3cdd5)}
@@ -62,7 +63,8 @@ input[type=range]{display:block;accent-color:var(--red);width:100%;margin:5px 0 
 #special button{border-radius:13px;font-size:13px;padding:10px 15px}#special button[aria-pressed=true]{background:white}
 #special svg{width:17px;height:17px}
 #tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.tag{position:absolute;transform:translate(-50%,-50%);border-radius:12px;pointer-events:auto;font-size:12px;padding:7px 12px;box-shadow:0 2px 8px #1023331a;background:#fffffff0}
+.tag{position:absolute;touch-action:none;transform:translate(-50%,-50%);border-radius:12px;pointer-events:auto;font-size:12px;padding:7px 12px;box-shadow:0 2px 8px #1023331a;background:#fffffff0}
+.tag:active{transform:translate(-50%,calc(-50% + 1px))}
 .lead{position:absolute;transform-origin:0 0;background:#37475792;height:1px}
 .lead:after{content:'';position:absolute;width:7px;height:7px;top:-4px;left:-4px;border:1.5px solid white;box-shadow:0 0 4px #12182269;border-radius:50%;background:var(--red)}
 dialog{padding:24px 27px;width:min(470px,90vw);max-height:90vh;border:none;border-radius:24px;box-shadow:0 15px 100px #14233339;color:var(--ink)}dialog::backdrop{background:#0f1a2847;backdrop-filter:blur(5px)}
@@ -2376,7 +2378,7 @@ renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.toneMappingExposure=.78
 renderer.localClippingEnabled=true
 const controls=new OrbitControls(cam,renderer.domElement)
-controls.enableDamping=true;controls.dampingFactor=.115;controls.minDistance=.13;controls.maxDistance=48;controls.zoomToCursor=true
+controls.enableDamping=true;controls.dampingFactor=.115;controls.minDistance=.13;controls.maxDistance=48;controls.enableZoom=false
 controls.autoRotateSpeed=.85;controls.rotateSpeed=.55
 const group=(parent,name,x=0,y=0,z=0)=>{let g=new T.Group(); g.name=name; parent.add(g);g.position.set(x,y,z);return g}
 const plane=group(scene,'I.Ae. 33'), hull=group(plane,'Skin'), outside=group(plane,'Exterior'),frame=group(plane,'Fuselage frames'), detail=group(plane,'Interior'), motor=group(plane,'Nene II'),cabin=group(plane,'Flight deck'),ground=group(scene,'Studio')
@@ -10471,7 +10473,7 @@ function setDepth(percent){
   T0=v(mix(3.79,.681,travelEase(f*1.385)),.09*(1-f),.028*f)
  }
  P.y+=plane.position.y;T0.y+=plane.position.y
- cam.up.set(0,1,0);cam.position.copy(P);controls.target.copy(T0)
+ cam.up.set(0,1,0);cam.position.copy(P);controls.target.copy(T0);pivotHome(T0,P.distanceTo(T0))
  let angle=inlet?mix(44,78,travelEase(f*2.61)):mix(41,38,travelEase(f*1.348))
  cam.fov=2*Math.atan(Math.tan(angle*D*.5)*Math.max(1,1/cam.aspect))/D
  viewport();tween=null
@@ -11186,6 +11188,7 @@ function aim(target,offset,fov=32,fit=1.56,instant=false){
  controls.autoRotate=false;pressed($('spin'),false);controls.enabled=!fly()||!pilot
  controls.maxDistance=Math.max(50,diff.length()*1.5);controls.enableDamping=false;controls.update();controls.enableDamping=true
  tween={a:cam.position.clone(),b:dest,t0:controls.target.clone(),t1:to,from:cam.fov,fov,start:performance.now(),duration:instant||matchMedia('(prefers-reduced-motion: reduce)').matches?0:720}
+ pivotHome(to,diff.length())
  if(!tween.duration)interpolate(performance.now())
  dirty=true
 }
@@ -11193,7 +11196,7 @@ function interpolate(now){
  if(!tween)return
  let t=tween,a=t.duration?clamp((now-t.start)/t.duration):1,k=a*a*(3-2*a)
  controls.target.lerpVectors(t.t0,t.t1,k);cam.position.lerpVectors(t.a,t.b,k);cam.fov=mix(t.from,t.fov,k)
- cam.updateProjectionMatrix();if(a===1)tween=null
+ cam.updateProjectionMatrix();if(a===1){tween=null;pivotHome(controls.target,cam.position.distanceTo(controls.target))}
 }
 function preset(name,instant=false){
  let side=name==='left'||name==='right',s=name==='left'?1:-1
@@ -11222,10 +11225,211 @@ function resize(){
 window.onresize=resize
 controls.addEventListener('start',()=>{dragFrames=2;stopRide();tween=null;if(controls.autoRotate){controls.autoRotate=false;pressed($('spin'),false)}dirty=true})
 controls.addEventListener('change',()=>{if(dragFrames)dragFrames=2;floorStale=dirty=true})
-function zoom(k){stopRide();let off=cam.position.clone().sub(controls.target);cam.position.copy(controls.target).add(off.setLength(clamp(off.length()*k,.14,controls.maxDistance)));tween=null;dirty=true}
+// The view turns about the place the visitor came closer to: the subject of the
+// view until then, and again once they have backed away. The place that was
+// pressed has no say in it. The pivot keeps its spot in the picture.
+const pivot=new T.Vector3(),hub=new T.Vector3(),zoomAim=new T.Vector3()
+let hubD=1,zoomTop=1,zoomHit=false,zoomAt=-1
+function pivotHome(point,distance){
+ pivot.copy(point);hub.copy(point);hubD=zoomTop=distance;zoomAt=-1
+ // Backing away from a part ends at the whole aircraft.
+ // On an upright phone the whole of it needs more room.
+ const whole=14*Math.max(1,1.5/cam.aspect)
+ if(homeView()&&distance<.95*whole){hub.set(0,.1,0).add(plane.position);hubD=whole}
+ if(mode==='engine'&&distance<5){hub.set(-.05,-.09,.04);hubD=5}
+}
+// What lies under the pointer, asked of the graphics card. It draws a patch
+// of 17 by 17 pixels round that point, with the distance of each part in
+// place of its colour. Testing every triangle in a script took a tenth of a
+// second on a fast PC, and a hand would feel that at each turn of the wheel.
+// The patch is wider than one pixel because thin parts are hard to hit.
+const PATCH=17,REACH=34;
+const probeVertex=`
+#include <common>
+#include <batching_pars_vertex>
+#include <skinning_pars_vertex>
+#include <clipping_planes_pars_vertex>
+varying float vDepth;
+void main(){
+  #include <batching_vertex>
+  #include <skinbase_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+  #include <clipping_planes_vertex>
+  vDepth=-mvPosition.z;
+}`;
+const probeFragment=`
+#include <common>
+#include <clipping_planes_pars_fragment>
+uniform float reach;
+varying float vDepth;
+void main(){
+  #include <clipping_planes_fragment>
+  vec4 k=fract(clamp(vDepth/reach,0.,.999999)*vec4(1.,255.,65025.,16581375.));
+  gl_FragColor=k-k.yzww*vec4(1./255.,1./255.,1./255.,0.);
+}`;
+
+function makeProbe(renderer,scene,cam){
+  const patch=new T.WebGLRenderTarget(PATCH,PATCH,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,generateMipmaps:false});
+  const eye=new T.PerspectiveCamera(),lens=new T.Matrix4(),bytes=new Uint8Array(PATCH*PATCH*4),clear=new T.Color();
+  eye.matrixAutoUpdate=eye.matrixWorldAutoUpdate=false;eye.layers.set(31);
+  const reach={value:200},paints=new Map(),idle=()=>{};
+  function paint(m){
+    const planes=m.clippingPlanes?.length?m.clippingPlanes:null,k=m.side+'|'+(planes?planes.map(p=>paints.get(p)??(paints.set(p,paints.size),paints.get(p))).join():'');
+    if(!paints.has(k))paints.set(k,new T.ShaderMaterial({vertexShader:probeVertex,fragmentShader:probeFragment,uniforms:{reach},side:m.side,clipping:true,clippingPlanes:planes,blending:T.NoBlending,toneMapped:false}));
+    return paints.get(k);
+  }
+  /** x, y in pixels of a picture w by h. solid(mesh) says which parts count. Returns a point in the scene, or null.
+      Without x it draws the whole picture once, so that the shaders are ready before a hand needs them. */
+  return function(x,y,w,h,solid,root=scene){
+    const whole=x==null,nx=whole?0:x/w*2-1,ny=whole?0:1-y/h*2,sx=whole?1:w/REACH,sy=whole?1:h/REACH,kept=[];
+    root.traverseVisible(m=>{
+      if(!m.isMesh||!m.material||Array.isArray(m.material)||!solid(m))return;
+      kept.push([m,m.material,Object.hasOwn(m,'onBeforeRender')?m.onBeforeRender:null]);
+    });
+    // Without the lights three.js would take the scene for a changed one, and
+    // set up every material again for the next picture.
+    const lamps=[];scene.traverseVisible(l=>{if(l.isLight)lamps.push(l)});
+    lens.set(sx,0,0,-nx*sx,0,sy,0,-ny*sy,0,0,1,0,0,0,0,1);
+    eye.near=cam.near;eye.far=cam.far;reach.value=cam.far;
+    eye.projectionMatrix.multiplyMatrices(lens,cam.projectionMatrix);eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+    eye.matrixWorld.copy(cam.matrixWorld);eye.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    const {background,overrideMaterial,environment}=scene,target=renderer.getRenderTarget(),shadow=renderer.shadowMap;
+    const alpha=renderer.getClearAlpha(),auto=[shadow.autoUpdate,shadow.needsUpdate,renderer.autoClear];renderer.getClearColor(clear);
+    try{
+      for(const [m,a] of kept){m.material=paint(a);m.onBeforeRender=idle;m.layers.enable(31)}
+      for(const l of lamps)l.layers.enable(31);
+      scene.background=scene.overrideMaterial=scene.environment=null;shadow.autoUpdate=shadow.needsUpdate=false;renderer.autoClear=true;
+      renderer.setRenderTarget(patch);renderer.setClearColor(0,0);renderer.render(scene,eye);
+      if(!whole)renderer.readRenderTargetPixels(patch,0,0,PATCH,PATCH,bytes);
+    }finally{
+      for(const [m,a,f] of kept){m.material=a;m.layers.disable(31);if(f)m.onBeforeRender=f;else delete m.onBeforeRender}
+      for(const l of lamps)l.layers.disable(31);
+      Object.assign(scene,{background,overrideMaterial,environment});[shadow.autoUpdate,shadow.needsUpdate,renderer.autoClear]=auto;
+      renderer.setRenderTarget(target);renderer.setClearColor(clear,alpha);
+    }
+    if(whole)return null;
+    // the part nearest to the pointer in the picture
+    let best=null,near=1e9;const c=(PATCH-1)/2;
+    for(let j=0;j<PATCH;j++)for(let i=0;i<PATCH;i++){
+      const o=(j*PATCH+i)*4,d=(bytes[o]+bytes[o+1]/255+bytes[o+2]/65025+bytes[o+3]/16581375)/255,r=(i-c)**2+(j-c)**2;
+      if(d>0&&r<near){near=r;best=[(i-c)/PATCH*2/sx+nx,(j-c)/PATCH*2/sy+ny,d*cam.far]}
+    }
+    if(!best)return null;
+    const p=new T.Vector3(best[0],best[1],.5).applyMatrix4(cam.projectionMatrixInverse);
+    return p.multiplyScalar(-best[2]/p.z).applyMatrix4(cam.matrixWorld);
+  };
+}
+const probe=makeProbe(renderer,scene,cam)
+function surfaceAt(x,y){
+ let r=canvasEl.getBoundingClientRect()
+ return probe(x==null?x:x-r.left,y-r.top,r.width,r.height,m=>m.layers.test(cam.layers)&&!m.material.isShaderMaterial&&!(m.material.transparent&&(!m.material.depthWrite||m.material.opacity<.5)),plane)
+}
+function pivotSettle(){
+ const p=pivot.clone().project(cam)
+ if(p.z<1&&Math.abs(p.x)<.85&&Math.abs(p.y)<.85)return
+ p.copy(controls.target).project(cam)
+ let r=canvasEl.getBoundingClientRect()
+ pivot.copy(surfaceAt(r.left+(p.x+1)*.5*r.width,r.top+(1-p.y)*.5*r.height)||controls.target)
+}
+// OrbitControls turns about its target, also between frames while the mouse is
+// moving. Carry the camera and the target together by the difference, so the
+// pivot is what stays still.
+const orbit=controls.update
+controls.update=dt=>{
+ const q=cam.quaternion.clone(),o=pivot.clone().sub(controls.target),changed=orbit(dt)
+ if(tween||pilot&&fly()||o.lengthSq()<1e-10||Math.abs(q.dot(cam.quaternion))>1-1e-14)return changed
+ const shift=o.clone().sub(o.applyQuaternion(cam.quaternion.clone().multiply(q.invert())))
+ cam.position.add(shift);controls.target.add(shift);cam.updateMatrixWorld()
+ return changed
+}
+// Two fingers read as one hand. The browser reports them one after the
+// other, so a hand that slides sideways seems to close and open at every
+// step, and no hand keeps its fingers at one distance either. Wait until
+// both have reported, and count the gap only once it has clearly changed.
+function twoFingers(){
+  let last=null,from=1,zooming=false,waiting=false;
+  const hand=(a,b)=>({x:(a.x+b.x)*.5,y:(a.y+b.y)*.5,gap:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))});
+  return {
+    start(a,b){last=hand(a,b);from=last.gap;zooming=waiting=false},
+    /** After a move of either finger: how far the hand went, and how much closer (k<1) to come. Null: wait. */
+    move(a,b){
+      if(!last)return null;
+      if(!(waiting=!waiting)){
+        const now=hand(a,b),was=last;last=now;
+        if(!zooming){
+          zooming=Math.abs(Math.log(now.gap/from))>.07;
+          return {x:now.x,y:now.y,dx:now.x-was.x,dy:now.y-was.y,k:1};
+        }
+        return {x:now.x,y:now.y,dx:now.x-was.x,dy:now.y-was.y,k:was.gap/now.gap};
+      }
+      return null;
+    },
+    end(){last=null}
+  };
+}
+function pivotAhead(){
+ // Nothing under the pointer, or no pointer: towards the pivot, and to the
+ // skin in front of it, so that the view cannot end up inside.
+ pivotSettle()
+ const p=pivot.clone().project(cam),r=canvasEl.getBoundingClientRect()
+ return p.z<1?surfaceAt(r.left+(p.x+1)*.5*r.width,r.top+(1-p.y)*.5*r.height):null
+}
+function zoom(k,x,y){
+ stopRide()
+ const axis=cam.position.clone().sub(controls.target),d=axis.length();axis.divideScalar(d)
+ let next=clamp(d*k,.13,controls.maxDistance);k=next/d
+ if(k<1){
+  // One look at the skin serves a whole run of the wheel or a whole pinch, so
+  // that repeated events cannot jump from part to part.
+  const now=performance.now()
+  if(now-zoomAt>220||zoomAt<0){const p=x!=null&&surfaceAt(x,y)||pivotAhead();zoomHit=!!p;zoomAim.copy(p||pivot)}
+  zoomAt=now
+  const before=cam.position.clone().sub(zoomAim).dot(axis)/d
+  controls.target.lerp(zoomAim,1-k)
+  if(zoomHit){
+   pivot.lerp(zoomAim,1-k**3)
+   // Bring the focal distance to the skin as the view closes in. The camera
+   // stays put; the point it looks at slides along the line of sight.
+   const depth=before*d*k,e=depth/(1-(1-before)*k)
+   if(depth>.02&&e>.13){controls.target.addScaledVector(axis,next-e);next=e}
+  }
+  zoomTop=Math.min(zoomTop,next*1.15)
+ }else if(next>zoomTop){
+  // Further back than since the last approach: hand over to the whole.
+  const base=Math.max(d,zoomTop)
+  if(base<hubD){const u=clamp((next-base)/(hubD-base),0,1);controls.target.lerp(hub,u);pivot.lerp(hub,u)}
+  zoomTop=next;if(next>=hubD)pivot.copy(hub)
+ }
+ cam.position.copy(controls.target).addScaledVector(axis,next)
+ tween=null;dirty=true
+}
+{
+ // Wheel and two fingers. How far the hand slides is left to OrbitControls.
+ const touches=new Map(),hand=twoFingers()
+ const free=()=>controls.enabled&&!tween
+ controls.mouseButtons.MIDDLE=T.MOUSE.PAN
+ canvasEl.addEventListener('wheel',e=>{
+  if(!controls.enabled)return
+  e.preventDefault();if(controls.autoRotate){controls.autoRotate=false;pressed($('spin'),false)}
+  zoom(Math.exp(clamp(e.deltaY*(e.ctrlKey?6:1)*(e.deltaMode===1?.04:.00144),-.45,.45)),e.clientX,e.clientY);floorStale=true
+ },{passive:false})
+ canvasEl.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touches.size===2)hand.start(...touches.values())}
+  if(touches.size<2&&e.button===0&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&free())pivotSettle()
+ })
+ canvasEl.addEventListener('pointermove',e=>{
+  if(!touches.has(e.pointerId))return
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY})
+  if(touches.size!==2||!controls.enabled)return
+  const m=hand.move(...touches.values());if(m&&m.k!==1)zoom(m.k,m.x,m.y)
+ })
+ for(const k of ['pointerup','pointercancel'])window.addEventListener(k,e=>{if(touches.delete(e.pointerId)){hand.end();if(touches.size===1&&free())pivotSettle()}})
+}
 $('plus').onclick=()=>zoom(.75);$('minus').onclick=()=>zoom(1.3333)
 $('home').onclick=()=>resetView()
-$('spin').onclick=()=>{controls.autoRotate=!controls.autoRotate;pressed($('spin'),controls.autoRotate);dirty=true}
+$('spin').onclick=()=>{pivotSettle();controls.autoRotate=!controls.autoRotate;pressed($('spin'),controls.autoRotate);dirty=true}
 const raycaster=new T.Raycaster()
 $('model').ondblclick=e=>{
  if(fly()||performance.now()-releaseStamp<460||pickControl(e.clientX,e.clientY))return
@@ -11262,6 +11466,15 @@ function updateTags(){
   if(innerWidth<600&&((mode==='cutaway'&&[0,3,5].includes(i))||(mode==='engine'&&i===3)))continue
   let b=document.createElement('button'),l=document.createElement('div')
   b.className='tag';b.textContent=text;l.className='lead'
+  // A label is pressed, but a drag or the wheel begun on it is meant for the aircraft behind it.
+  b.addEventListener('pointerdown',e=>{
+   if(e.button!==0)return
+   const from={pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,clientX:e.clientX,clientY:e.clientY,bubbles:true,cancelable:true,button:0,buttons:1},id=e.pointerId
+   const move=m=>{if(m.pointerId!==id||Math.hypot(m.clientX-from.clientX,m.clientY-from.clientY)<5)return;end(m);canvasEl.dispatchEvent(new PointerEvent('pointerdown',from))}
+   const end=m=>{if(m.pointerId!==id)return;window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end)}
+   window.addEventListener('pointermove',move);window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end)
+  })
+  b.addEventListener('wheel',e=>{e.preventDefault();canvasEl.dispatchEvent(new WheelEvent('wheel',{clientX:e.clientX,clientY:e.clientY,deltaY:e.deltaY,deltaMode:e.deltaMode,ctrlKey:e.ctrlKey,bubbles:true,cancelable:true}))},{passive:false})
   b.onclick=()=>{
    if(mode==='cutaway'&&i===2){hidWing=true;visibility();special()}
    if(mode==='engine'){coreOnly=text==='Shaft housing'||coreOnly;sectioned=true;sectionEngine(true);special()}
@@ -11367,6 +11580,7 @@ function mechanics(dt){
  }else{
   let y=homeView()?(1-a.gear)*.27:0
   let delta=y-plane.position.y
+  if(delta)for(const p of [pivot,hub,zoomAim])p.y+=delta
   if(inspection&&delta){
    cam.position.y+=delta;controls.target.y+=delta
    if(tween){for(let p of [tween.a,tween.b,tween.t0,tween.t1])p.y+=delta}
@@ -11531,6 +11745,7 @@ if(params.get('orbit')==='1'&&!pilot&&!matchMedia('(prefers-reduced-motion: redu
  controls.autoRotate=true;pressed($('spin'),true)
 }
 advance(0,fly());draw(performance.now());$('loading').hidden=true
+setTimeout(()=>surfaceAt(),400)
 requestAnimationFrame(prepareOtherViews)
 
 $('back').onclick=()=>changeView('exterior')

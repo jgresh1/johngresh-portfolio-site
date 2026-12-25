@@ -23,6 +23,7 @@
 // world. Everything in the world is drawn after the aircraft, in its pass: `draw(renderer, camera)`.
 import * as THREE from 'three';
 import { createNeneWash } from './nene.js';
+import { inPieces } from './ready.js';
 
 const clamp = THREE.MathUtils.clamp;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -183,11 +184,15 @@ export class Effects {
 
   // What is needed of one model, read from it once: where its pipes end, where its wheels and wing tips are, and the
   // plumes, bank and cone made for it (they are its children, drawn with it).
-  fitTo(m) {
+  fitTo(m) { const work = this.fitting(m); let r; do r = work.next(); while (!r.done); return r.value; }
+  // (the same a little at a time, for a model that is not shown yet)
+  fitSoon(m) { return inPieces({ work: this.fitting(m) }); }
+  *fitting(m) {
     if (m.fx) return m.fx;
     const sr71 = m.model.name.startsWith('sr71'), yb49 = m.model.name.startsWith('yb49'), pulqui = m.model.name.startsWith('pulqui'), ad1 = m.model.name.startsWith('ad1'), F = { nozzles: [], wheels: [], tips: [], sheet: null, collar: null, plumes: [], sr71, ad1, pulqui, yb49 };
     const wing = []; let pipe = [];
     m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy) return; if (pulqui ? o.name === 'Pulqui:wing' : ad1 ? o.name === 'AD1Wing:wing' : o.name === 'KatyPaintWing') wing.unshift(o); else if (ad1 && /^AD1White:(wing|ail_|flap_)/.test(o.name)) wing.push(o); if (o.name === 'AD1Bronze') pipe.push(o); });
+    yield; const S = wing.length ? yield* buildSheet(wing, this.U, this.fine) : null; if (m.fx) return m.fx;       // (fitted by somebody else meanwhile)
     if (sr71) {
       for(const s of [-1,1]){
         F.nozzles.push({p:new THREE.Vector3(29.827,s*4.217,.451),r:.682});
@@ -204,7 +209,7 @@ export class Effects {
     // (three.js reads `pivot` of an object itself as the point it turns about: a wheel that names itself there stands nowhere)
     const own = (p) => { if (p.pivot !== p) return p; p.pivot = null; return { pivot: p, radius: p.radius }; };
     for (const k of ['wheel_L', 'wheel_R', 'wheel_N']) if (m.parts[k]) F.wheels.push({ part: own(m.parts[k]), r: m.parts[k].radius || 0.15, nose: k === 'wheel_N', pair: yb49 && k !== 'wheel_N' ? .42 : 0 });
-    if (wing.length) { const S = buildSheet(wing, this.U, this.fine); if (S) { F.sheet = S.mesh; F.sheetU = S.uniforms; F.tips = S.tips; } }
+    if (S) { F.sheet = S.mesh; F.sheetU = S.uniforms; F.tips = S.tips; }
     if (!yb49) { const C = COLLAR[sr71 ? 'sr71' : pulqui ? 'pulqui' : ad1 ? 'ad1' : 'jet']; F.collar = buildCollar(C, this.U, this.fine); F.collarU = F.collar.material.uniforms; m.model.add(F.collar); }        // (a wing has no body for a cone to stand round)
     // The Nene uses one depth-tested refractive volume in both scenes.
     if (!pulqui && !sr71 && !yb49) for (const Z of F.nozzles) { const P = buildPlume(Z, this.U, this.fine); F.plumes.push(P); m.model.add(P); }
@@ -250,7 +255,7 @@ export class Effects {
     const engines=X.spool===undefined?S.plant?.engines:null;
     const daylight=.07+.93*Math.pow(S.night??0,.7);
     if (F.yb49 && engines) {
-      for (let i = 0; i < 8; i++) J.uPipes.value[i] = engines[i].lit ? (.1 + .9 * Math.pow(sstep(.5, 1, engines[i].n), 1.4)) * daylight : 0;        // its pipes redden inside, each for itself, a dull red that daylight drowns; its gas is too cool to be seen, but it smokes
+      for (let i = 0; i < 8; i++) J.uPipes.value[i] = engines[i].lit ? (.08 + .42 * Math.pow(sstep(.5, 1, engines[i].n), 1.4)) * daylight : 0;        // its pipes redden inside, each for itself, a dull red that daylight drowns; its gas is too cool to be seen, but it smokes
     }
     this.soot?.tick(dt, { M, engines: F.yb49 && J.root.visible ? engines : null, wind, speed, onGround: S.onGround, floor: S.floor });
     if(m.uPodHeat){
@@ -423,16 +428,18 @@ function buildPlume(Z, U, fine) {
 // tables; the cloud is thin at the leading edge, deepens aft, and its top billows. The mesh is the shape the cloud is
 // kept in: a lid over the wing, a floor just clear of it, and walls round the edge. Returns the mesh (a child of the
 // wing, so it turns with it), its uniforms, and where the tips are.
-function buildSheet(wing, U, fine) {
+function* buildSheet(wing, U, fine) {
   const src = wing[0], NY = 44, NX = 16, tris = [];
   { // every triangle of the wing that faces up or down (its outline from above, and the top of it), in the first mesh's own axes
-    const inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+    const inv = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
     src.updateWorldMatrix(true, false, true); inv.copy(src.matrixWorld).invert();
-    for (const o of wing) { const P = o.geometry.attributes.position, ix = o.geometry.index; if (!P) continue;
-      o.updateWorldMatrix(true, false, true); rel.multiplyMatrices(inv, o.matrixWorld);
-      for (let i = 0, N = ix ? ix.count : P.count; i + 2 < N; i += 3) {
-        a.fromBufferAttribute(P, ix ? ix.getX(i) : i).applyMatrix4(rel); b.fromBufferAttribute(P, ix ? ix.getX(i + 1) : i + 1).applyMatrix4(rel); c.fromBufferAttribute(P, ix ? ix.getX(i + 2) : i + 2).applyMatrix4(rel);
-        n.copy(b).sub(a).cross(c.clone().sub(a)); if (Math.abs(n.z) > 0.3 * n.length() && n.lengthSq() > 1e-12) tris.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); } }
+    const rels = wing.map((o) => { o.updateWorldMatrix(true, false, true); return new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); });
+    for (const [k, o] of wing.entries()) { const rel = rels[k], P = o.geometry.attributes.position, ix = o.geometry.index; if (!P) continue;
+      // (each point is set in place once, not once for every triangle that has it: this runs while the page does)
+      const W = new Float64Array(P.count * 3); for (let i = 0; i < P.count; i++) { a.fromBufferAttribute(P, i).applyMatrix4(rel).toArray(W, i * 3); if (!(i & 8191)) yield; }
+      for (let i = 0, N = ix ? ix.count : P.count; i + 2 < N; i += 3) { if (i % 12288 === 0) yield;
+        a.fromArray(W, 3 * (ix ? ix.getX(i) : i)); b.fromArray(W, 3 * (ix ? ix.getX(i + 1) : i + 1)); c.fromArray(W, 3 * (ix ? ix.getX(i + 2) : i + 2));
+        n.copy(b).sub(a).cross(d.copy(c).sub(a)); if (Math.abs(n.z) > 0.3 * n.length() && n.lengthSq() > 1e-12) tris.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); } }
   }
   if (tris.length < 9 * 20) return null;
   let yMax = 0; for (let i = 1; i < tris.length; i += 3) yMax = Math.max(yMax, Math.abs(tris[i]));
@@ -441,7 +448,7 @@ function buildSheet(wing, U, fine) {
   // and trailing edge, and then the height of the top along its chord. (Cut, not read off the corners: a plain
   // model has corners only every metre or so, and at the edges of the flaps' bays.)
   const le = new Float32Array(NY).fill(1e9), te = new Float32Array(NY).fill(-1e9), cuts = Array.from({ length: NY }, () => []), hit = [];
-  for (let t = 0; t < tris.length; t += 9) { const y0 = Math.min(tris[t + 1], tris[t + 4], tris[t + 7]), y1 = Math.max(tris[t + 1], tris[t + 4], tris[t + 7]);
+  for (let t = 0; t < tris.length; t += 9) { if (t % 36864 === 0) yield; const y0 = Math.min(tris[t + 1], tris[t + 4], tris[t + 7]), y1 = Math.max(tris[t + 1], tris[t + 4], tris[t + 7]);
     for (let b = bin(y0); b <= bin(y1); b++) for (const off of [0.15, 0.5, 0.85]) { const y = ((b + off) / NY * 2 - 1) * yMax; if (y < y0 || y > y1) continue;
       hit.length = 0;
       for (let e = 0; e < 3; e++) { const p = t + e * 3, q = t + ((e + 1) % 3) * 3, py = tris[p + 1], qy = tris[q + 1]; if (py === qy || (py - y) * (qy - y) > 0) continue; const k = (y - py) / (qy - py); hit.push(tris[p] + (tris[q] - tris[p]) * k, tris[p + 2] + (tris[q + 2] - tris[p + 2]) * k); }

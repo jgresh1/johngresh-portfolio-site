@@ -9,12 +9,13 @@
 import { ybDamp } from '../yb/aero.js';
 const G = 9.81, D2R = Math.PI / 180;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const turn = (a) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const M = [0, 0, 0];
 
 export class Law {
   constructor(f) { this.f = f; this.de = this.da = this.dr = this.steer = 0; this.reset(); }
-  reset() { this.g0 = this.l0 = this.want = this.level = null; this.lean = 0; this.track = null; this.held = this.quiet = this.run = this.gr = this.go = 0; this.lever = 1; this.keeps = -0.05; this.rot = this.fresh = this.sit = false; this.f.washed = this.f.r; }
+  reset() { this.g0 = this.l0 = this.want = this.level = null; this.lean = 0; this.track = null; this.held = this.quiet = this.run = this.gr = this.go = 0; this.lever = 1; this.keeps = -0.05; this.rot = this.fresh = this.sit = this.landed = false; this.side = this.nod = this.from = this.since = this.after = this.left = 0; this.f.washed = this.f.r; }
 
   // how much of its travel a surface has under the pilot's hand at this dynamic pressure
   reach(q, Q) { return q > Q ? Q / q : 1; }
@@ -34,7 +35,7 @@ export class Law {
     const f = this.f, S = f.spec, I = f.input, o = f.o, V = f.Vs, u = f._u, r = f._r, sr = S.blackbird, wing = S.eight, big = sr || wing;      // big: heavy, and slow to answer
     const bank = Math.atan2(-r.y, u.y), theta = Math.asin(clamp(f._f.y, -1, 1)), pull = clamp(I.pitch + f.trimKnob * 0.108, -1, 1);
     if (f.wow) return this.easyRoll(h, bank, theta, pull);
-    this.track = null;
+    this.track = null; this.landed = true;
     const v0 = S.vStall * Math.sqrt((f.body.m / S.mass) * (1.225 / f.air.rho)) * (1 - (S.flapV ?? 0.13) * f.flap), Vs = Math.max(V, 0.6 * v0), auth = f.auth, W = f.body.m * G;
     // left / right asks for a bank; pulling as well asks for a steeper one, so "turn + up" is a tight turn. Never steeper
     // than the wing can carry level at this speed: a slow turn is a gentle one, and does not eat the height. (It may eat the climb.)
@@ -45,12 +46,22 @@ export class Law {
     const can = Math.acos(clamp(((1 + Math.max(0, pulls)) * (1 + this.run) * W) / Math.max((0.94 + 0.5 * smooth(0.01, 0.14, f.vs / Math.max(V, 1))) * ((this.l0 ?? 0) + slope * most), W), 0.2, 0.96));
     // Just above the ground a turn is a shallow one: a late press before touching down must not put a wing tip on the runway.
     // And never so steep that the load the law may ask for (below, and in sr/aero.js) does not hold it: up is up in a turn as well.
-    // (The YB-49's tips are 26 m out: as much bank as leaves them two metres over the ground.)
-    const lim = Math.min(S.bankEasy + 15 * D2R * Math.max(pull, 0), can, sr ? 57 * D2R : S.bankMost || 76 * D2R, wing ? Math.asin(clamp((f.agl - S.gearH + 1.4) / (S.span / 2), 0.05, 0.96)) : (11 + 70 * smooth(1, 15, f.agl - S.gearH)) * D2R) * (1 - 0.65 * Math.max(pull, 0) * (1 - smooth(1.12, 1.4, V / v0)));      // slow and pulled, the wing is needed to stay up
+    // (The YB-49's tips are 26 m out: as much bank as leaves them two metres over the ground. Coming in to a runway it banks less for the
+    // same stick: it answers seconds late, and whoever steers by what they see turns it from one side of the line to the other.)
+    const lim = Math.min(S.bankEasy + 15 * D2R * Math.max(pull, 0), can, sr ? 57 * D2R : S.bankMost || 76 * D2R, wing ? Math.asin(clamp((f.agl - S.gearH + 1.4) / (S.span / 2), 0.05, 0.96)) : (11 + 70 * smooth(1, 15, f.agl - S.gearH)) * D2R) * (1 - 0.65 * Math.max(pull, 0) * (1 - smooth(1.12, 1.4, V / v0))) * (wing && f.approach?.on ? 0.6 : 1);      // slow and pulled, the wing is needed to stay up
     // The AD-1's turned wing pulls to the left. Level flight with the ball in the middle is flown right wing low.
     this.lean += (clamp(Math.asin(clamp(-f.sideload, -0.2, 0.2)), -0.16, 0.16) * (f.sweep > 0.02 ? 1 : 0) - this.lean) * (1 - Math.exp(-h * 1.2));
     // Half of that is kept in a turn: then left and right turn as fast as each other, and climb alike with a pull.
-    const err = I.roll * lim + this.lean * (1 - 0.5 * Math.abs(I.roll)) - bank;
+    // Coming in to a runway (approach.js), a turn that has been begun towards it is finished: with the key let go it goes on, gently, until the
+    // aircraft is heading for the middle, a few degrees at most. Never the other way, never without a press, and not for one that flies level far out: it may only be passing by.
+    let on = 0; const A = f.approach?.on ? f.approach : null;
+    if (Math.abs(I.roll) > 0.03) { this.side = Math.sign(I.roll); this.since = 0; }
+    else if (this.side) {
+      const now = Math.atan2(f.vel.x, -f.vel.z); if (!this.since) this.left = now; this.since += h;
+      const e = A && (f.gammaT < -0.015 || A.s > -1500) && this.since < 5 && !I.yaw ? Math.min(turn(A.track - now) * this.side, 0.09 - turn(now - this.left) * this.side) : 0;
+      if (e <= 0.002) this.side = 0; else on = this.side * Math.min(Math.atan((V * e) / ((big ? 3.2 : 1.7) * G)), 0.21, lim);
+    }
+    const err = I.roll * lim + on + this.lean * (1 - 0.5 * Math.abs(I.roll)) - bank;
     // rolls towards the bank asked for and eases into it: quick while far off, no overshoot arriving
     // (The YB-49 no faster than its weak rudders can keep the nose with it, or nearly: that is seen as a slip.)
     const pm = wing ? Math.min(S.pMax, 0.8 * o.clean) : S.pMax;
@@ -85,15 +96,26 @@ export class Law {
     // near the ground S held a moment too short should still have ended the descent.)
     const had = f.gammaT;
     if (Math.abs(pull) > 0.03) { const to = gamma + this.gr * S.easyLead, on = f.gammaT + ask * h, far = (big ? 0.05 : 0.09) * (1 - 0.72 * (1 - this.go) * smooth(0.25, 1.05, this.held) * smooth(30, 80, low)); f.gammaT = pull > 0 ? Math.max(to, Math.min(on, gamma + far)) : Math.min(to, Math.max(on, gamma - far)); }
+    // Coming in to a runway, a press that takes the path past the one that leads there, or nearly to it, leaves it on that one.
+    if (Math.abs(pull) > 0.03) { if (!this.nod || this.nod * pull < 0) this.from = had; this.nod = Math.sign(pull); this.after = 0; }
+    else if (this.nod) {
+      const e = A && A.path !== null && this.after < 3 ? A.path - f.gammaT : 1; this.after += h;
+      if (Math.abs(e) > 0.03 || (A.path - this.from) * this.nod <= 0) this.nod = 0; else f.gammaT += clamp(e, -0.03 * h, 0.03 * h);
+    }
     // The heavy ones need long to pull out: near the ground W takes them down only as steeply as they can still be caught from.
     let deep = 1; if (big && pull < 0) { const floor = -(wing ? 3 + 0.1 * Math.max(low, 0) : 4 + 0.12 * Math.max(low, 0)) / Vs; f.gammaT = Math.max(f.gammaT, Math.min(had, floor)); deep = clamp((gamma - floor) / ((wing ? 5 : 3) * D2R), 0, 1); }
+    // (Nor the light ones, coming in to a runway: W held for the last ten metres sets them down hard, but whole.)
+    else if (A && pull < 0) { const floor = -(1.8 + 0.2 * Math.max(low, 0)) / Vs; f.gammaT = Math.max(f.gammaT, Math.min(had, floor)); deep = clamp((gamma - floor) / (3 * D2R), 0, 1); }
     // Power off, wheels down, slow, just above the ground and no key held: it settles, sinking slower the lower it is. Held level it
     // would float along (after a bounce, say) until it is too slow to fly and then drop. Any key, or the lever going up, ends that
-    // at once, and it flies on level. Not over water. With a little power on, only a descent that is there already is made gentler.
-    const down = -(0.5 + 0.2 * Math.max(low, 0)) / Vs, still = I.throttle <= this.lever && Math.abs(pull) + Math.abs(I.roll) + Math.abs(I.yaw) < 0.03; this.lever = I.throttle;
+    // at once, and it flies on level. (Over a runway it has come in to it settles sooner, and steering does not hold it up: it floated on for half a kilometre and more.) Not over water. With a little power on, only a descent that is there already is made gentler.
+    // (The quicker settling is for the last ten metres, where it floated: from higher up the heavy ones could not be caught from it.)
+    const lw = Math.max(low, 0), slow = 0.5 + 0.2 * lw, down = -(A && A.s > 0 ? Math.min(0.8 + 0.32 * lw, Math.max(3.4, slow)) : slow) / Vs, still = I.throttle <= this.lever && Math.abs(pull) + (A && A.s > 0 ? 0 : Math.abs(I.roll) + Math.abs(I.yaw)) < 0.03; this.lever = I.throttle;
     this.quiet = still ? this.quiet + h : 0;
+    // (Nor on the grass in front of a runway it is coming in to: that lasts as long as its speed does.)
     if (this.quiet > 0.2 && land > 0.5 && !f._g.water) {
-      if (f.gammaT > down && I.throttle < 0.12) { f.gammaT = Math.max(f.gammaT - (0.02 + 0.003 * low) * h, down); this.sit = true; }
+      if (f.gammaT > down && I.throttle < 0.12 && A && A.s < 0) { this.sit = false; this.level = 0; }        // (and power up from there still brings it back to level)
+      else if (f.gammaT > down && I.throttle < 0.12) { f.gammaT = Math.max(f.gammaT - (0.02 + 0.003 * low) * h, down); this.sit = true; }
       else f.gammaT = this.sit && I.throttle < 0.12 ? down : Math.max(f.gammaT, -(big ? 1.2 + 0.18 * low : 2 + 0.25 * low) / Vs);                 // coming down on a path of the player's own: only so fast that it is not wrecked
     }
     else if (this.sit) { this.sit = false; f.gammaT = Math.max(f.gammaT, 0); }
@@ -135,8 +157,9 @@ export class Law {
     const steer = clamp(I.yaw + I.roll, -1, 1), Vk = Math.max(V, 0.5), back = f.vel.dot(f._f) < -0.3 ? -1 : 1;      // rolling backwards a nose wheel turns the aircraft the other way
     let rt;
     if (Math.abs(steer) > 0.02 || V < 1) { this.track = V < 1 ? null : hdg; rt = steer * Math.min(0.62 * Math.min(V / 5, 1), (0.30 * G) / Vk); }
-    else { if (this.track === null) this.track = hdg; let e = this.track - hdg; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI; rt = clamp(e * 0.9, -0.12, 0.12); }
+    else { if (this.track === null) this.track = this.landed && f.approach?.dir != null ? f.approach.dir : hdg; let e = this.track - hdg; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI; rt = clamp(e * 0.9, -0.12, 0.12); }
     if (f.plant?.twin && Math.abs(f.plant.toeDifference) > 0.02) this.track = null;
+    this.landed = false;             // (down on a runway and nobody steering, it rolls along that; steered, it keeps the way it was left)
     this.steer = clamp(Math.atan((rt * base) / Vk) + (rt - f.r) * 0.25 * Math.min(1, 12 / Vk), -W.steer * D2R, W.steer * D2R) * back;
     // A pull at flying speed with the power up means "take off": the nose goes on up when the key is let go, until it flies.
     // Pushing, braking or taking the power off calls it off. A pull still held from the landing is not a new one.

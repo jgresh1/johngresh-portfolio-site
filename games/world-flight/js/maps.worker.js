@@ -10,11 +10,11 @@
 // A vector tile is a protocol-buffer file: layers of features, each a list of drawing commands in whole numbers on
 // a 4096-wide grid. Nothing here touches the page, so a tile arriving cannot hold up a frame.
 
-import { buildings } from './shapes.js?v=wf33';
-import { gather, toner } from './photo.js?v=wf33';
-import { inside } from './plan.js?v=wf33';
-import { fill, sparse, lonely } from './fill.js?v=wf33';
-import { region } from './regions.js?v=wf33';
+import { buildings } from './shapes.js?v=wf40';
+import { gather, toner } from './photo.js?v=wf40';
+import { inside } from './plan.js?v=wf40';
+import { fill, sparse, lonely } from './fill.js?v=wf40';
+import { region } from './regions.js?v=wf40';
 
 /* ------------------------------------------------------------------ protocol buffers, just enough */
 class Pbf {
@@ -117,10 +117,10 @@ function tileBytes(url, key) {
   return p.then((v) => { fresh = true; return v; });
 }
 async function fetchTile(url, key) {
-  const res = await fetch(url, { mode: 'cors' });
+  const lost = (e) => { throw Object.assign(e, { net: 1 }); }, res = await fetch(url, { mode: 'cors' }).catch(lost);          // (net 1: no connection, 2: the server is busy; see arrived in maps.js)
   if (res.status === 204 || res.status === 404) return null;                  // nothing there (open sea)
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  let buf = await res.arrayBuffer();
+  if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { net: res.status >= 500 || res.status === 429 ? 2 : 0 });
+  let buf = await res.arrayBuffer().catch(lost);
   let u8 = new Uint8Array(buf);
   if (u8[0] === 0x1f && u8[1] === 0x8b) u8 = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   cache.set(key, u8); if (cache.size > KEEP) cache.delete(cache.keys().next().value);
@@ -191,10 +191,18 @@ async function made(key, feats, extent, width, geo, plan, view, least) {
   const list = fill(feats, extent, wx, wz, p, geo, R, 4, lone, need === 2); MADE.set(key, list); if (MADE.size > 60) MADE.delete(MADE.keys().next().value);
   return list;
 }
+// Squares of buildings are made one at a time, with a breath before each: word that their place has been left behind (`drop`,
+// maps.js) gets in between, and those still waiting are not made. (Ten of them kept the next town waiting for seconds.)
+const left = new Set(); let gate = Promise.resolve();
 self.onmessage = async (e) => {
+  if (e.data.drop) { for (const id of e.data.drop) left.add(id); return; }
   const { id, url, key, want, size = 512, width = 2000, least = 0, kit = false, geo = null, photo = null } = e.data;
   try {
     const u8 = await tileBytes(url, key), wasFresh = fresh, view = photo && u8 ? await gather(photo.urls, photo.n) : null;
+    if (want.buildings) {
+      const before = gate; let open; gate = new Promise((r) => { open = r; }); await before; await new Promise((r) => setTimeout(r)); queueMicrotask(open);        // (the next one's turn comes when this one is made, or waits for the network)
+      if (left.delete(id)) return;
+    }
     const out = { id, ok: true, empty: !u8, fresh: wasFresh }, move = [];
     if (u8) {
       const need = new Set();
@@ -218,5 +226,5 @@ self.onmessage = async (e) => {
       }
     }
     self.postMessage(out, move);
-  } catch (err) { self.postMessage({ id, ok: false, error: String(err?.message || err) }); }
+  } catch (err) { if (!err?.net) cache.delete(key); self.postMessage({ id, ok: false, net: err?.net || 0, error: String(err?.message || err) }); }
 };

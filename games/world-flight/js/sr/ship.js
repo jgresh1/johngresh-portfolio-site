@@ -69,7 +69,7 @@ export async function loadSR(jet,lod='lo',progress=()=>{}){
   const near=lod==='hi'&&jet.close!==false;
   const model=new T.Group();
   model.name='sr71-'+lod;model.matrix.copy(jet.toBody);model.matrixAutoUpdate=false;
-  const lite=lod==='lo',fast=lite&&!jet.hold,slice=fast?40:4,rest=fast?next:frame;
+  const lite=lod==='lo',fast=lite&&(!jet.hold||jet.rush),slice=fast?40:4,rest=fast?next:frame;
   const ready=await pictures(lite,slice,rest);
   const materials=[],inst=createBlackbird({parent:model,lite,flight:true,near,ready});
   await rest();
@@ -106,13 +106,14 @@ export async function loadSR(jet,lod='lo',progress=()=>{}){
     preparePit(now=true){
       if(cabin==='made')return;
       if(!now){
-        if(!cabin){cabin='under way';paced(inst.steps('pit'),4,frame).then(()=>{this.preparePit();return jet.ahead?.({model:inst.parts.pit.section,materials})}).then(()=>jet.gl&&this.warm(jet.gl))}
+        if(!cabin){cabin='under way';paced(inst.steps('pit'),4,frame).then(()=>{this.preparePit();return jet.ahead?.({model:this.welded||inst.parts.pit.section,materials})}).then(()=>jet.gl&&this.warm(jet.gl))}
         return;
       }
       cabin='made';
       const {section}=inst.build('pit')||inst.parts.pit;
       this.tris+=register(section);
       if(lite)loadSky(section,lod,'cabin');
+      this.welded=this.slim?.join(section);              // (phones: slim.js)
       section.visible=jet.inside;
     },
     // The cabin's printed sheets go to the graphics card one at a time beforehand: all at once, at the first look out of

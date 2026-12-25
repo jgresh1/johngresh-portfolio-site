@@ -3,10 +3,10 @@
 // landmarks.js; least: how small a building the square still has, which says how far off it is) and builds upwards from the foot of the building,
 // in metres. Heights and widths are the published ones where they are known; what lies between them is made to look
 // right from the air, it is not a survey.
-import { clipHalf, clamp } from './plan.js?v=wf33';
-import { deck, prism, walls, lathe, cone, SURF as S } from './solid.js?v=wf33';
-import { C, MAT, COVER } from './regions.js?v=wf33';
-import { bar, away, skin, sideOf, along, paint, clad, ring, cross, unit, minus, mix3, FLUSH, FINS, PLAIN } from './blocks.js?v=wf33';
+import { clipHalf, clamp } from './plan.js?v=wf40';
+import { deck, prism, walls, lathe, cone, SURF as S } from './solid.js?v=wf40';
+import { C, MAT, COVER } from './regions.js?v=wf40';
+import { bar, away, skin, sideOf, along, paint, clad, ring, cross, unit, minus, mix3, FLUSH, FINS, PLAIN } from './blocks.js?v=wf40';
 
 const CURTAIN = 3, STRIPS = 9, PI = Math.PI, smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 

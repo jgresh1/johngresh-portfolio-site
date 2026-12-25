@@ -1,6 +1,7 @@
 import {el,glyph,put,ltr,rpm,celsius,deg} from './instrumentation.js';
 import {positionOf} from './controls.js';
 import {vec} from './metal.js';
+import {through} from './fingers.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const at=(node,x,y)=>{node.style.transform='translate3d('+x.toFixed(2)+'px,'+y.toFixed(2)+'px,0)'};
 
@@ -137,7 +138,7 @@ export function annotations(air,st,p,v,rig,action){
       pins=components(air,p,v).map(o=>{
         const line=document.createElement('div'),marker=document.createElement('span'),label=document.createElement('button');
         line.className='leader';marker.className='anchor';label.className='pin';label.textContent=o.name;
-        label.onclick=()=>select(o);box.append(line,marker,label);
+        label.onclick=()=>select(o);through(label,st.renderer.domElement);box.append(line,marker,label);
         return {...o,label,line,marker};
       });
       for(const o of pins){o.w=o.label.offsetWidth;o.h=o.label.offsetHeight}

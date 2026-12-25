@@ -100,7 +100,7 @@ export class Sound {
     const f0 = (j58?shaft*8.35:nene?shaft*10.4:rpm>0?shaft*(this.aircraft==='katy'?5.3:4.45):700+3300*N)*dop;
     for (const w of this.whine) { set(w.o.frequency, Math.min(f0 * w.m, 15000), 0.04); set(w.g.gain, usual * (0.010 + 0.034 * N) * w.k * (0.3 + 0.7 * N) * (nene ? .94-.5*rear : 1)); }
     set(this.roar.fl.frequency, (j58?129+386*N:190 + 560 * N) * dop); set(this.roar.gn.gain, usual * (0.05 + 0.60 * N * N)*(nene?.81+.44*rear:1));
-    set(this.rumble.gn.gain, (0.10 + 0.55 * N * N) * (usual || .6) + 0.5 * buffet); set(this.hiss.gn.gain, usual * (0.02 + 0.13 * Math.pow(N, 1.5)));
+    set(this.rumble.gn.gain, (0.10 + 0.55 * N * N) * (usual || .4) + 0.5 * buffet); set(this.hiss.gn.gain, usual * (0.02 + 0.13 * Math.pow(N, 1.5)));
     const v = clamp(speed / (j58?312:140), 0, 1.2);
     set(this.wind.fl.frequency, 260 + 1500 * v); set(this.wind.gn.gain, (0.5 * v * v + 0.25 * buffet) * windK * gain);
     set(this.windLo.gn.gain, (0.35 * v * v + (ground ? 0.25 * Math.min(speed / 40, 1) : 0) + 0.4 * buffet) * windK * gain);

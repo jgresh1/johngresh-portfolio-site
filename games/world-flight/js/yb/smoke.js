@@ -52,7 +52,8 @@ export class Soot {
           t *= 1.0 + 0.3 * q; float tau = fC.w * exp( -0.5 * q + t * 1.15 ) * min( ( 7.3 - q ) * 0.45, 1.0 ) * sqrt( 1.5708 / A ) * ( 1.0 - ph( B / sqrt( 2.0 * A ) ) );
           vec3 wp = cameraPosition + V * s; tau *= smoothstep( -0.1, 0.5, wp.y - uFloor ); if ( tau < 0.0015 ) discard;
           float mu = dot( V, uSunDir ), g = 0.55, hg = 0.0796 * ( 1.0 - g * g ) / pow( 1.0 + g * g - 2.0 * g * mu, 1.5 ) + 0.03;
-          vec3 c = vec3( 0.100, 0.094, 0.089 ) * uLight * mix( 0.8 + 0.18 * p.z, 4.7 * hg * clamp( 0.75 + 0.3 * p.z, 0.35, 1.2 ), uDirect );
+          // (soot is grey: under a low sun the full colour of the light made it mud)
+          vec3 c = vec3( 0.097, 0.094, 0.092 ) * mix( vec3( dot( uLight, vec3( 0.25, 0.65, 0.10 ) ) ), uLight, 0.4 ) * mix( 0.8 + 0.18 * p.z, 4.7 * hg * clamp( 0.75 + 0.3 * p.z, 0.35, 1.2 ), uDirect );
           gl_FragColor = vec4( apFilm( apHazed( c, wp ) ), 1.0 - exp( -tau ) );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

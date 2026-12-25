@@ -185,7 +185,7 @@ export class Flight {
     this.sf.de = this.sf.da = this.sf.dr = 0;
     isa(Math.max(y, 0), this.air); this.inertia();
     if (ground) {
-      this.sample(); this.pos.y = this._g.y + this.spec.gearH; this.agl = this.spec.gearH; this.wheels.settle();
+      this.sample(); this.pos.y = this._g.y + this.spec.gearH; this._end = this.agl = this.spec.gearH; this.wheels.settle();          // (_end: ground that moves before the first step is felt as such too)
       const G0 = this._g; this.stand(-heading * D2R, pitch * D2R, roll * D2R); this.axes();
       this.vel.set(this._f.x, 0, this._f.z).normalize().multiplyScalar(speed); this.vel.y = speed * (G0.gx * this._f.x + G0.gz * this._f.z);
       if (this.spec.eight) ybAir(this, 0, speed, true);
@@ -291,7 +291,10 @@ export class Flight {
   step(dt) {
     if (this.crashed || dt <= 0) return;
     const n = Math.max(1, Math.ceil(dt / STEP - 1e-6)), h = dt / n;
-    this.sample(dt);
+    const { x: wx, z: wz, y: wy } = this._g; this.sample(dt);
+    // Deep in a hill, and not by flying into it: the hill came up round the aircraft, with heights that arrived late. The wheels would throw it out, four hundred kilometres high.
+    // (Flown into a sheer wall it is just as deep, between two frames: that ends there.)
+    if (!this.onGround && this.agl < -40) { if (!(this.world.late?.() || this.world.ground(wx, wz).y > wy + 20)) return this.crash('ground'); this.pos.y = this._g.y + 150; this.sample(dt); }
     for (let i = 0; i < n && !this.crashed; i++) {
       // gauges, engines and actuators need no more than 120 a second
       if (i % 2 === 0) { const two = i + 1 < n ? 2 * h : h; this.equipment(two, this.agl, this.V); this.around(two); }
@@ -373,6 +376,8 @@ export class Flight {
       const pt = this._pt.set(bx, by, bz).applyQuaternion(this.quat).add(this.pos), top = this.world.roof(pt.x, pt.y, pt.z);
       if (pt.y < top - 0.6) { this.crash('building'); break; }
     }
+    // the whole of it against bridges and trees (touch.js)
+    const met = this.crashed ? null : this.world.solid?.(this, S.hit || HIT); if (met) this.crash(met);
   }
 
   // Real flying: the thumb on the trim, ten times a second.

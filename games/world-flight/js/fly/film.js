@@ -114,6 +114,10 @@ const PULQUI_SHOTS = {
 const BLACKBIRD_LIGHTS={on:'h',id:'sr71-lamps',label:null,...move(
   [[-23.67,8.31,-36.25],[-19.82,6.6,-34.87],[-13.74,4.15,-32.47],[-8.67,2.32,-30.19]],
   [[-1.18,2.28,-4.6],[-.78,2.54,-5.41],[0,2.72,-6.73],[0,2.57,-8.31]],42,31)};
+// (where a cutaway cannot be shown: along its left engine to the tail, away from the canopies, for nobody is aboard)
+const BLACKBIRD_ENGINE={on:'h',id:'blackbird-engine',label:['LOCKHEED  /  61-7972','SR-71A Blackbird'],...move(
+  [[-17.6,2.05,-9.4],[-18.2,3.1,-4.6],[-17.4,4.6,1.2],[-15.2,5.9,6.4]],
+  [[-6.2,2.35,-1.4],[-6.0,2.5,-.2],[-5.2,2.9,1.2],[-4.4,3.3,2.6]],36,33)};
 const PORTRAITS={
   sr71:{on:'h',id:'blackbird',label:['LOCKHEED  /  61-7972','SR-71A Blackbird'],...move(
     [[-7.48,3.38,-21.19],[-7.16,4.82,-18.82],[-6.36,5.53,-15.63],[-5.81,5.49,-12.68]],
@@ -287,7 +291,7 @@ export class Film {
         return;
       }
     }
-    const track = pulqui ? PULQUI_SHOTS[name] : sr&&name==='dark'?BLACKBIRD_LIGHTS:name==='helmet'||sr&&close?PORTRAITS[heroName]:null;
+    const track = pulqui ? PULQUI_SHOTS[name] : sr&&name==='dark'?BLACKBIRD_LIGHTS:name==='helmet'?PORTRAITS[heroName]:sr&&close?BLACKBIRD_ENGINE:null;
     const isolated = !!track?.display, cut = pulqui && name === 'pivot';
     H.showEngine(isolated);
     if (track) {
@@ -302,11 +306,12 @@ export class Film {
     H.setLamps(n); H.setDoor(seg(t, T.doorA, T.doorB));
     // Leave the other aircraft in place, even if the pilot changed aircraft during the last flight.
     const d = t > T.roll ? .5 * ROLL_A * (t - T.roll)**2 : 0;
+    if (name !== this.shown) { this.shown = name; this.late?.cut(); }
     for (const P of Object.values(PL)) {
       const own = P === hero, z = P.at.z - (own ? d : 0);
       P.jet.root.position.set(P.at.x, P.gearH, z); if (P.tilt) P.jet.root.quaternion.copy(P.tilt); else P.jet.root.quaternion.identity();
-      P.jet.root.visible = (own || !isolated) && !P.alone === !hero.alone;
-      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || ((pulqui||sr) && name === 'helmet') || sr && close));
+      P.jet.root.visible = (own || !isolated) && !P.alone === !hero.alone && !this.late?.out.has(P);        // (late.js: one that arrives in the middle of a shot waits for the next)
+      P.jet.cockpit(false); P.jet.board(own && (t >= T.vertigo || ((pulqui||sr) && name === 'helmet')));
       if (!own) { P.jet.uHeat.value = 0; P.jet.uLamp.value = 0; }
     }
     // the lens stops down as the doors let the day in; over the last moments the picture dips to black

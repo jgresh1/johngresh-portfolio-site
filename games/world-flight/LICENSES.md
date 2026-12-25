@@ -46,7 +46,7 @@ The two viewers use World Flight’s existing aircraft models and new procedural
 
 ## Northrop YB-49
 
-The flying wing's shapes, surfaces, film, smoke and sound are made in code, from the same parts as the separate YB-49 page. No photographs, scans, outside models or recordings are in it. Published drawings, reports and photographs of the time were read for sizes and looks; what is a guess is marked as one in that page's own notes. The name and the markings of the time identify the subject. This is an independent simulation, not connected with Northrop Grumman or the U.S. Air Force.
+The flying wing's shapes, surfaces, film, smoke and sound are made in code, from the same parts as the viewer that **Inspect YB-49** opens. No photographs, scans, outside models or recordings are in it. Published drawings, reports and photographs of the time were read for sizes and looks; what is a guess is marked as one in that viewer's own notes. The name and the markings of the time identify the subject. This is an independent simulation, not connected with Northrop Grumman or the U.S. Air Force.
 
 ## SR-71A Blackbird
 

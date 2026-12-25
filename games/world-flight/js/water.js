@@ -62,21 +62,40 @@ export class Waves {
 
 export const WATER_PARS = /* glsl */`
 uniform highp sampler2DArray tWave; uniform vec4 uWaveK;
-float wVar, wHigh, wFresnel, wFoamK, wOpen; vec3 wN;
+float wVar, wHigh, wFresnel, wFoamK, wOpen, wGust; vec3 wN;
 // a square laid at a turn: its slopes are turned back
 vec4 wLay( float layer, vec2 p, float span, float c, float s, vec2 dx, vec2 dy ) {
   mat2 m = mat2( c, s, - s, c ); vec4 v = textureGrad( tWave, vec3( m * p / span, layer ), m * dx / span, m * dy / span ); v.xy = v.xy * m; return v;
+}
+// How much of the w metres round a place is water (mpt: metres a dot of the mask). A sharp mask (z14) ends with its square
+// and cannot see the land beyond, nor can its neighbour's: the two gave the shallows different colours, and a ruled line
+// stood in the sea between them. What both have is the rim itself. So towards it the count goes over to what lies along
+// that line, and towards a corner to the corner alone. The wide masks do the same along the same lines, since they lie
+// beside sharp ones and give way to them. (wK: how many of those squares a mask is across, wMt: metres across one)
+float wLine( vec2 p, vec2 e, float mpt, float reach ) {
+  float s = 0.0, l = log2( max( reach / 14.0 / mpt, 1.0 ) ); for ( int i = - 4; i <= 4; i ++ ) s += textureLod( tMask, p + e * ( reach * float( i ) / 4.5 ), l ).r * float( 5 - abs( i ) );
+  return s / 25.0;
+}
+float wSea( vec2 p, float mpt, float w ) {
+  float n = float( textureSize( tMask, 0 ).x ), wK = n > 1500.0 ? 16.0 : n > 700.0 ? 128.0 : 1.0, wMt = mpt * n / wK, s = textureLod( tMask, p, log2( max( w / mpt, 1.0 ) ) ).r;
+  vec2 c = clamp( p, 0.0, 1.0 ) * wK, o = min( floor( c ), wK - 1.0 ), f = c - o, d = min( f, 1.0 - f ) * wMt, k = 1.0 - smoothstep( 0.0, 0.6 * w, d ), r = ( o + step( 0.5, f ) ) / wK;
+  if ( k.x > 0.0 ) s = mix( s, wLine( vec2( r.x, p.y ), vec2( 0.0, 1.0 / ( wMt * wK ) ), mpt, min( 0.9 * w, d.y ) ), k.x );
+  if ( k.y > 0.0 ) s = mix( s, wLine( vec2( p.x, r.y ), vec2( 1.0 / ( wMt * wK ), 0.0 ), mpt, min( 0.9 * w, d.x ) ), k.y );
+  return s;
 }`;
 // Leaves wN (the water's lean, for what can be told apart), wVar (how rough the rest is) and wHigh (height, 1 for a common crest).
 export const WATER_WAVES = /* glsl */`
-    wN = vec3( 0.0, 1.0, 0.0 ); wVar = 0.002; wHigh = 0.0; wFoamK = 0.0; wOpen = 0.0;
+    wN = vec3( 0.0, 1.0, 0.0 ); wVar = 0.002; wHigh = 0.0; wFoamK = 0.0; wOpen = 0.0; wGust = 0.5;
     if ( gWater > 0.01 ) {
       vec2 wdx = dFdx( gq ), wdy = dFdy( gq ); wOpen = mix( 0.10, 1.0, smoothstep( 0.60, 0.92, gMask ) * ( 0.35 + 0.65 * gOpen ) );
       // gusts: patches a few hundred metres to a kilometre or two across where the water is rougher or smoother
-      float wGu = apNoise( gq * 0.00093 + vec2( uTime * 0.004, 0.0 ) ) * 0.6 + apNoise( gq * 0.0037 - vec2( 0.0, uTime * 0.009 ) ) * 0.4; float wG = mix( 0.62, 1.30, wGu );
+      // (this noise lives on a square grid and shows it: read straight, its patches had straight sides and corners. Each
+      // reading is turned another way and bent by the one before.)
+      vec2 wB = vec2( apNoise( gq * 0.00071 + 3.0 ), apNoise( gq * 0.00071 + 41.0 ) );
+      float wGu = apNoise( mat2( 0.79, 0.61, - 0.61, 0.79 ) * gq * 0.00093 + 0.9 * wB + vec2( uTime * 0.004, 0.0 ) ) * 0.6 + apNoise( mat2( 0.42, 0.91, - 0.91, 0.42 ) * gq * 0.0037 + 2.4 * wB.yx - vec2( 0.0, uTime * 0.009 ) ) * 0.4; float wG = mix( 0.62, 1.30, wGu ); wGust = wGu;
       // (the big waves are read on ground bent a little, and now one laying of them leads, now the other: from a few
       // kilometres up the squares would otherwise be seen standing in rows)
-      vec2 wB = vec2( apNoise( gq * 0.00071 + 3.0 ), apNoise( gq * 0.00071 + 41.0 ) ), wq = gq + 230.0 * wB; float wA = smoothstep( 0.25, 0.75, apNoise( gq * 0.0021 + 19.0 ) ); vec2 wW = vec2( mix( 1.0, 0.4, wA ), mix( 0.4, 1.0, wA ) ); wW /= length( wW );
+      vec2 wq = gq + 230.0 * wB; float wA = smoothstep( 0.25, 0.75, apNoise( gq * 0.0021 + 19.0 ) ); vec2 wW = vec2( mix( 1.0, 0.4, wA ), mix( 0.4, 1.0, wA ) ); wW /= length( wW );
       vec4 a = wLay( 0.0, wq, 260.0, 1.0, 0.0, wdx, wdy ), b = wLay( 0.0, gq * 0.97 - 170.0 * wB.yx + 77.0, 421.0, 0.921, 0.389, wdx, wdy );
       vec4 c = wLay( 1.0, gq, 27.0, 0.956, -0.292, wdx, wdy ), d = wLay( 1.0, gq + 11.0, 43.7, 0.754, 0.656, wdx, wdy );
       vec2 lo = a.xy * wW.x + b.xy * wW.y, hi = ( c.xy + d.xy * 0.75 ) * 0.80 * mix( 0.32, 1.0, wOpen );
@@ -102,9 +121,9 @@ export const WATER_FOAM = /* glsl */`
       if ( wWind > 0.0 && gDist < 6000.0 ) {
         float wPx = length( fwidth( gq ) ), wSeen = ( 1.0 - smoothstep( 0.8, 2.4, wPx ) ) * gWater;
         if ( wSeen > 0.0 ) {
-          float wt = uTime, wGust = apNoise( gq * 0.0042 + vec2( wt * 0.011, - wt * 0.007 ) ), w0 = 0.68 + 0.115 * wHigh;
+          float wt = uTime, wBlow = apNoise( gq * 0.0042 + vec2( wt * 0.011, - wt * 0.007 ) ), w0 = 0.68 + 0.115 * wHigh;
           float wLace = apFbm( gq * 1.25 + vec2( wt * 0.33, wt * 0.09 ) ), wRag = wLace * 0.7 + apNoise( gq * 7.3 - vec2( 0.0, wt * 0.8 ) ) * 0.3;
-          float wTh = mix( 1.085, 0.94, wWind ) - 0.09 * ( wGust - 0.5 ), wOver = w0 + 0.24 * ( wLace - 0.47 ) - wTh;
+          float wTh = mix( 1.085, 0.94, wWind ) - 0.09 * ( wBlow - 0.5 ), wOver = w0 + 0.24 * ( wLace - 0.47 ) - wTh;
           float wFoam = smoothstep( 0.0, 0.05, wOver ) * smoothstep( 0.34, 0.54, wRag + 1.6 * wOver );
           vec2 wp = gq + uWaveK.zw * uWaveK.y, wdx = dFdx( gq ), wdy = dFdy( gq ); float wWas = 0.68 + 0.115 * 0.80 * uWaveK.x * ( wLay( 0.0, wp, 260.0, 1.0, 0.0, wdx, wdy ).z + 0.75 * wLay( 0.0, wp + 77.0, 421.0, 0.921, 0.389, wdx, wdy ).z );
           float wSpent = smoothstep( - 0.03, 0.09, wWas + 0.24 * ( wLace - 0.47 ) - wTh ) * smoothstep( 0.30, 0.62, wRag ) * 0.7;
@@ -120,8 +139,14 @@ export const WATER_FOAM = /* glsl */`
 // has there (a grey sheet, somebody else's glint); near a shore it is greener and lighter; and where the photograph shows
 // a bright bottom through it, a lagoon or a sand bank, that is kept. Rivers and lakes keep the photograph's colour.
 export const WATER_BODY = /* glsl */`
-      float gBig = smoothstep( 0.60, 0.92, gMask ), gMpt = length( dFdx( gq ) ) / max( length( dFdx( gMuv ) * vec2( textureSize( tMask, 0 ) ) ), 1e-5 );
-      float gShore = 1.0 - textureLod( tMask, gMuv, clamp( log2( 260.0 / max( gMpt, 0.01 ) ), 0.0, 8.0 ) ).r; gShore = smoothstep( 0.02, 0.5, gShore );
+      vec2 gPx = vec2( length( dFdx( gq ) ), length( dFdy( gq ) ) );
+      float gBig = smoothstep( 0.60, 0.92, gMask ), gMpt = max( gPx.x / max( length( dFdx( gMuv ) * vec2( textureSize( tMask, 0 ) ) ), 1e-5 ), 0.01 );
+      float gShore = 0.0, gNigh = 0.0;
+      if ( gWater > 0.0 ) {
+        // (how open the sea is, for the waves: judged over 16 dots of the picture, never over more than the shallows are)
+        float gAll = wSea( gMuv, gMpt, 260.0 ), gFew = 16.0 * max( gPx.x, gPx.y ); gOpen = smoothstep( 0.86, 0.99, gFew < 260.0 ? wSea( gMuv, gMpt, max( gFew, 1.0 ) ) : gAll );
+        gNigh = smoothstep( 0.0, 0.06, 1.0 - gAll ); gShore = smoothstep( 0.02, 0.5, 1.0 - gAll );
+      }
       vec3 gSea = mix( vec3( 0.0065, 0.0300, 0.0560 ), vec3( 0.018, 0.064, 0.072 ), gShore );`;
 // the look of it: the sky (from the same tables as the dome) thrown back by the slopes seen and the ones too small to see
 export const WATER_FINAL = /* glsl */`
@@ -134,9 +159,14 @@ export const WATER_FINAL = /* glsl */`
       vec3 wBody = ( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse ) * ( 1.0 - wFresnel );
       // The sun's own glitter. Averaged over a dot of the picture it came out as one white sheet; it is thousands of small
       // mirrors, most dark at any instant. Near by, the crests that lean right keep it and the hollows let it go; and what is
-      // brighter than white is held back, so the path has a middle and edges.
+      // brighter than white is held back, so the path has a middle and edges. Holding it back kept its colour: a lake in the
+      // sun's path, seen from high up, was one flat sheet of yellow. Light that strong is white to an eye or a film, whatever
+      // colour the sun is, until the sun is low; and wind draws lighter and darker patches on it, which is all that is
+      // seen of a lake's waves from far off.
       vec3 wGl = reflectedLight.directSpecular; { float wM = max( wGl.r, max( wGl.g, wGl.b ) ), wTw = apHash( floor( gq * 9.0 ) + floor( uTime * 7.0 + 8.0 * apHash( floor( gq * 9.0 ) ) ) * 0.37 ), wNr = 1.0 - smoothstep( 25.0, 160.0, gDist );
-        wGl *= mix( 1.0, 0.25 + 3.4 * wTw * wTw * wTw * wTw * wTw, 0.75 * wNr ) * 2.4 / ( 2.4 + wM ); }
+        wGl = mix( wGl, vec3( dot( wGl, vec3( 0.30, 0.55, 0.15 ) ) ), 0.95 * smoothstep( 0.2, 2.5, wM ) * smoothstep( 0.05, 0.26, uSunDir.y ) );
+        float wFl = ( 1.0 - wOpen ) * smoothstep( 300.0, 3000.0, gDist ), wCap = mix( 2.4, 1.3, wFl );
+        wGl *= mix( 1.0, 0.25 + 3.4 * wTw * wTw * wTw * wTw * wTw, 0.75 * wNr ) * mix( 1.0, 0.45 + 0.95 * smoothstep( 0.22, 0.78, wGust ), wFl ) * wCap / ( wCap + wM ); }
       vec3 wOut = wBody + wSky * wFresnel * ( 1.0 - wFoamK ) + wGl * ( 1.0 - wFoamK );
       gl_FragColor.rgb = mix( gl_FragColor.rgb, wOut, gWater );
     }`;

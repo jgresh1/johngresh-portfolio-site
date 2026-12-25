@@ -34,12 +34,13 @@ export class Land {
       // (what the ground is is a number that stands for a kind, so it is taken from the nearest dot, never from between two)
       fragmentShader: 'uniform sampler2D t; varying vec2 vQ; void main() { vec4 c = texture2D( t, vQ ); c.g = texelFetch( t, ivec2( vQ * vec2( textureSize( t, 0 ) ) ), 0 ).g; gl_FragColor = c; }' });
     this.uvAttr = uv;
-    this.worker = new Worker(new URL('./land.worker.js?v=wf33', import.meta.url), { type: 'module' });
+    this.worker = new Worker(new URL('./land.worker.js?v=wf40', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => this.arrived(e.data); this.worker.onerror = (e) => console.warn('land worker', e.message);
-    mapReady().then((ok) => { this.ready = !!ok; });
+    this.look();
     renderer.domElement.addEventListener('webglcontextrestored', () => { this.dirty = true; });
   }
 
+  look() { if (this.asking) return; this.asking = true; mapReady().then((ok) => { this.ready = !!ok; this.asking = false; }); }
   place(t) {
     const p = t.mesh.geometry.attributes.position; let k = 0;
     for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { geoToWorld(tileLat(t.y + dy, Z), tileLon(t.x + dx, Z), 0, _v); p.setXYZ(k++, _v.x, 0, _v.z); }
@@ -64,8 +65,10 @@ export class Land {
 
   arrived(m) {
     const t = this.wait.get(m.id); this.wait.delete(m.id); this.busy--; if (!t || t.gone) return;
-    if (!m.ok) { if (++t.tries < 3) { t.state = 0; t.after = performance.now() + 1500 * t.tries; } else t.state = 3; return; }
-    t.state = 2; this.rev++;
+    // (asked for again for as long as it is wanted, later each time; the first to come brings the others back at once)
+    if (!m.ok) { t.state = 0; t.after = performance.now() + Math.min(1500 * 2 ** Math.min(t.tries++, 6), 30000); return; }
+    if (t.tries) for (const q of this.tiles.values()) q.after = 0;
+    t.state = 2; t.tries = 0; this.rev++;
     if (m.empty) { this.dirty = true; return; }
     t.lamps = m.lamps; t.kinds = m.kinds; t.size = m.size;
     // the share of woods in each 32nd of the square, for whoever has to know without asking the card (trees.js)
@@ -86,9 +89,12 @@ export class Land {
     return t.wood[Math.min(Math.floor((fy - Math.floor(fy)) * 32), 31) * 32 + Math.min(Math.floor((fx - Math.floor(fx)) * 32), 31)] / 255;
   }
 
+  // Squares close by that have not come yet. Without them trees stand in rivers and on roofs, for only this map knows either.
+  get late() { let n = 0; for (const t of this.tiles.values()) if (t.d < 1.6 && t.state < 2) n++; return n; }
+
   // Every frame. Asks for the squares the picture covers, and draws it again when it has to move or something came.
   update(camera, airports) {
-    if (!this.ready) return false;
+    if (!this.ready) { this.look(); return false; }
     if (airports && airports.rev !== this.apRev) { this.apRev = airports.rev; this.strips(airports.all); }
     const now = performance.now(), p = camera.position;
     if (now - (this.looked || -1e9) > 250) {

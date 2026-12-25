@@ -231,6 +231,7 @@ export async function loadAircraft(stage,plant,mats,progress){
     if(m.userData.envK)m.envMapIntensity=m.userData.envK;
     const k=kind(o.name,ad);
     if(!k)return;
+    o.userData.skin=k;
     if(!painted.has(m)){skinShader(m,cut,k,ad,false);painted.add(m)}
     if(!depths.has(k)){
       const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
@@ -277,5 +278,6 @@ export async function loadAircraft(stage,plant,mats,progress){
     const inlet=x<2.11&&Math.hypot(Math.abs(y)-.437,z-1.135)<.24+Math.max(2.1-x,0)*.54;
     return inlet || x>2.7&&Math.hypot(y,z-1.198)<.34+Math.max(x-4.15,0)*.47;
   }
-  return {jet,model,body,parts,panel,hood,gear,update,plane,cut,sight};
+  const dress=(m,k)=>skinShader(m,cut,k,ad,true);
+  return {jet,model,body,parts,panel,hood,gear,update,plane,cut,sight,dress};
 }

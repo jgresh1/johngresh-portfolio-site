@@ -2,7 +2,7 @@
 // Asking the survey meshes directly costs milliseconds a query (no search tree), so the graphics card does it:
 // every second or so the buildings and ground around the aircraft are drawn straight down into a small picture
 // whose colour is the height, and that picture is read back without stalling the frame.
-// Bridges are left out, so flying under them works; their decks and towers are not solid (known gap).
+// Bridges are left out, so flying under them works; they and the trees are touch.js's business.
 import * as THREE from 'three';
 
 const SIZE = 512, SPAN = 900, LO = -60, RANGE = 1200;      // pixels, metres across, lowest height, height range
@@ -21,7 +21,7 @@ export class Roofs {
     this.buf = new Uint8Array(SIZE * SIZE * 4);
     this.map = null;                 // { cx, cz, h: Float32Array } the last picture read back
     this.busy = false; this.at = -1e9; this.cx = 1e9; this.cz = 1e9; this.changed = true;
-    this.ok = true;
+    this.ok = true; renderer?.domElement?.addEventListener('webglcontextrestored', () => { this.busy = false; this.ok = true; this.map = null; this.at = -1e9; });
   }
 
   // call every frame with the aircraft's position and velocity

@@ -11,8 +11,8 @@
 // They are only no longer drawn: this reads them.
 import * as THREE from 'three';
 import { ShadowProxy } from './merge.js';
-import { kind, onePaint, coatOf, paintable, source } from './onepaint.js';
-import { inRuns, viewIn } from './runs.js';
+import { kind, onePaint, coatOf, paintable, source, traits } from './onepaint.js';
+import { inRuns, viewIn, Eye } from './runs.js';
 
 const NONE = 0, ERRS = [0.0015, 0.004, 0.010, 0.025];        // metres a surface may be off, for each shorter list; list 0 is the whole model
 const SHADE = 3;                   // the list the shadow is cast with
@@ -53,7 +53,7 @@ function fits(mat) {
 const workers = [], waiting = []; let jobs = 0;
 export function ask(job) {
   if (!workers.length) for (let i = 0; i < ((navigator.hardwareConcurrency || 4) > 4 ? 2 : 1); i++) {
-    const w = new Worker(new URL('./thin.worker.js?v=wf33', import.meta.url), { type: 'module' }), me = { w, now: null }; workers.push(me);
+    const w = new Worker(new URL('./thin.worker.js?v=wf40', import.meta.url), { type: 'module' }), me = { w, now: null }; workers.push(me);
     w.onmessage = ({ data }) => { const n = me.now; me.now = null; next(); if (data.error) n?.no(new Error(data.error)); else n?.yes(data.out); };
     w.onerror = (e) => { const n = me.now; me.now = null; me.dead = true; n?.no(new Error(e.message || 'thin.worker')); if (workers.every((x) => x.dead)) for (const x of waiting.splice(0)) x.no(new Error('thin.worker')); };
   }
@@ -66,7 +66,7 @@ function next() {
   }
 }
 
-const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _c = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _b = new THREE.Box3(), _p = new THREE.Vector3(), _f = new THREE.Frustum(), PLAIN = THREE.Object3D.prototype.onBeforeRender;
+const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _c = new THREE.Matrix4(), _p = new THREE.Vector3(), _f = new THREE.Frustum(), _eye = new Eye(), PLAIN = THREE.Object3D.prototype.onBeforeRender;
 
 // three.js builds shaders for everything it finds in a scene, also for what no camera sees. The parts that are only there
 // to be moved would each ask for one that is never used: while it looks, they step aside.
@@ -75,41 +75,52 @@ function aside(renderer) {
   if (renderer.compile.aside) return; const compile = renderer.compile;
   renderer.compile = function (...a) { looking = true; try { return compile.apply(this, a); } finally { looking = false; } }; renderer.compile.aside = true;
 }
+// Nothing is drawn from a welded part, so its place in the world is not worked out in every picture, only when
+// somebody asks for it (updateWorldMatrix, getWorldPosition: the flag left standing makes them do it).
+function still(force) {
+  if (this.children.length) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); return; }
+  if (this.matrixAutoUpdate) this.updateMatrix(); this.matrixWorldNeedsUpdate = true;
+}
 function traverse(visit) { if (!looking || this.layers.mask) visit(this); for (const c of this.children) c.traverse(visit); }
 
 export class Slim extends THREE.Object3D {
-  // m: a model as jet.js holds it
-  constructor(m, renderer) {
+  // m: a model as jet.js holds it. only: just this part of it (one that is built later: see join)
+  constructor(m, renderer, only = null) {
     super(); teach(); this.name = 'slim'; this.isLOD = true; this.autoUpdate = true; this.layers.enableAll();       // (three.js asks an LOD, once a pass, what this camera should see)
-    this.m = m; this.root = m.model; this.renderer = renderer; this.src = []; this.groups = []; this.level = NONE; this.lists = this.places = null; this.inside = true; this.cast = null; this.casters = []; this.replaced = [];
+    this.m = m; this.root = m.model; this.renderer = renderer; this.src = []; this.groups = []; this.level = NONE; this.lists = this.places = null; this.inside = true; this.cast = null; this.casters = []; this.replaced = []; this.only = only; this.more = [];
     const root = this.root, groups = new Map(), kinds = new Map(); root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
-    root.traverse((o) => {
+    (only || root).traverse((o) => {
       if (o.isShadowProxy) { this.casters.push(o); return; }
-      if (!o.isMesh || o.isInstancedMesh && (o.instanceColor || o.morphTexture || o.count > 64) || o.isSkinnedMesh || o.onBeforeRender !== PLAIN || o.morphTargetInfluences) return;
-      const g = o.geometry, P = g.attributes.position; if (!P?.array || P.isInterleavedBufferAttribute || g.groups.length || g.drawRange.start || g.drawRange.count !== Infinity || !fits(o.material)) return;
+      if (!o.isMesh || o.isInstancedMesh && (o.instanceColor || o.morphTexture || !o.instanceMatrix.count || o.instanceMatrix.count > 64) || o.isSkinnedMesh || o.onBeforeRender !== PLAIN || o.morphTargetInfluences) return;
+      const g = o.geometry, P = g.attributes.position; if (!P?.array || P.isInterleavedBufferAttribute || g.drawRange.start || g.drawRange.count !== Infinity || !fits(o.material)) return;
       const names = Object.keys(g.attributes).sort(); if (names.some((k) => g.attributes[k].isInterleavedBufferAttribute || g.attributes[k].isInstancedBufferAttribute || g.attributes[k].usage === THREE.DynamicDrawUsage)) return;
-      const mat = o.material; if (!kinds.has(mat)) kinds.set(mat, paintable(mat) && kind(mat) || mat.uuid);
+      const mat = o.material; if (!kinds.has(mat)) kinds.set(mat, paintable(mat) && kind(mat, true) || mat.uuid);
       const key = [kinds.get(mat), o.renderOrder, o.receiveShadow, o.layers.mask, ...names.map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + a.normalized; })].join('|');
       if (!groups.has(key)) groups.set(key, []);
-      for (let i = 0, n = o.isInstancedMesh ? o.count : 1; i < n; i++) groups.get(key).push([o, i]);          // (flaps drawn as many copies of one: each copy is a part)
+      for (let i = 0, n = o.isInstancedMesh ? o.instanceMatrix.count : 1; i < n; i++) groups.get(key).push([o, i]);          // (flaps drawn as many copies of one: each copy is a part, also one that does not count yet)
     });
     // the table of where each part is
     const total = [...groups.values()].reduce((s, l) => s + l.length, 0); this.rel = new Float32Array(total * 16); this.shown = new Uint8Array(total);
     this.table = new THREE.DataTexture(this.rel, 4, total, THREE.RGBAFormat, THREE.FloatType);
-    this.skeleton = { boneTexture: this.table, update() {} };
+    this.skeleton = { boneTexture: this.table, update() {} }; this.own8 = new Float32Array(total * 8); this.ownTable = new THREE.DataTexture(this.own8, 2, total, THREE.RGBAFormat, THREE.FloatType); this.ownTable.needsUpdate = true;
     for (const list of groups.values()) this.weld(list);
-    aside(renderer); for (const s of this.src) { s.mask = s.group.mesh.layers.mask; s.mesh.layers.mask = 0; s.mesh.traverse = traverse; }                          // (still there, still moved: just not drawn)
-    root.add(this); this.sync(); m.slim = this; this.stale = this.src.some((s) => s.casts); if (this.stale) this.shade();
+    aside(renderer); for (const s of this.src) { s.mask = s.group.mesh.layers.mask; s.mesh.layers.mask = 0; s.mesh.traverse = traverse; s.mesh.updateMatrixWorld = still; }                          // (still there, still moved: just not drawn)
+    root.add(this); this.sync(); if (!only) m.slim = this; this.stale = this.src.some((s) => s.casts); if (this.stale) this.shade();
   }
+
+  // A part of the model that is only built in flight (the SR-71's cabin, 184 meshes of its own) is welded for itself when
+  // it is there. Gives the welded one back, to have its shaders made.
+  join(part) { const s = new Slim(this.m, this.renderer, part); this.more.push(s); s.thin().then(() => s.thin(true)).catch((e) => console.warn('slim', e.message || e)); return s; }
 
   // The model has been changed by hand (two aircraft get moving instruments when they fly, cut out of the finished
   // meshes): everything as it was, and then the same again from what is there now.
-  again() {
-    for (const s of this.src) { delete s.mesh.traverse; if (!s.mesh.layers.mask) s.mesh.layers.mask = s.mask; }
+  again() { this.undo(); this.m.slim = null; const next = new Slim(this.m, this.renderer); return next.thin().then(() => next.thin(true)); }
+  undo() {
+    for (const s of this.more) s.undo();
+    for (const s of this.src) { delete s.mesh.traverse; delete s.mesh.updateMatrixWorld; if (!s.mesh.layers.mask) s.mesh.layers.mask = s.mask; }
     for (const [o, at] of this.replaced) at.add(o);
     for (const G of this.groups) { for (const g of G.geo) g?.dispose(); if (G.own) { const i = this.m.materials.indexOf(G.mesh.material); if (i >= 0) this.m.materials.splice(i, 1); G.mesh.material.dispose(); } }
-    this.cast?.geometry.dispose(); this.table.dispose(); this.removeFromParent(); this.gone = true; this.m.slim = null;
-    const next = new Slim(this.m, this.renderer); return next.thin().then(() => next.thin(true));
+    this.cast?.geometry.dispose(); this.table.dispose(); this.ownTable.dispose(); this.removeFromParent(); this.gone = true;
   }
 
   // one mesh from all of one kind. The parts' own arrays become windows into it, so nothing is held twice.
@@ -128,8 +139,8 @@ export class Slim extends THREE.Object3D {
     for (const s of G.list) s.into = Object.keys(s.mesh.geometry.attributes).map((k) => G.attrs[k]);
     let mat = first.material;
     if (list.some((o) => o.material !== mat)) {                                // (more than one paint: it goes on the corners)
-      const paint = new Uint8Array(nv * 4), coat = new Uint8Array(nv * 4); for (const s of G.list) { const c = coatOf(s.mesh.material); for (let i = s.base * 4, e = i + s.n * 4; i < e; i += 4) { paint[i] = c[0]; paint[i + 1] = c[1]; paint[i + 2] = c[2]; coat[i] = c[4]; coat[i + 1] = c[5]; } }
-      G.attrs.paint = new THREE.BufferAttribute(paint, 4, true); G.attrs.coat = new THREE.BufferAttribute(coat, 4, true); mat = onePaint(mat); this.m.materials.push(mat); G.own = true;
+      const paint = new Uint8Array(nv * 4), coat = new Uint8Array(nv * 4); for (const s of G.list) { const c = coatOf(s.mesh.material); this.own8.set(traits(s.mesh.material), s.id * 8); for (let i = s.base * 4, e = i + s.n * 4; i < e; i += 4) { paint[i] = c[0]; paint[i + 1] = c[1]; paint[i + 2] = c[2]; coat[i] = c[4]; coat[i + 1] = c[5]; } }
+      G.attrs.paint = new THREE.BufferAttribute(paint, 4, true); G.attrs.coat = new THREE.BufferAttribute(coat, 4, true); mat = onePaint(mat, this.ownTable); this.m.materials.push(mat); G.own = true;
     }
     G.attrs.skinIndex = new THREE.BufferAttribute(part, 2); sphere.radius *= 1.25; G.sphere = sphere; G.geo = [];
     const mesh = G.mesh = new THREE.Mesh(this.geometry(G, 0), mat); mesh.isSkinnedMesh = true; mesh.skeleton = this.skeleton; mesh.name = 'slim ' + (mat.name || first.name);
@@ -144,11 +155,11 @@ export class Slim extends THREE.Object3D {
 
   // the stretches of this mesh's list that this camera sees
   inView(add, camera, g) {
-    let last = -2;
+    let last = -2; _eye.at(camera, this.root.matrixWorld);
     for (const { s, from, count, cells } of g.userData.parts) {
       if (!cells || count < SMALL) { add(from, count); continue; }                  // (sooner drawn than looked at)
-      if (s.place !== last || last < 0) { viewIn(_f, camera, _m2.multiplyMatrices(this.root.matrixWorld, _m.fromArray(this.rel, s.id * 16))); last = s.place; }       // (what hangs on one thing sees the camera from one place)
-      for (let c = 0; c < cells.length; c += 8) { _b.min.fromArray(cells, c + 2); _b.max.fromArray(cells, c + 5); if (_f.intersectsBox(_b)) add(from + cells[c], cells[c + 1]); }
+      if (s.place !== last || last < 0) { _eye.from(this.rel, s.id * 16); last = s.place; }       // (what hangs on one thing sees the camera from one place)
+      for (let c = 0; c < cells.length; c += 8) if (_eye.sees(cells, c + 2)) add(from + cells[c], cells[c + 1]);
     }
   }
 
@@ -248,14 +259,14 @@ export class Slim extends THREE.Object3D {
   }
 
   // which mesh draws this part now
-  of(mesh) { for (const s of this.src) if (s.mesh === mesh) return s.group.mesh; return mesh; }
+  of(mesh) { for (const s of this.src) if (s.mesh === mesh) return s.group.mesh; for (const x of this.more) { const o = x.of(mesh); if (o !== mesh) return o; } return mesh; }
 
   // Work out the shorter lists: first for what can be seen now, and with `rest` for what is inside. Until they are here
   // the whole model is drawn.
   async thin(rest = false) {
     const nodes = new Map();
     if (!this.box) {
-      const box = this.box = new THREE.Box3(); for (const s of this.src) { const g = s.mesh.geometry; if (!g.boundingBox) g.computeBoundingBox(); if (this.shown[s.id]) box.union(new THREE.Box3().copy(g.boundingBox).applyMatrix4(_m.fromArray(this.rel, s.id * 16))); }
+      const box = this.box = new THREE.Box3(); for (const s of this.src) { const g = s.mesh.geometry; if (!g.boundingBox) g.computeBoundingBox(); if (this.shown[s.id] || this.only) box.union(new THREE.Box3().copy(g.boundingBox).applyMatrix4(_m.fromArray(this.rel, s.id * 16))); }
       this.reach = box.clone().expandByScalar(0.4); box.expandByScalar(-0.15 * Math.min(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z));       // (its corners are air)
     }
     const first = !this.lists, lists = this.lists || [[], ...ERRS.map(() => [])], places = this.places || lists.map(() => []), shown = this.shown.slice();

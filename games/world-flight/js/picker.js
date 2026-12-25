@@ -300,7 +300,7 @@ export class Picker {
     const n = 2 ** z, x = Math.floor(lonTile(lon, z)), y = Math.floor(latTile(lat, z)), k = z + '/' + x + '/' + y;
     if (this.namesAsked.has(k) || y < 0 || y >= n) return;
     this.namesAsked.add(k);
-    this.maps.ask(z, x, y, { names: true }, {}, 5).then(() => { if (this.sel) this.fill(); });
+    this.maps.ask(z, x, y, { names: true }, {}, 5).then((m) => { if (m?.left) this.namesAsked.delete(k); if (this.sel) this.fill(); });
   }
   label() { let e = this.pool.pop(); if (!e) { e = document.createElement('div'); this.layer.appendChild(e); } return e; }
 

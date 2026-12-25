@@ -3,14 +3,15 @@
 // the page uses: -Z forward, +Y up, +X starboard, origin at the centre of gravity.
 import * as THREE from 'three';
 import { patch } from '../atmo.js';
-import { buildPilot, loadHands, turnHose } from './pilot.js';
+import { buildPilot, pilotSteps, loadHands, turnHose } from './pilot.js';
 import { NOISE, FINE, calm } from './finish.js';
 import { surface, clearGlass, padShade, lit, shadeOf, makeDetail, groundCopy, outdoors, LIGHT, DETAIL } from './skin.js';
 import { katyPaint } from './paint.js';
 import { buildExhaust, ZC as PIPE_Z, BORE } from './engine.js';
-import { shadowProxies } from './merge.js';
+import { shadowPieces } from './merge.js';
 import {finishIntakes} from './inlet.js';
 import { splitRudder } from './split-rudder.js';
+import { SHADERS, room, building, sendShapes, firstDrawings, inPieces } from './ready.js';
 
 export const CG = new THREE.Vector3(2.74, 0, 1.16);      // Blender coordinates; the main wheels are at x = 2.97
 export const GEAR_H = 1.16;                              // centre of gravity above the ground when standing on its wheels
@@ -228,7 +229,7 @@ export function clearMaterial(key, alpha, color = 0x0b0e10, parts = GLASS) {
 
 // one level of detail of the aircraft: its meshes, its moving parts, its pilot
 class JetModel {
-  constructor(man, buf, lod, jet) {
+  constructor(man, buf, lod, jet, later = false) {
     this.lod = lod;
     // The normal and index attributes already keep this buffer alive. Let a
     // section build its own editable index lists without another download.
@@ -246,6 +247,10 @@ class JetModel {
       // a rod that works a surface: its fixed end is the pivot, its other end is on the surface it is linked to
       if (p.link) { const fixed = pivot.position.clone(), end = new THREE.Vector3().fromArray(p.link.end), dir = end.clone().sub(fixed); this.links.push({ part: this.parts[name], to: p.link.to, fixed, end, len: dir.length(), dir: dir.normalize() }); }
     }
+    // (a model that comes while the page is running is put together piece by piece: ready.js, inPieces)
+    this.work = this.build(man, buf, lod, jet); if (!later) for (const _ of this.work);
+  }
+  *build(man, buf, lod, jet) {
     const [b0, b1] = man.bbox, sx = (b1[0] - b0[0]) / 65535, sy = (b1[1] - b0[1]) / 65535, sz = (b1[2] - b0[2]) / 65535;
     const mats = man.materials.map((m) => this.material(m, man.consts));
     // straps as they lie on the empty seat; and the plain ones the inspection page starts from, which dresses the seat itself
@@ -281,20 +286,22 @@ class JetModel {
       if (g.empty || g.lab) { mesh.castShadow = false; (g.empty ? this.empty : this.bare).add(mesh); }
       else if (g.part) { const p = this.parts[g.part]; mesh.position.copy(p.pivot.position).negate(); p.pivot.add(mesh); }
       else this.model.add(mesh);
+      yield;
     }
-    this.splitTail = splitRudder(this);
+    this.splitTail = splitRudder(this); yield;
     this.pilot = jet.sectionOnly ? new THREE.Group() : jet.newPilot();
     this.head = this.pilot.userData.head || new THREE.Group(); this.model.add(this.pilot);
-    this.oxygenLine=this.pilot.getObjectByName('Flexible oxygen line');
+    this.oxygenLine=this.pilot.getObjectByName('Flexible oxygen line'); yield;
     if (!jet.sectionOnly) {
       this.materials.push(...this.pilot.userData.materials); for (const m of this.pilot.userData.materials) if (!m.transparent) lit(m, { open: [.62, .10], inside: true });      // (he sits under the canopy, in the tub)
       const ex = buildExhaust(jet.uHeat); for (const m of ex.userData.materials) lit(m, { open: [.42, .30] }); this.model.add(ex); this.materials.push(...ex.userData.materials);
     }
+    yield;
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
     this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion(); this._ax = new THREE.Vector3(1, 0, 0);
     // The aircraft has a pass of its own (layer 1) and is drawn only there. Its shadow is cast by stand-ins, one for
     // each group of parts that moves together, which are on the world's layer (merge.js says why).
-    if (!jet.sectionOnly) shadowProxies(this.model, Object.values(this.parts).map((p) => p.pivot));
+    if (!jet.sectionOnly) yield* shadowPieces(this.model, Object.values(this.parts).map((p) => p.pivot));
     this.model.traverse((o) => { if (!o.isShadowProxy) o.layers.set(1); });
   }
 
@@ -440,7 +447,7 @@ export class Jet {
   }
   // one pilot is built; each level of detail gets its own copy of him (same meshes)
   newPilot() {
-    if (!this._pilot) { this._pilot = buildPilot(this.hands); return this._pilot; }
+    if (!this._pilot) { this._pilot = this._early || buildPilot(this.hands); this._early = null; return this._pilot; }
     // (a copy is made by writing the original's userData out as text and reading it back; with the head and the
     // materials in there that means writing out every mesh and texture of the pilot, so they are taken out first)
     const ud = this._pilot.userData; this._pilot.userData = {};
@@ -494,7 +501,7 @@ export class Jet {
   }
 
   // in flight, once a frame: how sun and sky are balanced, and the colour of the ground below (skin.js)
-  light(renderer, atmo, flight) { outdoors(atmo); if (FINE.on) groundCopy(renderer, atmo.uniforms, flight.pos, flight.agl || 0); }
+  light(renderer, atmo, flight) { outdoors(atmo, this.bare); if (FINE.on) groundCopy(renderer, atmo.uniforms, flight.pos, flight.agl || 0); }
 
   // a point given in Blender coordinates, in the body frame
   body(x, y, z, out = new THREE.Vector3()) { return out.set(x, y, z).applyMatrix4(this.toBody); }
@@ -512,7 +519,9 @@ export class Jet {
 // material's hands for the moment of asking). `placesNow()` gives them afresh each time it is asked. Asked for all at once, sixty shaders stopped the page for a second
 // and the frames stuttered while the graphics card built them; so they are asked for one a frame. It resolves when
 // the first place's are ready; the other place's follow behind, slowly.
-export async function prebuild(renderer, m, placesNow) {
+// Then its shapes, its pictures and each part's first drawing are done too, a little each frame (ready.js), and the place is
+// noted in `m.places`; `there(scene)` is told. Only in such a place does a full model take over from the light one.
+export async function prebuild(renderer, m, placesNow, there, rush = false) {
   const seen = new Set(), meshes = [], done = new Set();
   m.model.traverse((o) => { if (!o.isMesh || o.isShadowProxy || !o.layers.mask || Array.isArray(o.material)) return; const k = o.material.uuid + (o.receiveShadow ? 'r' : ''); if (!seen.has(k)) { seen.add(k); meshes.push(o); } });
   // Match the actual render target while requesting a shader. The hangar
@@ -526,35 +535,43 @@ export async function prebuild(renderer, m, placesNow) {
       if (target !== previous) renderer.setRenderTarget(previous);
     }
   };
-  const one = (o, P) => { const mat = o.material, keep = mat.envMap; try { mat.envMap = P.env; request(P, o, false); } catch (e) { console.warn('precompile', e); } finally { mat.envMap = keep; } };
+  const one = (o, P) => { const mat = o.material, keep = mat.envMap; try { mat.envMap = P.env; request(P, o, false); const p = renderer.properties.get(mat).currentProgram; building(p); return p; } catch (e) { console.warn('precompile', e); } finally { mat.envMap = keep; } };
   const next = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); }).then(calm);
-  const pass = async (P, gap) => { for (const o of meshes) { one(o, P); for (let k = 0; k < gap; k++) await next(); } };
+  const pass = async (P, first) => {
+    if (first) SHADERS.first++;
+    try { for (const o of meshes) { do await next(); while (!room() || !first && SHADERS.first); one(o, P); } } finally { if (first) SHADERS.first--; }
+  };
   const whole = (P) => { const keep = m.materials.map((x) => x.envMap); try { for (const x of m.materials) x.envMap = P.env; return request(P, m.model, true); } finally { m.materials.forEach((x, i) => { x.envMap = keep[i]; }); } };
   const wait = (P) => Promise.race([whole(P), new Promise((r) => setTimeout(r, 15000))]).catch((e) => console.warn('precompile', e));
+  const settle = async (P) => { if (!m.places) return; await sendShapes(renderer, m, next); await firstDrawings(renderer, m, P, (o) => one(o, P), next); m.places.add(P.scene); there?.(P.scene); };
+  if (m.held) m.places = new Set();
   if (FINE.on) await makeDetail(renderer);
   const left = () => placesNow().filter((P) => P && P.env && !done.has(P.scene));
   // where it stands now; and if it has been moved meanwhile (the flight began), where it stands then
-  for (let k = 0; k < 3; k++) { const P = placesNow()[0]; if (!P || !P.env || done.has(P.scene)) break; done.add(P.scene); await pass(P, 1); await wait(P); }
-  for (const P of left()) { done.add(P.scene); pass(P, 3).then(() => wait(P)).catch((e) => console.warn('precompile', e)); }
+  for (let k = 0; k < 3; k++) { const P = placesNow()[0]; if (!P || !P.env || done.has(P.scene)) break; done.add(P.scene); if (!rush) await pass(P, true); await wait(P); await settle(P); }          // (rush: no picture is being drawn that could stutter)
+  for (const P of left()) { done.add(P.scene); pass(P, false).then(() => wait(P)).then(() => settle(P)).catch((e) => console.warn('precompile', e)); }
 }
 
 async function fetchLod(lod, base, onProgress) {
   // browsers keep the model for a day: the number on the end changes when the export does, so nobody flies an old one
   return Promise.all([grab(base + 'jet-' + lod + '.json?v=' + MODEL_V).then((b) => JSON.parse(new TextDecoder().decode(b))), fetchBin(base + 'jet-' + lod + '.bin.gz?v=' + MODEL_V, onProgress)]);
 }
-export async function loadJet(lod = 'hi', base = './assets/jet/', onProgress) {
+export async function loadJet(lod = 'hi', base = './assets/jet/', onProgress, quiet = false) {
   // (the pilot's hands are wanted but never waited for: after six seconds he is built with plain ones)
   const hands = Promise.race([loadHands(), new Promise((r) => setTimeout(() => r(null), 6000))]);
   const jet = new Jet(), [[man, buf], hd] = await Promise.all([fetchLod(lod, base, onProgress), hands]);
+  jet.hold = !!quiet;          // (coming in behind another aircraft: not here until the page says so, see holdBack in ready.js)
   const handsGot = hd;
   jet.hands = handsGot;
-  jet.add(lod, man, buf);
+  if (!quiet) { jet.add(lod, man, buf); return jet; }
+  await inPieces({ work: (function* () { jet._early = yield* pilotSteps(jet.hands); })() }); await new Promise((r) => setTimeout(r, 12));
+  jet.addModel(lod, await inPieces(new JetModel(man, buf, lod, jet, true)));
   return jet;
 }
 // bring in another level of detail later, without holding anything up
 export async function addLod(jet, lod, base = './assets/jet/') {
   if (jet.has(lod)) return jet;
   const [man, buf] = await fetchLod(lod, base);
-  jet.add(lod, man, buf);
+  jet.addModel(lod, await inPieces(new JetModel(man, buf, lod, jet, true)));
   return jet;
 }

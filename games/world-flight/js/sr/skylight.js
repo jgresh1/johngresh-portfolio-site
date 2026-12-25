@@ -36,6 +36,9 @@ export function shell(root){
 // `part` is the outside of the aircraft ('shell') or the front cockpit ('cabin').
 export async function loadSky(root,lod,part='shell'){
   const meshes=shell(root).map(o=>o.geometry);
+  // (the room for it is there from the start, all zero, which is what the shader reads when there is none: slim.js joins
+  // the parts into larger ones meanwhile, and only what is written into the same room reaches those)
+  if(lod==='lo')for(const g of meshes)if(!g.attributes.covered)g.setAttribute('covered',new T.BufferAttribute(new Uint8Array(g.attributes.position.count),1,true));
   try{
     const reply=await fetch(new URL('../../assets/inspect/'+part+'-'+lod+'.aoz?v=4',import.meta.url));
     if(!reply.ok)return false;
@@ -46,7 +49,8 @@ export async function loadSky(root,lod,part='shell'){
     for(const g of meshes){
       const n=g.attributes.position.count,a=new Uint8Array(n);
       for(let i=0;i<n;i++)a[i]=last=(last+bytes[at++])&255;
-      g.setAttribute('covered',new T.BufferAttribute(a,1,true));
+      const room=g.attributes.covered;
+      if(room?.array.length===n){room.array.set(a);room.needsUpdate=true}else g.setAttribute('covered',new T.BufferAttribute(a,1,true));
     }
     return true;
   }catch{return false}

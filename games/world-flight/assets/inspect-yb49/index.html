@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<script>if (top === self) location.replace('../../?plane=yb49');</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Northrop YB-49</title>
+<meta name="description" content="The 1948 Northrop YB-49 jet flying wing, inside and out. Walk round it, open it up, and fly it.">
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="stylesheet" href="ui.css">
+<link rel="modulepreload" href="js/app.js">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="The aircraft. Drag to turn, scroll to come closer, click a part to see what it is."></canvas>
+<div id="load"><picture><source media="(max-aspect-ratio: 1/1)" srcset="assets/first_tall.webp"><img src="assets/first.webp" alt="" fetchpriority="high" decoding="sync"></picture><div><b>Northrop YB-49</b><p>Muroc, California. October 1948.</p><i><u></u></i><span></span></div></div>
+<header id="top"><h1>Northrop YB-49</h1><p id="sub">Muroc, California. October 1948.</p></header>
+<nav id="mode"><button data-m="look" class="on">Look</button><button data-m="fly">Fly</button></nav>
+<aside id="side">
+  <div class="tabs"><button data-t="open" class="on">Open up</button><button data-t="move">Work it</button><button data-t="go">Go to</button></div>
+  <section data-t="open" class="on"><div id="cut"></div><div id="layers"></div></section>
+  <section data-t="move"><div id="moves"></div></section>
+  <section data-t="go"><input id="find" type="search" placeholder="Find a part" autocomplete="off" spellcheck="false"><div id="found"></div><div id="marks"></div></section>
+  <footer><label for="hour">Time of day</label><input id="hour" type="range" min="6.6" max="17.4" step=".05" value="15.4"><output id="clock"></output></footer>
+</aside>
+<div id="card" hidden><button id="shut" aria-label="Close">&#215;</button><h2></h2><p></p><small></small><button id="near">Come closer</button><button id="lone">Hide it</button></div>
+<div id="tip" hidden></div>
+<div id="hud" hidden>
+  <div class="d"><span>Speed</span><b id="hs"></b><em>mph</em></div><div class="d"><span>Height</span><b id="hh"></b><em>ft</em></div><div class="d"><span>Climb</span><b id="hc"></b><em>ft/min</em></div><div class="d"><span>Heading</span><b id="hd"></b><em>&deg;</em></div>
+  <div class="d bar"><span>Power</span><i><u id="hp"></u></i></div><div class="d"><span>Gear</span><b id="hg"></b></div><div class="d"><span>Flaps</span><b id="hf"></b></div><p id="say"></p>
+</div>
+<canvas id="map" width="360" height="360" hidden></canvas>
+<div id="flybar" hidden><button data-f="view">View</button><button data-f="gear">Gear</button><button data-f="flap">Flaps</button><button data-f="brake">Air brake</button><button data-f="air">Start in the air</button><button data-f="ramp">Start on the ramp</button><button data-f="keys">Keys</button></div>
+<div id="stick" hidden><i></i></div><div id="lever" hidden><i></i></div>
+<div id="keys" hidden></div>
+<div id="cap" hidden><p></p><div><button data-c="-1">Back</button><small></small><button data-c="1">Next</button><button data-c="0">End</button></div></div>
+<div id="veil"></div>
+<div id="tools"><button id="torch" aria-label="Torch">Torch</button><button id="hush" aria-label="Sound">Sound off</button></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

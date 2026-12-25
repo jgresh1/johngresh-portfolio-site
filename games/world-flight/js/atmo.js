@@ -369,6 +369,7 @@ export function installCascades() {
 #endif`);
 }
 
+const _one = new THREE.Vector3(1, 1, 1);
 export class SunShadows {
   // near: { size, radius } adds one more map held tight round a moving object (the aircraft). It is listed first,
   // and holds the aircraft, which the others leave out (merge.js) as long as this one is on: it shades itself crisply at any height.
@@ -413,7 +414,9 @@ export class SunShadows {
 
   // keep the tight map on a point (call every frame the object moves). `reach`: from there to the object's farthest end; `height`: over
   // the ground, so that its shade down there is in the map too (as far as 900 m along the light)
-  follow(p, reach = 7, height = 0) {
+  // body: the aircraft itself. With `half` set (phones) its map is drawn in every second picture only, and in between the
+  // one from before goes on with the aircraft as if it were painted on it.
+  follow(p, reach = 7, height = 0, body = null) {
     const l = this.near; if (!l) return;
     const own = this.nearShadow && this.nearOn && this.lit; for (const g of this.lights) g.shadow.camera.userData.alone = own;
     if (this.nearShadow && (!this.nearOn || !this.lit)) {  // parked: it only has to go on pointing the sun's way
@@ -421,14 +424,17 @@ export class SunShadows {
       l.position.copy(l.target.position).addScaledVector(ATMO.sunDir, 10); l.updateMatrixWorld();
       return;
     }
+    let due = !this.half || body !== this.nearBody || !(this.nearHeld = !this.nearHeld); this.nearBody = body;
     if (this.nearShadow) {
       const R = this.nearR = Math.max(7, reach), C = l.shadow.camera, far = Math.round(2 * R + 50 + Math.min(900, Math.max(0, height) / Math.max(ATMO.sunDir.y, .05)));
-      if (this.nearParked || C.right !== R || C.far !== far) { Object.assign(C, { left: -R, right: R, top: R, bottom: -R, near: 1, far }); C.updateProjectionMatrix(); l.shadow.bias = -.0384 / far; l.shadow.normalBias = .002 * R; }
+      if (this.nearParked || C.right !== R || C.far !== far) { Object.assign(C, { left: -R, right: R, top: R, bottom: -R, near: 1, far }); C.updateProjectionMatrix(); l.shadow.bias = -.0384 / far; l.shadow.normalBias = .002 * R; due = true; }
       this.nearParked = false;
     }
     l.target.position.copy(p); l.position.copy(p).addScaledVector(ATMO.sunDir, this.nearR + 25);
     l.target.updateMatrixWorld(); l.updateMatrixWorld();
-    if (this.nearShadow) l.shadow.needsUpdate = true;
+    if (!this.nearShadow) return;
+    if (this.half && body) { const now = (this._now ||= new THREE.Matrix4()).compose(body.position, body.quaternion, _one), was = this._was ||= new THREE.Matrix4(); if (due) { was.copy(now); this.nearHeld = false; } else { l.shadow.matrix.multiply(was).multiply(now.invert()); return; } }
+    l.shadow.needsUpdate = true;
   }
 
   // Do without the cascades (sun) or the tight map (near), for a machine that cannot keep up. The lights go on
@@ -604,7 +610,8 @@ export function makeSky() {
 // It is asked for again whenever the light or the sky has changed, so the generator, the little scene and their
 // shaders are made once and kept: made and thrown away each time, every one of those shaders was built again.
 let ENV = null;
-export function makeEnvironment(renderer, sky, prev) {
+// lean: the generator's scratch picture, as large as the result, is let go each time
+export function makeEnvironment(renderer, sky, prev, lean = false) {
   if (!ENV || ENV.renderer !== renderer || ENV.sky !== sky) {
     const pm = new THREE.PMREMGenerator(renderer), sc = new THREE.Scene();
     // The environment uses the very same light and weather inputs. Copying
@@ -629,6 +636,6 @@ export function makeEnvironment(renderer, sky, prev) {
   const floor = new THREE.Color(f(0.4 * h.r + 0.6 * z.r, 0.17, c.r, 0.012), f(0.4 * h.g + 0.6 * z.g, 0.165, c.g, 0.009), f(0.4 * h.b + 0.6 * z.b, 0.145, c.b, 0.006));
   ENV.g.material.color.copy(floor);
   const rt = ENV.pm.fromScene(ENV.sc, 0, 1, 2000);
-  if (prev) prev.dispose();
+  if (prev) prev.dispose(); if (lean) ENV.pm._pingPongRenderTarget?.dispose();
   return rt;
 }

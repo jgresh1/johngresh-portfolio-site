@@ -382,7 +382,7 @@ function act(cmd){
   if(cmd==='home'){
     marks.dismiss();v.spin=false;on('spin',false);if(v.lookAft)v.lookAngle=0;rig.home(v.mode==='cockpit');redraw(true);return;
   }
-  if(cmd==='spin'){v.spin=!v.spin;on('spin',v.spin);redraw();return}
+  if(cmd==='spin'){v.spin=!v.spin;if(v.spin)rig.settle();on('spin',v.spin);redraw();return}
   if(cmd==='closer'||cmd==='further'){rig.zoom(cmd==='closer'?.739:1.382);redraw();return}
   if(cmd.startsWith('sw-'))return operate(cmd.slice(3));
   if(cmd==='cockpit'||cmd==='engine'||cmd==='cutaway')return change(cmd);
@@ -615,6 +615,7 @@ async function boot(){
   if(v.sub==='finish'&&v.lamp==='hall')show.load();
   if(v.sub==='finish'&&v.lamp==='sky')show.loadSky();
   kerf=section(st,inst,v);floor=footprint(st);rig=cameraRig(st,v,p,inst);
+  if(!rig.settle||!rig.prime)throw new TypeError('older camera file');
   marks=annotations(inst,st,p,v,rig,act);
   const want=inst.request(v);mark('materials');
   // Parallel shader compilation can run during construction of the
@@ -655,7 +656,7 @@ async function boot(){
   render(false,true);progress(100,'Ready');
   photo=stillCamera({st,v,rig,act,redraw,ratio:()=>rate,prepare:()=>{rig.update(0,true);redraw(true);render(false,true)}});
   events({cv,st,p,v,rig,ui,photo,act,change,marks,redraw,operate,setLevel,flight,session,note});
-  await frame();ready=true;mark('ready');
+  await frame();ready=true;mark('ready');setTimeout(()=>{if(!dead)rig.prime()},400);
   const loading=el('loading');
   loading.classList.add('ready');setTimeout(()=>{if(!dead)loading.hidden=true},350);
   const resize=()=>resizeDirty=true;
@@ -671,5 +672,7 @@ async function boot(){
 }
 boot().catch(err=>{
   console.error(err);
-  window.issue(st?'Unable to load the aircraft. Check your connection and retry.':'WebGL 2 is required to inspect the aircraft.');
+  // a program file older than the page: see unfit there
+  const tell=st&&err instanceof TypeError&&!/fetch/i.test(err.message)?window.unfit:window.issue;
+  tell(st?'Unable to load the aircraft. Check your connection and retry.':'WebGL 2 is required to inspect the aircraft.');
 });

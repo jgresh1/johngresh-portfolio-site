@@ -3,7 +3,7 @@
 // The same visitor's phone need not work the same thing out twice: what comes out is kept in the browser's own store,
 // under a number made from everything that went in and the mark of this build. A changed model has another number, so
 // nothing old is ever used.
-import { lighter, thinRoom } from './thin.js?v=wf33';
+import { lighter, thinRoom } from './thin.js?v=wf40';
 
 const NAME = 'world-flight-thin', MOST = 600;
 const store = new Promise((yes) => {

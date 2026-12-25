@@ -345,6 +345,8 @@ export class Globe {
   // the clouds give way as the camera comes down among them: thin ones first, all of them by 250 km
   thinOut(d) { const km = (d - 1) * 6371; return 1 - clamp(Math.log(km / 250) / Math.log(3200 / 250), 0, 1); }
   // the flight is on screen: what was still on order for the globe is dropped (it is asked for again when the globe comes back)
+  // nobody looks at it, and the card needs the room (rest.js)
+  sleep() { this.rest(); for (const p of this.set.pyramids) p.sleep(); }
   rest() { for (const l of [this.nasa, this.esri, this.high]) l.clear(); }
   // true when nothing more is on its way for the view as it stands
   get settled() { return ![this.nasa, this.esri, this.high].some((l) => l.busy || l.jobs.length) && !this.set.news; }

@@ -63,7 +63,9 @@ void loadMat(){ int m = int(vMJ.x + .5); ivec2 o = ivec2((m & 15) * 16, m >> 4);
   if ((mFlag & 1) != 0) { a = texelFetch(uMT, o + ivec2(9, 0), 0); b = texelFetch(uMT, o + ivec2(10, 0), 0); skO = ivec3(a.xyz); skE = int(b.w + .5); uSkX = vec4(b.xy, a.w, b.z); uSkY = texelFetch(uMT, o + ivec2(11, 0), 0); uSkR = texelFetch(uMT, o + ivec2(12, 0), 0); }
 #endif
   int i = int(vMJ.y + .5); ivec2 p = ivec2((i & 63) * 3, i >> 6); vec4 r1 = texelFetch(uJT, p + ivec2(1, 0), 0); jN = transpose(mat3(texelFetch(uJT, p, 0).xyz, r1.xyz, texelFetch(uJT, p + ivec2(2, 0), 0).xyz));
-  if ((mFlag & 32) != 0) { float y = dot(r1, vec4(vKp, 1.)), h = uPipes[y < 0. ? clamp(int((y + 11.16) / 1.0033), 0, 3) : 4 + clamp(int((y - 7.15) / 1.0033), 0, 3)]; mGlow = vec3(1., .17, .022) * h * h * (1. - .75 * smoothstep(.0, .9, vKp.x)); } }      // the inside of a tail pipe, by the engine it belongs to
+  if ((mFlag & 32) != 0) { float y = dot(r1, vec4(vKp, 1.)), h = uPipes[y < 0. ? clamp(int((y + 11.16) / 1.0033), 0, 3) : 4 + clamp(int((y - 7.15) / 1.0033), 0, 3)]; float far = clamp((vKp.x - 3.) / 4., 0., 1.), k = exp(-2.8 * far), skin = step(4.4, vKp.x) * smoothstep(.1, .5, dot(normalize(vKn.yz + 1e-5), normalize(vKp.yz + 1e-5))); mGlow = vec3(1., .17 * mix(.45, 1., k), .022 * k) * h * h * .22 * k * (1. - .93 * skin); } }
+  // A tail pipe, by the engine it belongs to: brightest and most yellow round the turbine (3 m along the engine), dull red towards its end (7 m). Its outside, a skin
+  // with air on it, hardly shows. How bright it was at night is a guess.
 `;
 // The crew's lamps: one over the pilots' panel, one over the flight engineer's, whose corner no daylight reaches. (Lamps on goosenecks are there in the source;
 // how bright they were, and that they burn by day, is a guess.)
@@ -133,7 +135,7 @@ if ((mFlag & 1) != 0) { vec2 skG = vec2(0.); vec3 skA_, skB_;
   // every bay between ribs and stringers is drawn a little hollow or full
   float u = clamp((a - a0) / (a1 - a0), 0., 1.), v = clamp((b - b0) / (b1 - b0), 0., 1.), hb = sh1(vec2(i, j) + 11.), amp = uXtra.w * (hb * 1.5 - .45) * (1. - .75 * smoothstep(.02, .2, pw)); vec2 L = vec2(a1 - a0, (b1 - b0) * c);
   skG += amp * vec2(cos(3.14159 * u) * sin(3.14159 * v) / max(L.x, .05), sin(3.14159 * u) * cos(3.14159 * v) / max(L.y, .05));
-  skT = sh1(vec2(C.b, 5.)) - .5; skF = C.a; vec2 off = sh2(vec2(C.b, 9.)) * 7.;
+  skT = (sh1(vec2(C.b, 5.)) - .5) * 1.5; skF = C.a; skG += (sh2(vec2(C.b, 21.)) - .5) * .02; vec2 off = sh2(vec2(C.b, 9.)) * 7.;
   ${fine ? `dt = texture(uDet, vec3(vec2(a, sA) / uTx.y + off, uTx.x)); vec4 dt2 = texture(uDet, vec3(vec2(a * .96 - sA * .28, sA * .96 + a * .28) / (uTx.y * 3.37) + off.yx, uTx.x)); vec2 fn = dCloser(pw, uTx.y); vec2 dg = (dt.xy + dt2.xy * (1. - fn.x)) - 1. + fn.x * .5; dt = mix(dt, dt2, .5);
   if (fn.x > .01) { vec4 d3 = textureLod(uDet, vec3(vec2(a * .92 + sA * .39, sA * .92 - a * .39) / uTx.y * 6.13 + off.yx, uTx.x), fn.y); dg = dg * (1. - .4 * fn.x) + (d3.xy * 2. - 1.) * .8 * fn.x; dt += fn.x * .45 * (d3 - .5); }
   skG += dg * uTx.z * (1. - min(1., skD));` : ''}
@@ -155,16 +157,47 @@ dOver(diffuseColor.rgb, metalnessFactor, uDirtC, 0., dq); roughnessFactor = mix(
 { float g = min(skD, 1.); diffuseColor.rgb *= 1. - g * .96; acOwn = 1. - g * .85; }
 { vec3 n2 = dBend(lN, slope, uTx.z * (1. - dq * .5) * (1. - wr * .6)); normal = normalize(normal + normalize(normalMatrix * (jN * n2)) - normalize(normalMatrix * (jN * lN))); }
 `;
+// The map of the sun's shade is 58 m wide for this aircraft, three centimetres from dot to dot. Three softens an edge with five samples that are turned
+// from dot to dot of the picture, and from close by that is a pattern of dots. Here the samples stay where they are and are weighed like a tent (nine, for
+// 5 x 5 dots of the map), which gives an even edge of the same width.
+const SUN = ['getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )', 'ybSun( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, vDirectionalShadowCoord[ i ] )', /* glsl */`
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )
+float ybSun( sampler2DShadow m, vec2 size, float bias, vec4 c ){ vec3 p = c.xyz / c.w; p.z += bias; if (any(lessThan(p.xy, vec2(0.))) || any(greaterThan(p, vec3(1.)))) return 1.;
+  vec2 u = p.xy * size, b = floor(u + .5), f = u + .5 - b, w0 = 4. - 3. * f, w2 = 1. + 3. * f, a0 = (3. - 2. * f) / w0 - 2., a1 = (3. + f) / 7., a2 = f / w2 + 2.; b = (b - .5) / size; a0 = a0 / size + b; a1 = a1 / size + b; a2 = a2 / size + b;
+  return (w0.y * (w0.x * texture(m, vec3(a0.x, a0.y, p.z)) + 7. * texture(m, vec3(a1.x, a0.y, p.z)) + w2.x * texture(m, vec3(a2.x, a0.y, p.z)))
+    + 7. * (w0.x * texture(m, vec3(a0.x, a1.y, p.z)) + 7. * texture(m, vec3(a1.x, a1.y, p.z)) + w2.x * texture(m, vec3(a2.x, a1.y, p.z)))
+    + w2.y * (w0.x * texture(m, vec3(a0.x, a2.y, p.z)) + 7. * texture(m, vec3(a1.x, a2.y, p.z)) + w2.x * texture(m, vec3(a2.x, a2.y, p.z)))) / 144.; }
+#endif
+`];
+const evenShade = (m) => { const was = m.onBeforeCompile, key = m.customProgramCacheKey(); m.customProgramCacheKey = () => key + '-ybs';
+  m.onBeforeCompile = function (s, r) { was.call(this, s, r); if (s.fragmentShader.includes(SUN[0])) s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + SUN[2]).replace(SUN[0], SUN[1]); }; return m; };
 const SOLID = (T, lamps, uv, two) => {
   const fine = FINE.on, m = new THREE.MeshStandardMaterial({ color: 0xffffff, side: two ? THREE.DoubleSide : THREE.FrontSide }); m.name = 'yb49' + (uv ? '-skin' : '') + (two ? '-two' : ''); if (uv) m.defines = { ...m.defines, YB_UV: 1 };
   const parts = { vertPars: VERT_PARS, vert: VERT, fragPars: 'varying vec3 vKp; varying vec3 vKn;' + DET_GLSL + HEAD + LAMPS + SKIN_HEAD, color: 'loadMat(); diffuseColor.rgb = mColor;', rough: 'roughnessFactor = mRough;', metal: 'metalnessFactor = mMetal;', normal: SURF(fine), emissive: 'totalEmissiveRadiance += mGlow + diffuseColor.rgb * ybLamps(vKp, lN);' };
-  return jointed(lit(patch(m, 'jet-yb' + (uv ? 'u' : '') + (fine ? 'f' : ''), parts, { ...T, uDet: DETAIL.uDet, ...lamps })), T);
+  return evenShade(jointed(lit(patch(m, 'jet-yb' + (uv ? 'u' : '') + (fine ? 'f' : ''), parts, { ...T, uDet: DETAIL.uDet, ...lamps })), T));
 };
+// From the seats the glass is an arm's length away and the eye looks far. Whatever changes from one triangle of the bubble to the next (how shaded its corners
+// are, which way they look) was, where the glass curves away, a fan of faint long streaks across the sky; hairlines and specks, out of focus for that eye, too.
+// So from inside the glass takes the same from the view everywhere.
+// Which side is seen: Three draws the back of see-through glass in a pass of its own (FLIP_SIDED) and turns the faces round for it, so that `faceDirection` says
+// "front" there as well. Without a word about that the glass was drawn from the seats as it is from outside, dust, mirror images and all.
+const SIDE = `
+#ifdef FLIP_SIDED
+#define YB_IN 1.0
+#else
+#define YB_IN ( 1.0 - step( 0.0, faceDirection ) )
+#endif
+`;
+const DUSTY = 'gHair = smoothstep(', EVEN = [['gIn = 1.0 - step( 0.0, faceDirection )', 'gIn = YB_IN'], ['gEdge = smoothstep(', 'gEdge = ( 1.0 - gIn ) * smoothstep('], ['float gNv = abs( dot( normal, normalize( vViewPosition ) ) )', 'float gNv = mix( abs( dot( normal, normalize( vViewPosition ) ) ), 0.8, gIn )']];
+// In the hall the bubble mirrors its lamps and window panes, and as it is far longer than it is wide each was drawn out into a hard white streak across
+// the cockpit. There (uUpK tells the hall from the open sky) the mirror image is softer, and what is brightest in it is held back.
+const HALL = 'step( uUpK, 1.7 )', MIRROR = ['radiance = radiance * so * g + back;', `radiance = radiance / ( 1.0 + 0.6 * ${HALL} * max( radiance.r, max( radiance.g, radiance.b ) ) ) * so * g + back;`];
 // Glass is the game's own clear glass; coloured panes (goggles, lamps, a film of oil) take their colour from the table.
 function pane(T) {
   const m = clearGlass('jet-ybglass', { scratch: FINE.on ? .5 : 0 }), was = m.onBeforeCompile, key = m.customProgramCacheKey(), at = 'gDust *= 1.0 - 0.65 * gIn;'; m.customProgramCacheKey = () => key + '-ybp';
   m.onBeforeCompile = function (s, r) { was.call(this, s, r); s.uniforms.uMT = T.uMT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nflat varying float vMt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMt = aM.x;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vMt; uniform highp sampler2D uMT;').replace(at, at + ' { int m = int(vMt + .5); ivec2 o = ivec2((m & 15) * 16, m >> 4); vec3 c = texelFetch(uMT, o + ivec2(7, 0), 0).rgb; if (c.g < .9) gThrough *= c * (1. - .5 * texelFetch(uMT, o + ivec2(6, 0), 0).y); }'); };
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + SIDE + 'flat varying float vMt; uniform highp sampler2D uMT;')
+      .replace(...EVEN[0]).replace(...EVEN[1]).replace(...EVEN[2]).replace(...MIRROR).replace(at, at + ` roughnessFactor = max( roughnessFactor, 0.15 * ${HALL} );` + ' { int m = int(vMt + .5); ivec2 o = ivec2((m & 15) * 16, m >> 4); vec3 c = texelFetch(uMT, o + ivec2(7, 0), 0).rgb; if (c.g < .9) gThrough *= c * (1. - .5 * texelFetch(uMT, o + ivec2(6, 0), 0).y); }').replace(DUSTY, 'b = mix( b, vec4( 0.5 ), gIn ); gHair = ( 1.0 - gIn ) * smoothstep('); };
   return jointed(m, T, 'g');
 }
 /** the materials of one model, by what the file calls them */

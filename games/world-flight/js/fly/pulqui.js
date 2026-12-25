@@ -596,7 +596,7 @@ class PulquiModel {
       // enamel without a sheet of its own: lips, fences, fillets, doors
       const enamel = !clear && !sheet && ['skin', 'wing', 'outer', 'gear', 'well'].includes(kind);
       // (phones and weak cards draw the full model with the light one's shaders: no new ones to build, and cheaper)
-      const fine = !running && FINE.on && this.lod === 'hi' && (sheet || enamel || metal || inside || kind === 'ribs' || kind === 'intake');
+      const fine = !running && FINE.on && this.lod === 'hi' && !!(sheet || enamel || metal || inside || kind === 'ribs' || kind === 'intake');      // (true or false: the skin's tables are kept by it, and were made twice)
       const duct = kind === 'intake' ? 1 : kind === 'duct' ? -1 : 0;
       const bay = kind === 'well' ? 1 : kind === 'gear' ? .57 : 0;
       const door = +/^(door|slide)_/.test(this.joints[g.anchor]?.name || '');
@@ -848,7 +848,7 @@ export async function loadPulqui(jet, level = 'hi', onProgress, base = './assets
   const model = new PulquiModel(man,jet);
   // The light model is wanted at once and comes while the page is still loading; the full one while it is being looked at.
   let since = performance.now();
-  const calm = level === 'hi' || jet.hold, slice = calm ? 7 : 60;           // (hold: it comes after the title, app.js bringLot)
+  const calm = level === 'hi' || jet.hold && !jet.rush, slice = calm ? 7 : 60;           // (hold: it comes after the title, app.js bringLot)
   for (const _ of model.assemble(src, maps)) if (performance.now()-since > slice) {
     await new Promise(r => setTimeout(r, calm ? 8 : 0)); since = performance.now();
   }

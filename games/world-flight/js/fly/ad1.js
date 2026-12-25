@@ -12,7 +12,8 @@ import { grab, fetchBin, clearMaterial } from './jet.js';
 import { NOISE, BUMP, FINE } from './finish.js';
 import { surface, clearGlass, lit, shadeOf, DETAIL, LIGHT } from './skin.js';
 import { ad1Paint } from './paint.js';
-import { shadowProxies } from './merge.js';
+import { shadowPieces } from './merge.js';
+import { inPieces } from './ready.js';
 
 const MODEL_V = 6;            // change when tools/export_ad1.py's output does: browsers keep the model for a day
 const D2R = Math.PI / 180;
@@ -179,7 +180,7 @@ function fitCrew(geo,name){
   geo.computeBoundingSphere();geo.computeBoundingBox();
 }
 class AD1Model {
-  constructor(man, buf, lod, jet) {
+  constructor(man, buf, lod, jet, later = false) {
     this.lod = lod; this.frame = man.frame;
     this.forInspection = owner => new AD1Model(man, buf, lod, owner);
     this.model = new THREE.Group(); this.model.name = 'ad1-' + lod;
@@ -203,6 +204,10 @@ class AD1Model {
     }
     this.pilot = new THREE.Group(); this.pilot.name = 'pilot'; this.model.add(this.pilot); this.limit = LIMIT;      // (jet.js, pose, turns the physics' degrees into shares of these)
     this.empty = new THREE.Group(); this.empty.name = 'straps on the empty seat'; this.model.add(this.empty);
+    // (a model that comes while the page is running is put together piece by piece: ready.js, inPieces)
+    this.work = this.build(man, buf, lod, jet); if (!later) for (const _ of this.work);
+  }
+  *build(man, buf, lod, jet) {
     const [b0, b1] = man.bbox, sx = (b1[0] - b0[0]) / 65535, sy = (b1[1] - b0[1]) / 65535, sz = (b1[2] - b0[2]) / 65535;
     const mats = man.materials.map((m) => this.material(m, man.consts));
     for (const g of man.groups) {
@@ -225,11 +230,12 @@ class AD1Model {
       if (g.empty) { mesh.castShadow = false; this.empty.add(mesh); }
       else if (g.part) { const p = this.parts[g.part]; mesh.position.copy(p.at).negate(); p.pivot.add(mesh); }
       else (g.pilot ? this.pilot : this.model).add(mesh);
+      yield;
     }
     this.tris = man.groups.reduce((s, g) => s + g.tris, 0);
     // drawn in the aircraft's own pass (layer 1) only; its shadow is cast by stand-ins, one for each group of parts
     // that moves together (merge.js says why)
-    if (!jet.sectionOnly) shadowProxies(this.model, [...Object.values(this.parts).map((p) => p.pivot), this.pilot]);
+    if (!jet.sectionOnly) yield* shadowPieces(this.model, [...Object.values(this.parts).map((p) => p.pivot), this.pilot]);
     this.model.traverse((o) => { if (!o.isShadowProxy) o.layers.set(1); });
   }
 
@@ -305,6 +311,7 @@ export async function loadAD1(jet, lod = 'hi', onProgress, base = './assets/ad1/
   const key = 'ad1-' + lod;
   if (jet.has(key)) return key;
   const [man, buf] = await Promise.all([grab(base + 'ad1-' + lod + '.json?v=' + MODEL_V).then((b) => JSON.parse(new TextDecoder().decode(b))), fetchBin(base + 'ad1-' + lod + '.bin.gz?v=' + MODEL_V, onProgress)]);
-  jet.addModel(key, new AD1Model(man, buf, lod, jet));
+  const quiet = lod === 'hi' || jet.hold, m = new AD1Model(man, buf, lod, jet, quiet);
+  jet.addModel(key, quiet ? await inPieces(m) : m);
   return key;
 }

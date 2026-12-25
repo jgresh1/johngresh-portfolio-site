@@ -91,10 +91,13 @@ function use(src) {
 // The vector tiles' address carries the date of the weekly build, so it is read from the service's own
 // description once (a small JSON file) and every tile is asked for at the address that gives.
 let mapTemplate = null, mapAsked = null;
+// (A lost answer is asked for again for about a minute: this one small file decides whether there are houses, seas and
+// woods at all. After that it is null, and whoever asks next starts it over.)
 export function mapReady() {
-  return (mapAsked ??= fetch(MAPS).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  const ask = (n) => fetch(MAPS).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then((j) => { mapTemplate = j.tiles[0]; return mapTemplate; })
-    .catch((e) => { console.warn('map tiles: no address', e.message || e); mapAsked = null; NET.fails++; return null; }));
+    .catch((e) => { NET.fails++; if (n < 10) return new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** n, 8000))).then(() => ask(n + 1)); console.warn('map tiles: no address', e.message || e); mapAsked = null; return null; });
+  return (mapAsked ??= ask(0));
 }
 export const mapUrl = (z, x, y) => (mapTemplate ? mapTemplate.replace('{z}', z).replace('{x}', wrap(x, z)).replace('{y}', y) : null);
 

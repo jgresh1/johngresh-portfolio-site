@@ -4,12 +4,12 @@
 //
 // A bridge is longer than a square of the map can hold (a corner may lie at most 1,310 m from the square's middle), so
 // each is made in pieces of a few hundred metres, every one a landmark of its own (landmarks.js) at its own middle. All
-// heights are above the sea, not above the ground under the piece (`sea`: city.js), and nothing here can be flown into
-// (facade.js leaves it out of the picture of the heights): that picture knows only the top of a thing, and would take
-// the air under the deck for solid.
-import { SURF as S } from './solid.js?v=wf33';
-import { C, MAT, COVER } from './regions.js?v=wf33';
-import { bar, away, paint, clad, PLAIN } from './blocks.js?v=wf33';
+// heights are above the sea, not above the ground under the piece (`sea`: city.js). facade.js leaves them out of the
+// picture of the heights, which knows only the top of a thing and would take the air under the deck for solid: what an
+// aircraft can hit of a bridge is listed by the same code that draws it (`solids`, for fly/touch.js).
+import { SURF as S } from './solid.js?v=wf40';
+import { C, MAT, COVER } from './regions.js?v=wf40';
+import { bar as rod, away as face, paint as tint, clad, PLAIN } from './blocks.js?v=wf40';
 
 const RAD = Math.PI / 180, EARTH = 111195;
 // from, to: two places on its line (its middle is `mid`, or half way between them); main, side: the spans; top: the
@@ -28,12 +28,15 @@ const LIST = [
 export function span(o, it, m, least) {
   const B = m.bridge, far = least >= 13, mid = least >= 6, w2 = B.wide / 2, half = B.main / 2, L = half + B.side, E = L + B.ramp, a = m.a, b = m.b;
   // what is of stone or concrete, with the grain of it (15: lit from below at night; 15 on the ground: see facade.js)
-  const masonry = (g) => clad(o, { win: 15, gnd: 15, mat: MAT.STONE, fl: 4, top: m.h, seed: PLAIN, col: B.stone, roof: B.stone, trim: B.stone, accent: B.stone, lit: B.flood, cover: COVER.STONE }, g);
+  // (X: nothing is drawn, the blocks and bars are only noted, by how far along the bridge, how high and how far to the side they are)
+  const X = o.solid, bar = X ? X.bar : rod, away = X ? () => {} : face, paint = X ? (_, c, f) => f() : tint;
+  const masonry = (g) => X ? g() : clad(o, { win: 15, gnd: 15, mat: MAT.STONE, fl: 4, top: m.h, seed: PLAIN, col: B.stone, roof: B.stone, trim: B.stone, accent: B.stone, lit: B.flood, cover: COVER.STONE }, g);
   // s along it, from its middle; y above the sea; v to its right
-  const P = (s, y, v) => [it.cx + (s - m.s) * B.dx - v * B.dz, y, it.cz + (s - m.s) * B.dz + v * B.dx], steel = C(B.steel), road = C('#4a4c4f'), thin = (w) => Math.max(w, least * 0.07, far ? 1.2 : 0);
+  const P = (s, y, v) => X ? [s, y, v] : [it.cx + (s - m.s) * B.dx - v * B.dz, y, it.cz + (s - m.s) * B.dz + v * B.dx], steel = C(B.steel), road = C('#4a4c4f'), thin = (w) => Math.max(w, least * 0.07, far ? 1.2 : 0);
   const road_ = (s) => { const q = Math.abs(s); return q <= L ? B.deck - (B.deck - B.end) * (q / L) ** 2 : B.end + (B.foot - B.end) * ((q - L) / Math.max(B.ramp, 1)); };
   // a block with six sides that follows the road: from s0 to s1, v0 to v1, between two heights at each end
   const block = (s0, s1, v0, v1, lo0, hi0, lo1, hi1, top = S.BLANK) => {
+    if (X) { X.block(s0, s1, v0, v1, lo0, hi0, lo1, hi1); return; }
     const c = P((s0 + s1) / 2, (lo0 + hi0 + lo1 + hi1) / 4, (v0 + v1) / 2);
     away(o, [P(s0, hi0, v0), P(s1, hi1, v0), P(s1, hi1, v1), P(s0, hi0, v1)], top, c); away(o, [P(s0, lo0, v0), P(s1, lo1, v0), P(s1, lo1, v1), P(s0, lo0, v1)], S.BLANK, c);
     for (const v of [v0, v1]) away(o, [P(s0, lo0, v), P(s1, lo1, v), P(s1, hi1, v), P(s0, hi0, v)], S.BLANK, c); for (const [s, l, h] of [[s0, lo0, hi0], [s1, lo1, hi1]]) away(o, [P(s, l, v0), P(s, l, v1), P(s, h, v1), P(s, h, v0)], S.BLANK, c);
@@ -47,7 +50,8 @@ export function span(o, it, m, least) {
     const y0 = road_(s0), y1 = road_(s1), t = far && B.truss ? B.truss * 0.6 : 1.6;
     paint(o, road, () => block(s0, s1, -w2 + 0.7, w2 - 0.7, y0 - t, y0, y1 - t, y1)); paint(o, steel, () => { for (const e of [-1, 1]) block(s0, s1, e * w2 - 0.35 * (e + 1), e * w2 - 0.35 * (e - 1), y0 - t - 0.2, y0 + 1.1, y1 - t - 0.2, y1 + 1.1); });
   });
-  if (B.truss && !far) paint(o, steel, () => steps(-L, L, mid ? 20 : 10, (s0, s1) => {
+  if (X && B.truss) steps(-L, L, 20, (s0, s1) => block(s0, s1, -w2, w2, road_(s0) - 2 - B.truss, road_(s0) - 1.6, road_(s1) - 2 - B.truss, road_(s1) - 1.6));
+  else if (B.truss && !far) paint(o, steel, () => steps(-L, L, mid ? 20 : 10, (s0, s1) => {
     const y0 = road_(s0) - 1.6, y1 = road_(s1) - 1.6, d = B.truss, c = (s0 + s1) / 2;
     for (const e of [-1, 1]) { const v = e * (w2 - 0.6); bar(o, P(s0, y0 - d, v), P(s1, y1 - d, v), 0.9); bar(o, P(s0, y0, v), P(s0, y0 - d, v), 0.45); bar(o, P(s0, y0, v), P(c, (y0 + y1) / 2 - d, v), 0.45); bar(o, P(c, (y0 + y1) / 2 - d, v), P(s1, y1, v), 0.45); }
     if (!mid) bar(o, P(s0, y0 - d, -w2 + 0.6), P(s0, y0 - d, w2 - 0.6), 0.6);
@@ -61,7 +65,7 @@ export function span(o, it, m, least) {
         // two piers, and the round of the arch between them
         const N = mid ? 3 : 8, p = s0 + 3, q = s1 - 3, M = (p + q) / 2, R = (q - p) / 2, Y = (t) => y0 + (y1 - y0) * ((t - s0) / (s1 - s0)), h = (t) => Math.min(y0, y1) - 2.6 - R + Math.sqrt(Math.max(R * R - (t - M) ** 2, 0)), T = Array.from({ length: N + 1 }, (_, i) => M - R * Math.cos((Math.PI * i) / N));
         for (const [k, l] of [[s0, p], [q, s1]]) block(k, l, -v, v, -4, Y(k) + 1, -4, Y(l) + 1);
-        for (let i = 0; i < N; i++) { const t0 = T[i], t1 = T[i + 1]; for (const k of [-v, v]) away(o, [P(t0, h(t0), k), P(t1, h(t1), k), P(t1, Y(t1) + 1, k), P(t0, Y(t0) + 1, k)], S.BLANK, P(M, y0 - 5, 0)); away(o, [P(t0, h(t0), -v), P(t1, h(t1), -v), P(t1, h(t1), v), P(t0, h(t0), v)], S.BLANK, P(M, Y(M) + 60, 0)); }
+        for (let i = 0; i < N; i++) { const t0 = T[i], t1 = T[i + 1]; if (X) X.block(t0, t1, -v, v, h(t0), Y(t0) + 1, h(t1), Y(t1) + 1); for (const k of [-v, v]) away(o, [P(t0, h(t0), k), P(t1, h(t1), k), P(t1, Y(t1) + 1, k), P(t0, Y(t0) + 1, k)], S.BLANK, P(M, y0 - 5, 0)); away(o, [P(t0, h(t0), -v), P(t1, h(t1), -v), P(t1, h(t1), v), P(t0, h(t0), v)], S.BLANK, P(M, Y(M) + 60, 0)); }
       }
     });
     paint(o, road, () => away(o, [P(s0, y0 + 1.06, 0.8 - v), P(s1, y1 + 1.06, 0.8 - v), P(s1, y1 + 1.06, v - 0.8), P(s0, y0 + 1.06, v - 0.8)], S.BLANK, c));
@@ -101,7 +105,7 @@ export function span(o, it, m, least) {
       const y0 = road_(t) - 2, W = 20.5, T = 7.6, open = 5.15, mids = [-8.7, 8.7], spring = 62, peak = 72.5; block(t - 9, t + 9, -W - 1, W + 1, -8, y0, -8, y0);
       for (const [p, q] of [[-W, mids[0] - open], [mids[0] + open, mids[1] - open], [mids[1] + open, W]]) block(t - T, t + T, p, q, y0, spring, y0, spring);
       // over the gates the stone closes in two arcs that meet in a point
-      const n = far ? 3 : 8; for (const c of mids) for (const e of [-1, 1]) for (let i = 0; i < n; i++) { const u0 = open * (1 - i / n), u1 = open * (1 - (i + 1) / n), h = (u) => spring + (peak - spring) * Math.sqrt(Math.max(1 - (u / open) ** 1.7, 0)); const M = P(t, 90, c), v0 = c + e * u0, v1 = c + e * u1;
+      const n = far ? 3 : 8; for (const c of mids) for (const e of [-1, 1]) for (let i = 0; i < n; i++) { const u0 = open * (1 - i / n), u1 = open * (1 - (i + 1) / n), h = (u) => spring + (peak - spring) * Math.sqrt(Math.max(1 - (u / open) ** 1.7, 0)); const M = P(t, 90, c), v0 = c + e * u0, v1 = c + e * u1; if (X) { const l = (h(u0) + h(u1)) / 2; X.block(t - T, t + T, v0, v1, l, peak + 1, l, peak + 1); }
         for (const k of [-T, T]) away(o, [P(t + k, h(u0), v0), P(t + k, h(u1), v1), P(t + k, peak + 1, v1), P(t + k, peak + 1, v0)], S.BLANK, P(t, 70, c)); away(o, [P(t - T, h(u0), v0), P(t + T, h(u0), v0), P(t + T, h(u1), v1), P(t - T, h(u1), v1)], S.BLANK, M); }
       for (const [p, q] of [[-W, mids[0] - open], [mids[0] + open, mids[1] - open], [mids[1] + open, W]]) block(t - T, t + T, p, q, spring, peak + 1, spring, peak + 1);
       block(t - T, t + T, -W, W, peak + 1, B.top - 3, peak + 1, B.top - 3); block(t - T - 1.2, t + T + 1.2, -W - 1.2, W + 1.2, B.top - 3, B.top, B.top - 3, B.top);
@@ -125,3 +129,20 @@ export const SPANS = LIST.flatMap((B) => {
   if (B.tower) for (const e of [-1, 1]) { const s = e * (B.main / 2 + (B.arch ? 14 : 0)); out.push({ name: B.name, at: [mid[0] - (s * B.dz) / EARTH, mid[1] + (s * B.dx) / EARTH / k], r: B.arch ? 42 : 27, clear: true }); }
   return out;
 });
+
+// Each bridge once, as what can be hit: blocks (from s0 to s1 along it, v0 to v1 across, with the heights of the under and
+// the upper side at both ends) and bars (two ends and a width), sorted into stretches of STRETCH metres along it. Heights are above the sea.
+export const STRETCH = 20;
+let made = null;
+export const solids = () => (made ||= [...new Set(SPANS.map((m) => m.bridge).filter(Boolean))].map((B) => {
+  const own = SPANS.filter((m) => m.bridge === B), E = B.main / 2 + B.side + B.ramp + 40, n = Math.ceil((2 * E) / STRETCH), rows = Array.from({ length: n }, () => ({ blocks: [], bars: [] })); let low = 1e9, high = -1e9, wide = 0;
+  const into = (kind, a, b, x) => { for (let i = Math.max(Math.floor((Math.min(a, b) + E - 2) / STRETCH), 0); i <= Math.min(Math.floor((Math.max(a, b) + E + 2) / STRETCH), n - 1); i++) rows[i][kind].push(x); };
+  own.forEach((m, piece) => span({ solid: {
+    block(s0, s1, v0, v1, lo0, hi0, lo1, hi1) { const x = { s0, s1, v0: Math.min(v0, v1), v1: Math.max(v0, v1), lo0, hi0, lo1, hi1, piece }; low = Math.min(low, lo0, lo1); high = Math.max(high, hi0, hi1); wide = Math.max(wide, Math.abs(v0), Math.abs(v1)); into('blocks', s0, s1, x); },
+    bar(_, p, q, w) { high = Math.max(high, p[1], q[1]); wide = Math.max(wide, Math.abs(p[2]), Math.abs(q[2])); into('bars', p[0], q[0], { p, q, r: w / 2, piece }); },
+  } }, { cx: 0, cz: 0 }, m, 0));
+  const k = Math.cos(B.from[0] * RAD), mid = B.mid || [(B.from[0] + B.to[0]) / 2, (B.from[1] + B.to[1]) / 2];
+  return { name: B.name, B, E, low, high, wide, rows, pieces: own.map((m) => m.at),
+    // a place on Earth, as metres along the bridge and to its right
+    along: (lat, lon) => { const e = (lon - mid[1]) * EARTH * k, s = (mid[0] - lat) * EARTH; return [e * B.dx + s * B.dz, s * B.dx - e * B.dz]; } };
+}));

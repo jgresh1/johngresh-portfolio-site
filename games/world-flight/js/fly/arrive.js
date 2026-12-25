@@ -40,12 +40,17 @@ export class Arrival {
       this.F.set(Math.sin(h), 0, -Math.cos(h)); this.R.set(Math.cos(h), 0, Math.sin(h));
       geoToWorld(s.lat, s.lon, 0, this.base);
       // level flight, clear of everything for the first four kilometres ahead
-      let top = -1e9; for (let d = -300; d <= 4200; d += 150) top = Math.max(top, this.world.ground(this.base.x + this.F.x * d, this.base.z + this.F.z * d).y);
-      this.y0 = s.asl?Math.max(s.alt,top+500):top + (s.alt ?? 450);
+      this.y0 = this.clear();
     }
     this.rig.set('chase');
     return this.at(0, 0);
   }
+  clear() {
+    const s = this.s; let top = -1e9; for (let d = -300; d <= 4200; d += 150) top = Math.max(top, this.world.ground(this.base.x + this.F.x * d, this.base.z + this.F.z * d).y);
+    return s.asl ? Math.max(s.alt, top + 500) : top + (s.alt ?? 450);
+  }
+  // heights that had been lost have come while the film runs (or waits behind the black): over them, not through them
+  raise() { if (this.kind === 'air') this.y0 = Math.max(this.y0, this.clear()); }
   rail(tau, out = this._p) { return out.copy(this.base).addScaledVector(this.F, this.speed * tau).setY(this.y0); }
   // where the first view will be from, so its ground can be loaded before the picture comes up
   firstView(cam) { if (this.kind === 'runway') this.crane(0, cam); else if(this.heroReveal) this.trackingShot(0,this.rail(0),cam); else { this.reveal(0, this.rail(0), cam); cam.fov = 38; cam.updateMatrixWorld(); } }

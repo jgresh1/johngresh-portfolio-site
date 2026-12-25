@@ -49,4 +49,30 @@ function unpack(b, J) {
   const shadow = room(J.shadow.nv, J.shadow.nt, false, true); put(b, J.shadow, J, shadow, 0, 0, false, true);
   return { chunks, shadow, mats: floats(b, J.mats.at, J.mats.n * 64), nMats: J.mats.n, lines: floats(b, J.lines.at, J.lines.n), bays: b.slice(J.bays.at, J.bays.at + J.bays.n) };
 }
-onmessage = ({ data: { buf, J } }) => { try { const r = unpack(new Uint8Array(buf), J), L = new Set(); for (const o of [...r.chunks, r.shadow, r]) for (const k in o) if (ArrayBuffer.isView(o[k])) L.add(o[k].buffer); postMessage(r, [...L]); } catch (e) { postMessage({ error: String(e?.stack || e) }); } };
+// The big triangles of the skin hang by their corners on the rims of drains, louvres and screws, and such a corner is dark, as the rim is, or looks sideways. Over a
+// triangle a metre long that made a black spike. So a corner of a long triangle that belongs to something small (it has a short edge too) and is much darker or looks another way is given a point of its own:
+// same place, with the direction, dirt and shade of the corners that lie in the skin.
+function tidy(c) {
+  const { pos: P, nor: N, idx: I, col: C } = c, nv = P.length / 3, LONG = .08 * .08, near = new Float32Array(nv).fill(1), more = [], had = new Map(), n = [0, 0, 0], ok = [false, false, false];
+  for (let t = 0; t < I.length; t += 3) for (let k = 0; k < 3; k++) { const a = I[t + k], b = I[t + (k + 1) % 3], x = P[3 * a] - P[3 * b], y = P[3 * a + 1] - P[3 * b + 1], z = P[3 * a + 2] - P[3 * b + 2], q = x * x + y * y + z * z; if (q < near[a]) near[a] = q; if (q < near[b]) near[b] = q; }
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, d = I[t + 2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[d] - P[a], vy = P[d + 1] - P[a + 1], vz = P[d + 2] - P[a + 2], uu = ux * ux + uy * uy + uz * uz, vv = vx * vx + vy * vy + vz * vz;
+    if (uu < LONG && vv < LONG) continue; n[0] = uy * vz - uz * vy; n[1] = uz * vx - ux * vz; n[2] = ux * vy - uy * vx; const l = Math.hypot(...n); if (l < 1e-5) continue;       // (slivers have no direction of their own)
+    let bad = 0, side = 0; for (let k = 0; k < 3; k++) { const i = I[t + k] * 4; side += (N[i] * n[0] + N[i + 1] * n[1] + N[i + 2] * n[2]) / l / 32767; } side = side < 0 ? -1 : 1; const light = Math.max(C[I[t] * 4], C[I[t + 1] * 4], C[I[t + 2] * 4]) - 70;
+    for (let k = 0; k < 3; k++) { const i = I[t + k] * 4; ok[k] = near[I[t + k]] > .05 * .05 || ((N[i] * n[0] + N[i + 1] * n[1] + N[i + 2] * n[2]) / l / 32767 * side > .7 && C[i] > light); if (!ok[k]) bad++; } if (!bad) continue;
+    for (let k = 0; k < 3; k++) { if (ok[k]) continue; const v = I[t + k], g = [0, 1, 2].filter((q) => ok[q]).map((q) => I[t + q]), key = v + ':' + g.join(); let w = had.get(key); if (w === undefined || bad === 3) { w = nv + more.length; had.set(key, w); const m = n.map((x) => x / l * side * 32767); more.push({ v, g, m, at: [] }); } more[w - nv].at.push(t + k); }
+  }
+  if (!more.length) return 0; const big = nv + more.length, grow = (A, size) => { if (!A) return A; const o = new A.constructor(big * size); o.set(A); return o; }, o = { pos: grow(P, 3), nor: grow(N, 4), col: grow(c.col, 4), sh: grow(c.sh, 4), mj: grow(c.mj, 2), uv: grow(c.uv, 2) }, X = big > 65535 && I instanceof Uint16Array ? new Uint32Array(I) : I;
+  more.forEach(({ v, g, m, at }, i) => {
+    const w = nv + i, of = (A, k) => g.reduce((s, x) => s + A[x * 4 + k], 0) / g.length; for (let k = 0; k < 3; k++) o.pos[3 * w + k] = P[3 * v + k]; for (let k = 0; k < 2; k++) { o.mj[2 * w + k] = c.mj[2 * v + k]; if (c.uv) o.uv[2 * w + k] = c.uv[2 * v + k]; }
+    const way = g.length ? [of(N, 0), of(N, 1), of(N, 2)] : m, l = Math.hypot(...way), to = l > 24000 ? way.map((x) => x / l * 32767) : m; for (let k = 0; k < 3; k++) o.nor[4 * w + k] = to[k];      // (two that look away from each other: the triangle's own)
+    // (no corner in the skin at all: the lightest of what is known of the place)
+    for (let k = 0; k < 4; k++) { o.col[4 * w + k] = g.length ? of(c.col, k) : k === 0 ? Math.max(200, c.col[4 * v]) : k === 1 ? 0 : c.col[4 * v + k]; o.sh[4 * w + k] = g.length ? of(c.sh, k) : c.sh[4 * v + k]; }
+    for (const q of at) X[q] = w;
+  });
+  Object.assign(c, o, { idx: X }); return more.length;
+}
+// Left of the cockpit a stringer runs straight for two and a half metres below skin that is curved, and came through it: a black line on the metal. What is dark there (nobody
+// sees it, it lies inside the wing) goes 12 mm down.
+function sink(c) { const { pos: P, sh: S } = c; let n = 0; for (let v = 0, q = 0; q < P.length; v += 4, q += 3) if (P[q] > 1.6 && P[q] < 3.05 && P[q + 1] > -4.3 && P[q + 1] < -1.79 && P[q + 2] > .5 && P[q + 2] < .66 && S[v] + S[v + 1] < 90) { P[q + 2] -= .012; n++; } return n; }
+onmessage = ({ data: { buf, J } }) => { try { const r = unpack(new Uint8Array(buf), J), L = new Set(); for (const c of r.chunks) if (c.k === 'skin') { sink(c); tidy(c); } for (const o of [...r.chunks, r.shadow, r]) for (const k in o) if (ArrayBuffer.isView(o[k])) L.add(o[k].buffer); postMessage(r, [...L]); } catch (e) { postMessage({ error: String(e?.stack || e) }); } };

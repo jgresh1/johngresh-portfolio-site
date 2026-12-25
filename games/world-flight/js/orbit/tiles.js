@@ -125,6 +125,14 @@ export class Pyramid {
     this.dirty = fading; this.set.table.needsUpdate = true;
   }
   get idle() { return !this.here.length; }
+  // let go of every square and of the room for them on the card; what the next view wants is asked for again (the
+  // browser has it cached)
+  sleep() {
+    for (const t of this.tiles.values()) { if (t.s === READY || t.bmp) t.s = WAIT; t.bmp?.close?.(); t.bmp = null; t.layer = -1; t.tries = 0; }
+    this.here.length = 0; for (const [k, t] of this.tiles) if (t.s === WAIT && !t.keep) this.tiles.delete(k);
+    this.free = Array.from({ length: this.layers }, (_, i) => this.layers - 1 - i); this.dirty = true;
+    if (this.paint) this.target.dispose(); else { this.tex.dispose(); this.tex.needsUpdate = true; }
+  }
 }
 
 export class TileSet {

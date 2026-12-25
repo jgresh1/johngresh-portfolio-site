@@ -44,10 +44,10 @@ export class Rig {
   }
   zoom(k) { this.dist = clamp(this.dist * k, this.minDist, 60); }
   // a different aircraft on the same arm: where its pilot's eyes are is the aircraft's own business (jet.active.eye)
-  fit({ dist = 11.5, height = 2.5, min = 6.5, size = 1, down = .10, field = 68, span = 0, aft = 0 } = {}) {
+  fit({ dist = 11.5, height = 2.5, min = 6.5, size = 1, down = .10, field = 68, span = 0, aft = 0, most = 2.04 } = {}) {
     this.dist = dist; this.height = height; this.minDist = min; this.size = size; this.spotAge = 1e9;
     this.down = down; this.field = field;
-    this.base = dist; this.span = span; this.aft = aft;
+    this.base = dist; this.span = span; this.aft = aft; this.most = most;
   }
 
   // the direction the arm wants: along the flight path (the nose when slow), leaning part of the bank
@@ -112,7 +112,7 @@ export class Rig {
       // Leave room for the tips on a tall screen. Measure the frustum at
       // their station aft of the CG and keep pinch zoom relative to it.
       const half = Math.tan(this.fov * D2R * .5) * Math.max(.29, cam.aspect);
-      const scale = this.span ? clamp((this.aft + this.span / (1.65 * half)) / this.base, 1, 2.04) : 1;
+      const scale = this.span ? clamp((this.aft + this.span / (1.65 * half)) / this.base, 1, this.most) : 1;
       const p = this._p.set(0, this.height * scale * (1 - 0.6 * looking), this.dist * scale + this.pull).applyQuaternion(q).add(J.position);
       const floor = this.world.ground(p.x, p.z).y + 0.9;
       if (p.y < floor) p.y = floor;

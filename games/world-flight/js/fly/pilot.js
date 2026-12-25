@@ -56,7 +56,9 @@ function materials() {
   return M;
 }
 
-export function buildPilot(hands) {
+// (pilotSteps: the same with a stop after each piece of work, for a page that is running meanwhile: ready.js, inPieces)
+export function buildPilot(hands) { const steps = pilotSteps(hands); let s; while (!(s = steps.next()).done); return s.value; }
+export function* pilotSteps(hands) {
   const M = materials();
   const root = new THREE.Group(); root.name = 'pilot';
   // seat axes -> aircraft axes
@@ -126,6 +128,7 @@ export function buildPilot(hands) {
     add(loft(rings, { capStart: true, capEnd: true }), M.skin, head);
     add(new THREE.SphereGeometry(0.017, 16, 12).scale(1.25, 1.5, 0.9).translate(0.098, -0.028, 0), M.skin, head);
     add(rod(v3(-0.012, -0.10, 0), v3(-0.03, -0.20, 0), 0.052, 24), M.skin, head); }
+  yield;
   // goggles: a padded frame hugging the face, two lenses with a bridge between them, chrome rims, elastic round the helmet
   { const GY0 = -0.012, GY1 = 0.034, GA = 58 * DEG;
     const patch = (y0, y1, a0, a1, off, rows = 10, cols = 20, facing = v3(1, 0, 0)) => { const rings = []; for (let i = 0; i <= rows; i++) { const y = lerp(y0, y1, i / rows), r = []; for (let j = 0; j <= cols; j++) r.push(face(y, lerp(a0, a1, j / cols), off)); rings.push(r); } return loft(rings, { facing }); };
@@ -148,6 +151,7 @@ export function buildPilot(hands) {
       const st = []; for (let j = 0; j <= 14; j++) st.push(j < 3 ? face(0.011, sz * lerp(GA + 0.03, 1.2, j / 3), 0.012) .lerp(shell(0.011, sz * 72 * DEG, 0.0035), j / 3) : shell(0.011, sz * lerp(72, 180, (j - 3) / 11) * DEG, 0.0035));
       add(tube(st, v3(0, 1, 0), () => squircleLoop(0.0016, 0.0125, 4, 12)), M.strap, head, false);
     } }
+  yield;
   // oxygen mask: a rubber cup over nose and mouth, a valve on its front, straps back to the helmet, the ribbed hose
   { const mc = v3(0.094, -0.058, 0), rings = [];
     for (const [u, a, b, dy] of [[-0.006, 0.050, 0.060, 0.004], [0.006, 0.050, 0.060, 0.002], [0.022, 0.045, 0.053, -0.002], [0.036, 0.036, 0.042, -0.006], [0.046, 0.026, 0.030, -0.009], [0.050, 0.020, 0.023, -0.010]]) {
@@ -269,6 +273,7 @@ export function buildPilot(hands) {
     [-1]: { G: P(1.712, -0.2265, 1.39), axis: v3(0, 0, 1), out: v3(0.55, 0.83, 0), E: P(1.972, -0.183, 1.345), thumb: v3(-0.034, -0.012, 0.03), barR: 0.019 },
   };
   for (const sz of [1, -1]) {
+    yield;
     const K = GRIP[sz], S = P(2.085, sz * 0.146, 1.493), E = K.E;
     add(new THREE.SphereGeometry(0.057, 24, 16).scale(1, 0.94, .9).translate(S.x, S.y, S.z), M.suit);
     limb(S, E, 0.051, 0.044, M.suit, v3(0, -0.01, sz * .002));
@@ -297,6 +302,7 @@ export function buildPilot(hands) {
     limb(ank.clone().add(v3(-0.03, 0.05, 0)), ank.clone().add(v3(0.0, -0.035, 0)), 0.045, 0.043, M.boot);
     add(tube([ank.clone().add(v3(-0.045, -0.052, 0)), ank.clone().add(v3(0.03, -0.05, 0)), toe.clone().add(v3(0.02, -0.03, 0))], v3(0, 1, 0), (i, f) => squircleLoop(0.043 - 0.006 * f, 0.03 - 0.004 * f, 3, 16)), M.boot);
   }
+  yield;
   // Oxygen connector clipped onto the left shoulder webbing. The flexible
   // hose has its own mesh so only the mask end follows the pilot's head.
   const port=chest(.728,-.083,.013),axis=frame(.728).f;
@@ -308,7 +314,7 @@ export function buildPilot(hands) {
   root.userData.head = head;
   root.userData.materials = Object.values(M);
   // sixty parts, drawn as about twenty: one shadow caster for the head and one for the body, then one mesh per material in each
-  shadowProxies(root, [head]); mergeByMaterial(root, [head]);
+  yield; shadowProxies(root, [head]); yield; mergeByMaterial(root, [head]);
   const base=v3(.114,-.116,0).applyQuaternion(head.quaternion).add(HC);
   const hp=new THREE.CatmullRomCurve3([base,base.clone().add(v3(.003,-.029,0)),
     v3(-1.896,1.54,-.022),v3(-1.871,1.484,-.051),outlet(.07).add(v3(0,.009,0)),outlet(.039)]).getSpacedPoints(104);

@@ -1,4 +1,5 @@
 import {el,glyph,put,rpm,celsius,pct} from '../lab/instrumentation.js';
+import {through} from '../lab/fingers.js';
 import {vec,clamp,nacelle,sides,hinge,wingZ} from './shape.js';
 import {elevonInput} from './pose.js';
 import {fields} from './systems.js';
@@ -187,7 +188,7 @@ export function annotations(inst,st,p,v,rig,action){
       pins=components(p,v).map(o=>{
         const line=document.createElement('div'),marker=document.createElement('span'),label=document.createElement('button');
         line.className='leader';marker.className='anchor';label.className='pin';label.textContent=o.name;
-        label.onclick=()=>select(o);box.append(line,marker,label);return {...o,label,line,marker};
+        label.onclick=()=>select(o);through(label,st.renderer.domElement);box.append(line,marker,label);return {...o,label,line,marker};
       });
       for(const o of pins){o.w=o.label.offsetWidth;o.h=o.label.offsetHeight}
     }

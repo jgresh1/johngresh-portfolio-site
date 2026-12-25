@@ -64,7 +64,7 @@ body[data-id="ad1"] #flag:before{content:"";display:block;width:48%;height:54%;b
 .strip select{background:#fff;border:none;border-radius:9px;padding:6px;max-width:9em}
 input[type=range]{cursor:pointer;accent-color:var(--red);margin:0;min-width:33px;height:25px}
 #labels,#guides{overflow:hidden}
-.pin{position:absolute;top:0;left:0;pointer-events:auto;font-size:clamp(12px,.91vw,18px);line-height:1.16;border-radius:1em;box-shadow:0 5px 16px #17263320,0 1px 3px #1726330e;padding:.66em .98em;background:#fffffff5;white-space:nowrap}
+.pin{position:absolute;top:0;left:0;pointer-events:auto;touch-action:none;font-size:clamp(12px,.91vw,18px);line-height:1.16;border-radius:1em;box-shadow:0 5px 16px #17263320,0 1px 3px #1726330e;padding:.66em .98em;background:#fffffff5;white-space:nowrap}
 .pin:hover{color:var(--red);box-shadow:0 5px 18px #1726333b}
 .leader,.anchor,.dot{position:absolute;left:0;top:0;transform-origin:left center}
 .leader{height:1.38px;width:1px;background:#4456659c}

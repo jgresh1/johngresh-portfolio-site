@@ -28,3 +28,25 @@ export function inRuns(mesh, pick) {
 const _pv = new THREE.Matrix4();
 // what a camera takes in, in the frame of something that stands at `world`
 export const viewIn = (frustum, camera, world) => frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world), camera.coordinateSystem, camera.reversedDepth);
+
+// The same question, asked a few thousand times a picture: is this box in view? Only the signs count for the answer, so
+// the six planes stay as long as they come, and all of it is plain numbers.
+export class Eye {
+  constructor() { this.m = new THREE.Matrix4(); this.p = new Float64Array(24); this.back = false; }
+  // what this camera takes in, in the frame of something that stands at `world`
+  at(camera, world) { this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world); this.back = camera.reversedDepth; return this; }
+  // and in the frame of a part of it, whose matrix is the sixteen numbers of `a` from `o` on
+  from(a, o) {
+    const e = this.m.elements, p = this.p;
+    for (let c = 0, k = o; c < 4; c++, k += 4) {
+      const x = a[k], y = a[k + 1], z = a[k + 2], w = a[k + 3], X = e[0] * x + e[4] * y + e[8] * z + e[12] * w, Y = e[1] * x + e[5] * y + e[9] * z + e[13] * w, Z = e[2] * x + e[6] * y + e[10] * z + e[14] * w, W = e[3] * x + e[7] * y + e[11] * z + e[15] * w;
+      p[c] = W - X; p[4 + c] = W + X; p[8 + c] = W + Y; p[12 + c] = W - Y; p[16 + c] = this.back ? Z : W - Z; p[20 + c] = this.back ? W - Z : W + Z;
+    }
+  }
+  // the box: its least corner and its greatest, six numbers of `b` from `o` on
+  sees(b, o) {
+    const p = this.p;
+    for (let i = 0; i < 24; i += 4) { const x = p[i], y = p[i + 1], z = p[i + 2]; if (x * b[x > 0 ? o + 3 : o] + y * b[y > 0 ? o + 4 : o + 1] + z * b[z > 0 ? o + 5 : o + 2] + p[i + 3] < 0) return false; }
+    return true;
+  }
+}

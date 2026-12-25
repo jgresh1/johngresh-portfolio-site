@@ -1,4 +1,4 @@
-// ship.js: the Northrop YB-49 as the game flies it. The aircraft itself is the one of the inspection page (games/yb-49), packed for the game by
+// ship.js: the Northrop YB-49 as the game flies it. The aircraft itself is the one of the inspection page (assets/inspect-yb49), packed for the game by
 // tools/pack_yb49.mjs: source frame X aft, Y starboard, Z up, metres; `toBody` turns it into the game's (x right, y up, z aft, centre of gravity at 0).
 import * as THREE from 'three';
 import { Jet, grab, fetchBin } from '../fly/jet.js';
@@ -6,7 +6,7 @@ import { ShadowProxy } from '../fly/merge.js';
 import { Rig } from './rig.js';
 import { tables, materials, shadowMaterial, placeJoint } from './skin.js';
 
-const VERSION = 2;
+const VERSION = 4;
 export const CG = [7.35, 0, .20], YB_PARK = 2.5;                 // degrees nose up on its wheels
 export const YB_VIEW = { dist: 58, height: 12, min: 30, size: 3.6, span: 52.43, aft: 8.8, down: .24, field: 70 };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), D = 180 / Math.PI, HANG = [.273, .248, .248];      // HANG: how far each leg comes out when nothing stands on it
@@ -48,7 +48,7 @@ export class YB49Jet extends Jet {
 const BASE = './assets/yb49/', frame = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
 async function unpack(lod, progress) {
   const at = BASE + 'yb49-' + lod, [J, buf] = await Promise.all([grab(at + '.json?v=' + VERSION).then((b) => JSON.parse(new TextDecoder().decode(b))), fetchBin(at + '.bin.gz?v=' + VERSION, (g, t) => progress(Math.min(1, g / (t || (lod === 'hi' ? 14e6 : 3e6))) * .8))]);
-  const w = new Worker(new URL('./unpack.worker.js?v=wf33', import.meta.url)); try { return { J, d: await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(Error(data.error)) : ok(data)); w.onerror = (e) => no(Error(e.message || 'worker')); w.postMessage({ buf, J }, [buf]); }) }; } finally { w.terminate(); }
+  const w = new Worker(new URL('./unpack.worker.js?v=wf40', import.meta.url)); try { return { J, d: await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(Error(data.error)) : ok(data)); w.onerror = (e) => no(Error(e.message || 'worker')); w.postMessage({ buf, J }, [buf]); }) }; } finally { w.terminate(); }
 }
 // The buffers go to the graphics card one stretch a frame, by way of a drawing nobody sees: all in the frame that first shows the aircraft would be a stop.
 async function upload(gl, meshes) {

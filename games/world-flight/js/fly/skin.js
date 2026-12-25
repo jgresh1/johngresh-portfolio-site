@@ -21,7 +21,7 @@ import { FINE, calm } from './finish.js';
 // back. The page's sky is drawn about three times as bright beside sunlit paint as a real one, which is right for the
 // picture; let at full strength onto the aircraft it drowned the sun, and everything was one flat pale blue.
 const blank = new THREE.DataTexture(new Uint8Array([110, 110, 110, 255]), 1, 1); blank.needsUpdate = true;
-export const LIGHT = { uStand: { value: 1 }, uUpK: { value: 1.3 }, uGnd: { value: blank }, uGndX: { value: new THREE.Vector4(0, 0, 0, 0) }, uSwept: { value: 0 }, uGndH: { value: 0 }, uAmb: { value: new THREE.Vector4(1, 1, 1, 0) } };
+export const LIGHT = { uStand: { value: 1 }, uUpK: { value: 1.3 }, uGnd: { value: blank }, uGndX: { value: new THREE.Vector4(0, 0, 0, 0) }, uSwept: { value: 0 }, uGndH: { value: 0 }, uAmb: { value: new THREE.Vector4(1, 1, 1, 0) }, uBare: { value: 0 } };
 
 const VERT_PARS = (baked, sweep) => /* glsl */`
   ${baked ? 'attribute vec4 aSh; varying vec4 vSh;' : ''} ${sweep ? 'attribute vec3 aSh2;' : ''} uniform float uStand, uSwept; varying float vUp; varying vec3 vSn;`;
@@ -31,7 +31,7 @@ const VERT = (baked, sweep) => /* glsl */`
 const FRAG_PARS = (baked) => /* glsl */`
   #define AC_LIT
   ${baked ? '#define AC_SHADE\n  varying vec4 vSh;' : ''} varying float vUp; varying vec3 vSn;
-  uniform float uUpK, uStand; uniform vec4 uAmb; uniform sampler2D uGnd; uniform vec4 uGndX;
+  uniform float uUpK, uStand, uBare; uniform vec4 uAmb; uniform sampler2D uGnd; uniform vec4 uGndX;
   float acUp = 1.0, acDn = 1.0, acOpen = 1.0, acOwn = 1.0;      // share of the light from above and from below that gets here; the smaller; and what a groove in the surface itself takes away
   float acDir( float y ){ return mix( acDn, acUp, smoothstep( -0.35, 0.35, y ) ); }
   // a lamp has no shadow of its own here: where the part cannot see that half of the room, it cannot see the lamp
@@ -63,7 +63,7 @@ const AROUND = /* glsl */`
     #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
     vec3 g = vec3( 1.0 );
     if ( uGndX.w > 0.0 && R.y < 0.0 ) { float t = max( vWp.y - uGndH, 1.0 ) / max( - R.y, 0.03 ); g = mix( vec3( 1.0 ), acGround( vWp.xz + R.xz * t, t * ( 0.02 + 1.6 * material.roughness * material.roughness ) ), smoothstep( 0.0, -0.16, R.y ) ); }
-    float soft = smoothstep( 0.08, 0.50, material.roughness ); radiance = mix( radiance, vec3( dot( radiance, vec3( 0.25, 0.65, 0.10 ) ) ), uAmb.w * soft ) * mix( 1.0, uAmb.z, soft );
+    float soft = smoothstep( 0.08, 0.50, material.roughness ) * ( 1.0 - uBare * metalnessFactor ); radiance = mix( radiance, vec3( dot( radiance, vec3( 0.25, 0.65, 0.10 ) ) ), uAmb.w * soft ) * mix( 1.0, uAmb.z, soft );
     radiance = radiance * so * g + back;
     #ifdef USE_CLEARCOAT
     clearcoatRadiance = clearcoatRadiance * so * g + back;
@@ -113,7 +113,9 @@ export function padShade(geo) {
 // The picture of the ground round the aircraft (terrain.js, GroundBake: two sharp ones without coarser versions) is
 // copied small with all its coarser versions, so that a mirror image of a whole county does not shimmer.
 const COPY = { rt: null, sc: null, cam: null, at: new THREE.Vector3(1e9, 0, 0), due: 0 };
-export function outdoors(ATMO) { const s = Math.min(1, ATMO.sunLight * (ATMO.sunCut ?? 1) * 1.15), m = (a) => 1 + (a - 1) * s; LIGHT.uAmb.value.set(m(.55), m(.34), m(.62), .56 * s); }
+// bare: an aircraft of unpainted metal. It has no colour of its own under the sun: all one sees of it is mirrored, so what it mirrors has to be as bright
+// and as blue as the sky beside it in the picture.
+export function outdoors(ATMO, bare = 0) { LIGHT.uBare.value = bare; const s = Math.min(1, ATMO.sunLight * (ATMO.sunCut ?? 1) * 1.15), m = (a) => 1 + (a - 1) * s; LIGHT.uAmb.value.set(m(.55), m(.34), m(.62), .56 * s); }
 export function groundCopy(renderer, U, pos, agl) {
   const now = performance.now(); LIGHT.uGndH.value = pos.y - agl;
   if (!U.tGroundB.value || U.uGroundB.value.w < .5) { LIGHT.uGndX.value.w = 0; return; }

@@ -2,6 +2,7 @@ import {JetPlant} from './plant.js';
 import {studio} from './studio.js';
 import {loadAircraft} from './aircraft.js';
 import {rig,shadows} from './camera.js';
+import {fingers} from './fingers.js';
 import {annotations,pivotPose} from './labels.js';
 import {palette} from './metal.js';
 import {drawer} from './drawer.js';
@@ -286,7 +287,7 @@ function act(k){
       if(el('help').open)el('help').close();else el('help').showModal();return;
     case 'closer':cam.zoom(.83);return;
     case 'further':cam.zoom(1.205);return;
-    case 'spin':v.spin=!v.spin;on('spin',v.spin);redraw();return;
+    case 'spin':v.spin=!v.spin;if(v.spin)cam.settle();on('spin',v.spin);redraw();return;
     case 'dismiss':case 'home':clearFocus();cam.home();tools();redraw(true);return;
     case 'controls':ui.set();return;
     case 'gauges':ui.set('data');return;
@@ -374,12 +375,8 @@ function act(k){
   tools();marks.rebuild();redraw(true);
 }
 function events(){
-  const points=new Map();let gesture=null,pinch=null;
+  const points=new Map(),hand=fingers();let gesture=null,pinch=null;
   function sample(e){const box=cv.getBoundingClientRect();return {x:e.clientX-box.left,y:e.clientY-box.top}}
-  function pair(){
-    const [a,b]=points.values();
-    return {x:(a.x+b.x)*.5,y:(a.y+b.y)*.5,gap:Math.hypot(a.x-b.x,a.y-b.y)};
-  }
   function hover(t){
     const tip=el('tip');cv.classList.toggle('hit',!!t);
     tip.hidden=!t;if(!t)return;
@@ -390,9 +387,10 @@ function events(){
   cv.addEventListener('pointerdown',e=>{
     cv.setPointerCapture(e.pointerId);const xy=sample(e);points.set(e.pointerId,xy);
     const t=marks.pick(xy.x,xy.y);
-    if(points.size>1){p.commandWing('release');relax(gesture);pinch=pair();gesture=null;hover(null);return}
+    if(points.size>1){p.commandWing('release');relax(gesture);pinch=true;hand.start(...points.values());gesture=null;hover(null);return}
     gesture={...xy,ox:xy.x,oy:xy.y,moved:false,hit:t,button:e.button,pan:e.shiftKey||e.button>0,steps:0,initial:t?positionOf(p,t.id):0};
     v.spin=false;v.drag=true;on('spin',false);hover(t);
+    if(!t&&!gesture.pan)cam.settle();
     if(t?.id?.startsWith('toe')){
       const i=+t.id.at(-1);
       gesture.toe=i;gesture.brake=p.toe[i];p.setToe(i,1);redraw(true);
@@ -414,12 +412,12 @@ function events(){
     }
     points.set(e.pointerId,xy);
     if(points.size>1){
-      const next=pair();
-      if(pinch&&next.gap>2){
-        cam.zoom(pinch.gap/next.gap);
-        cam.rotate(next.x-pinch.x,next.y-pinch.y,true);
+      const next=pinch&&hand.move(...points.values());
+      if(next){
+        if(next.k!==1)cam.zoom(next.k,next.x,next.y);
+        cam.rotate(next.dx,next.dy,true);
       }
-      pinch=next;return;
+      return;
     }
     const g=gesture;if(!g)return;
     const dx=xy.x-g.x,dy=xy.y-g.y;g.x=xy.x;g.y=xy.y;
@@ -476,7 +474,7 @@ function events(){
     const xy=sample(e),tag=marks.pick(xy.x,xy.y);
     if(tag&&/^(trim|yawTrim|throttle0|throttle1|pressure|freq|fine|volume)$/.test(tag.id)){
       toggle(tag.id,-Math.sign(e.deltaY),true);hover(tag);
-    }else cam.zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.04:.00144),-.45,.45)));
+    }else cam.zoom(Math.exp(clamp(e.deltaY*(e.ctrlKey?6:1)*(e.deltaMode===1?.04:.00144),-.45,.45)),xy.x,xy.y);
   },{passive:false});
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
@@ -513,7 +511,7 @@ function events(){
     if(e.key==='+'||e.key==='=')cam.zoom(.83);
     if(e.key==='-')cam.zoom(1.205);
     if(e.key.startsWith('Arrow')){
-      e.preventDefault();cam.rotate(e.key==='ArrowLeft'?-26:e.key==='ArrowRight'?26:0,e.key==='ArrowUp'?22:e.key==='ArrowDown'?-22:0,e.shiftKey);
+      e.preventDefault();if(!e.shiftKey)cam.settle();cam.rotate(e.key==='ArrowLeft'?-26:e.key==='ArrowRight'?26:0,e.key==='ArrowUp'?22:e.key==='ArrowDown'?-22:0,e.shiftKey);
     }
   });
   new ResizeObserver(fit).observe(el('room'));
@@ -602,6 +600,7 @@ async function boot(){
     if(total)progress(23+Math.round(n/total*31));
   }),st.light]);air=a;
   floor=shadows(st,ad);cam=rig(st,ad,air,v);
+  if(!cam.settle||!cam.prime)throw new TypeError('older camera file');
   marks=annotations(air,st,p,v,cam,act);ui=drawer(p,v,session,fit);
   const pivot=ad&&v.mode==='cutaway'&&['pivot','fairing'].includes(query.get('focus'));
   if(pivot)v.hideWing=query.get('focus')==='pivot';
@@ -619,12 +618,14 @@ async function boot(){
   if(query.has('test'))window.__lab={air,st,p,v,cam,ui,act,marks,change,redraw,get frames(){return revision}};
   requestAnimationFrame(animate);
   {
-    const warm=()=>{if(!dead&&!document.hidden)st.warm(true)};
+    const warm=()=>{if(!dead&&!document.hidden)Promise.resolve(st.warm(true)).then(()=>{if(!dead)cam.prime()})};
     if(window.requestIdleCallback)requestIdleCallback(warm,{timeout:750});
     else setTimeout(warm,110);
   }
 }
 boot().catch(error=>{
   console.error(error);
-  window.issue(st?'Could not load this aircraft. Check your connection and retry.':'WebGL 2 is required to inspect the aircraft.');
+  // a program file older than the page: see unfit there
+  const tell=st&&error instanceof TypeError&&!/fetch/i.test(error.message)?window.unfit:window.issue;
+  tell(st?'Could not load this aircraft. Check your connection and retry.':'WebGL 2 is required to inspect the aircraft.');
 });

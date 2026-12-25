@@ -1,14 +1,11 @@
 import {clamp} from './shape.js';
 import {el,put} from '../lab/instrumentation.js';
+import {fingers} from '../lab/fingers.js';
 import {valueOf,modes} from './interface.js';
 
 export function events({cv,st,v,p,rig,ui,photo,act,change,marks,redraw,operate,setLevel,flight,session,note}){
-  const contacts=new Map(),tip=el('tip');
+  const contacts=new Map(),hand=fingers(),tip=el('tip');
   const point=e=>{const b=cv.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top}};
-  const pair=()=>{
-    const [a,b]=contacts.values();
-    return {x:(a.x+b.x)*.5,y:(a.y+b.y)*.5,d:Math.max(5,Math.hypot(a.x-b.x,a.y-b.y))};
-  };
   let drag=null,pinch=null;
   function hover(pos,hit){
     cv.classList.toggle('hit',!!hit);tip.hidden=!hit;
@@ -23,7 +20,7 @@ export function events({cv,st,v,p,rig,ui,photo,act,change,marks,redraw,operate,s
     e.preventDefault();cv.focus({preventScroll:true});
     const a=point(e);
     cv.setPointerCapture(e.pointerId);contacts.set(e.pointerId,a);
-    if(contacts.size===2){pinch=pair();drag=null;return}
+    if(contacts.size===2){pinch=true;hand.start(...contacts.values());drag=null;return}
     if(contacts.size>1)return;
     const hit=!v.photo&&v.mode==='cockpit'?marks.pick(a.x,a.y):null;
     drag={...a,origin:a,hit,button:e.button,pan:e.button>0||e.shiftKey,moved:false,base:0};
@@ -31,7 +28,7 @@ export function events({cv,st,v,p,rig,ui,photo,act,change,marks,redraw,operate,s
       if(hit.kind==='throttle')drag.base=p.engines[+hit.k.at(-1)].lever;
       if(hit.kind==='dial')drag.base=p.sw[hit.k];
       hover(a,hit);
-    }else hover(null,null);
+    }else{hover(null,null);if(!drag.pan)rig.settle()}
     act('manual');v.drag=true;
   }
   function motion(e){
@@ -42,9 +39,11 @@ export function events({cv,st,v,p,rig,ui,photo,act,change,marks,redraw,operate,s
     }
     contacts.set(e.pointerId,a);
     if(contacts.size===2&&pinch){
-      const b=pair();
-      if(v.mode!=='cockpit')rig.pan(b.x-pinch.x,b.y-pinch.y);
-      rig.zoom(pinch.d/b.d,b.x,b.y);pinch=b;redraw();return;
+      const b=hand.move(...contacts.values());
+      if(!b)return;
+      if(v.mode!=='cockpit')rig.pan(b.dx,b.dy);
+      if(b.k!==1)rig.zoom(b.k,b.x,b.y);
+      redraw();return;
     }
     if(!drag||contacts.size!==1)return;
     const dx=a.x-drag.x,dy=a.y-drag.y,u=a.x-drag.origin.x,w=a.y-drag.origin.y;
@@ -103,7 +102,7 @@ export function events({cv,st,v,p,rig,ui,photo,act,change,marks,redraw,operate,s
   cv.addEventListener('wheel',e=>{
     e.preventDefault();if(v.exposing||photo.busy)return;
     const {x,y}=point(e);
-    act('manual');rig.zoom(Math.exp(clamp(e.deltaY*(e.deltaMode?.021:.00177),-.46,.46)),x,y);redraw();
+    act('manual');rig.zoom(Math.exp(clamp(e.deltaY*(e.ctrlKey?6:1)*(e.deltaMode?.021:.00177),-.46,.46)),x,y);redraw();
   },{passive:false});
   cv.addEventListener('dblclick',e=>{const {x,y}=point(e);rig.focus(x,y);redraw()});
   document.addEventListener('click',e=>{
@@ -174,7 +173,7 @@ export function events({cv,st,v,p,rig,ui,photo,act,change,marks,redraw,operate,s
     else if(k==='+'||k==='=')act('closer');
     else if(k==='-'||k==='_')act('further');
     else if(k.startsWith('arrow')){
-      act('manual');rig.turn((k==='arrowleft'?1:k==='arrowright'?-1:0)*26,(k==='arrowup'?1:k==='arrowdown'?-1:0)*26);redraw();
+      act('manual');rig.settle();rig.turn((k==='arrowleft'?1:k==='arrowright'?-1:0)*26,(k==='arrowup'?1:k==='arrowdown'?-1:0)*26);redraw();
     }else return;
     e.preventDefault();
   });

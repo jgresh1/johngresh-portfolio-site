@@ -69,10 +69,23 @@ export class Airports {
       const r = new Runway({ a: [q[2], q[3]], b: [q[4], q[5]], width: q[6], names: [q[0], q[1]], elev: [e0, e1], hard: q[7] === 0, lit: !!q[10], airport: a.iata || a.id, defer: true });
       rec.runways.push(r);
     }
+    // (an airport whose height is not in the list takes it from the ground, which may not be known yet: see settle)
+    rec.e = rec.runways.flatMap((r) => [r.e0, r.e1]); rec.guess = a.elev == null && a.rw.some((q) => q[8] == null && !this.known(q[2], q[3], elevAt) || q[9] == null && !this.known(q[4], q[5], elevAt));
     rec.runways=linkGrades(rec.runways);
     for(const r of rec.runways) if(r.hard){r.build();this.group.add(r.mesh);}
     this.active.set(a.id, rec); this.all = [...this.active.values()].flatMap((x) => x.runways); this.rev++;
     return rec;
+  }
+  known(lat, lon, elevAt) { return !!elevAt && (!this.sure || this.sure(lat, lon)); }          // sure(lat, lon): are the heights there real ones, and fine enough? (app.js)
+  // Those laid before the ground under them was known are laid again, once, when it is. Returns their airports: the ground there needs building again.
+  settle(elevAt) {
+    const out = [];
+    for (const [id, rec] of [...this.active]) {
+      const a = rec.a; if (!rec.guess || a.rw.some((q) => q[8] == null && !this.known(q[2], q[3], elevAt) || q[9] == null && !this.known(q[4], q[5], elevAt))) continue;
+      const e = a.rw.flatMap((q) => [q[8] ?? elevAt(q[2], q[3]), q[9] ?? elevAt(q[4], q[5])]); rec.guess = false; if (e.every((v, i) => Math.abs(v - rec.e[i]) < 4)) continue;
+      this.lift(id); this.lay(a, elevAt).keep = rec.keep; out.push(a);
+    }
+    return out;
   }
   lift(id) {
     const rec = this.active.get(id); if (!rec) return;

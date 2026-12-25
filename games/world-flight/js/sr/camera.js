@@ -4,6 +4,7 @@ import {bays} from './fuel.js';
 import {closeView} from './pose.js';
 import {surfacePose} from './surface.js';
 import {el} from '../lab/instrumentation.js';
+import {probe} from '../lab/probe.js';
 
 // Exterior and cutaway poses describe a subject in metres. For a crew
 // station use the physical eyepoint and change the lens instead of pushing
@@ -76,6 +77,10 @@ export function cameraRig(st,v,p,inst){
   const eye=vec(),target=vec(),at=vec(),ray=new T.Raycaster(),dir=vec(),normal=vec(),tmp=vec();
   const params={yaw:0,pitch:0,d:1,fov:26},goal={...params};
   const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  // The view turns about the place the visitor came closer to: the subject of
+  // the view until then, and again once they have backed away. The place that
+  // was pressed has no say in it. The pivot keeps its spot in the picture.
+  const pivot=vec(),hub=vec(),aim=vec(),find=probe(renderer,st.scene,cam);let hubD=1,top=1,struck=false;
   let close=false,special=null,baseW=1,shift=0,fixed=false,hold=false,dirty=true,freeH=.76,off=0;
   const shortest=(a,b)=>Math.atan2(sin(b-a),cos(b-a));
   function margins(){
@@ -114,6 +119,11 @@ export function cameraRig(st,v,p,inst){
     }
     Object.assign(goal,{yaw:Math.atan2(dir.y,dir.x),pitch:Math.atan2(dir.z,Math.hypot(dir.x,dir.y)),d:distance,fov});
     baseW=2*distance*Math.tan(fov*D*.5)*aspect;
+    pivot.copy(target);hub.copy(target);hubD=top=distance;lastZoom=-1;
+    // Backing away from a part ends at the whole aircraft or engine.
+    // On an upright phone the whole of it needs more room.
+    const whole=v.mode==='engine'&&!v.install?[2.736,0,0,Math.max(7,12.2/aspect)]:[16.322,0,.3,Math.max(36,55/aspect)];
+    if(distance<.95*whole[3]){hub.fromArray(whole);hubD=whole[3]}
     hold=false;
     if(instant||reduce){Object.assign(params,goal);at.copy(target)}
     dirty=true;
@@ -122,7 +132,33 @@ export function cameraRig(st,v,p,inst){
     if(!hold)home(true,special);
     else margins();
   }
+  const frame=(yaw,pitch)=>[vec(cos(yaw)*cos(pitch),sin(yaw)*cos(pitch),sin(pitch)),
+    vec(-sin(yaw),cos(yaw),0),vec(-cos(yaw)*sin(pitch),-sin(yaw)*sin(pitch),cos(pitch))];
+  function swing(yaw,pitch){
+    if(target.distanceToSquared(pivot)<1e-10)return;
+    const from=frame(yaw,pitch),to=frame(goal.yaw,goal.pitch);
+    tmp.copy(target).sub(pivot);target.copy(pivot);
+    const part=from.map(a=>tmp.dot(a));
+    to.forEach((a,i)=>target.addScaledVector(a,part[i]));
+  }
+  function settle(){
+    // A turn is about to start. If the pivot has been moved out of the
+    // picture, whatever is in the middle of the picture takes over.
+    if(fixed)return;
+    const p=tmp.copy(pivot).project(cam);
+    if(p.z<1&&Math.abs(p.x)<.85&&Math.abs(p.y)<.85)return;
+    p.copy(at).project(cam);
+    pivot.copy(surface((p.x+1)*.5*box.clientWidth,(1-p.y)*.5*box.clientHeight)||target);
+  }
+  function ahead(){
+    // Nothing under the pointer, or no pointer: towards the pivot, and to
+    // the skin in front of it, so that the view cannot end up inside.
+    settle();
+    const p=tmp.copy(pivot).project(cam);
+    return p.z<1?surface((p.x+1)*.5*box.clientWidth,(1-p.y)*.5*box.clientHeight):null;
+  }
   function turn(dx,dy){
+    const was=[goal.yaw,goal.pitch];
     if(fixed&&!hold)eye.copy(cam.position);
     const k=(fixed?-1:1)*(fixed?goal.fov*D:.94*PI)/Math.max(340,Math.min(box.clientWidth,box.clientHeight));
     goal.yaw-=k*dx;goal.pitch=clamp(goal.pitch+k*dy,-1.566,1.566);
@@ -131,6 +167,7 @@ export function cameraRig(st,v,p,inst){
       goal.yaw=PI+heading;
       goal.pitch=clamp(goal.pitch,-.148,.287);
     }
+    if(!fixed)swing(...was);
     hold=true;dirty=true;
   }
   function pan(dx,dy){
@@ -140,43 +177,62 @@ export function cameraRig(st,v,p,inst){
       .addScaledVector(tmp.setFromMatrixColumn(cam.matrixWorld,1),k*dy);
     hold=true;dirty=true;
   }
+  function look(x,y){ray.setFromCamera({x:x/box.clientWidth*2-1,y:1-y/box.clientHeight*2},cam)}
+  function surface(x,y,throughGlass=false){
+    return find(x,y,box.clientWidth,box.clientHeight,({material:k})=>
+      !(k.isShaderMaterial||k.opacity<.21||throughGlass&&k===inst.m.glazing),inst.root);
+  }
   function cast(x,y,pick=false,throughGlass=false){
-    const mouse={x:x/box.clientWidth*2-1,y:1-y/box.clientHeight*2};
-    ray.setFromCamera(mouse,cam);
-    if(pick){
-      const list=[];
-      inst.root.traverseVisible(m=>{
-        if(!m.isMesh||m.material?.isShaderMaterial||m.material?.opacity<.21||throughGlass&&m.material===inst.m.glazing)return;
-        list.push(m);
-      });
-      const hit=ray.intersectObjects(list,false).find(i=>!renderer.clippingPlanes[0]||renderer.clippingPlanes[0].distanceToPoint(i.point)>.0001);
-      if(hit)return hit.point;
-    }
-    cam.getWorldDirection(normal);
+    const hit=pick&&surface(x,y,throughGlass);
+    if(hit)return hit;
+    look(x,y);cam.getWorldDirection(normal);
     return ray.ray.at(params.d/normal.dot(ray.ray.direction),tmp).clone();
   }
-  let lastZoom=-1,anchor=vec();
+  let lastZoom=-1;
   function zoom(factor,x,y){
     if(fixed)goal.fov=clamp(goal.fov*factor,10,118);
     else{
-      const next=clamp(goal.d*factor,.063,v.mode==='engine'&&!v.install?35:156),scale=next/goal.d;
-      if(x!=null&&scale<1){
-        // A picked vertex fixes the focal plane at the actual skin. Reuse
-        // it through a trackpad burst so repeated events cannot skip a part.
-        if(performance.now()-lastZoom>202||lastZoom<0)anchor.copy(cast(x,y,true));
-        lastZoom=performance.now();
-        target.lerp(anchor,1-scale);
-      }else lastZoom=-1;
+      let next=clamp(goal.d*factor,.063,v.mode==='engine'&&!v.install?35:156);
+      const was=goal.d,scale=next/was;
+      if(scale<1){
+        // One look at the skin serves a whole run of the wheel or a whole
+        // pinch, so that repeated events cannot jump from part to part.
+        const t=performance.now();
+        if(t-lastZoom>220||lastZoom<0){
+          const p=x!=null&&surface(x,y)||ahead();struck=!!p;aim.copy(p||pivot);
+        }
+        lastZoom=t;
+        const [axis]=frame(goal.yaw,goal.pitch);
+        const before=(was+tmp.copy(target).sub(aim).dot(axis))/was;
+        target.lerp(aim,1-scale);
+        if(struck){
+          pivot.lerp(aim,1-scale**3);
+          // Bring the focal distance to the skin as the view closes in. The
+          // camera stays where it is; only the point it is said to look at
+          // slides along the line of sight.
+          const depth=before*was*scale,d=depth/(1-(1-before)*scale);
+          if(depth>.02&&d>.063){target.addScaledVector(axis,next-d);next=d}
+        }
+        top=Math.min(top,next*1.15);
+      }else if(next>top){
+        // Further back than since the last approach: hand over to the whole.
+        const base=Math.max(was,top);
+        if(base<hubD){
+          const k=clamp((next-base)/(hubD-base),0,1);
+          target.lerp(hub,k);pivot.lerp(hub,k);
+        }
+        top=next;if(next>=hubD)pivot.copy(hub);
+      }
       goal.d=next;
     }
     hold=true;dirty=true;
   }
   function focus(x,y){
     if(fixed)return;
-    target.copy(cast(x,y,true));goal.d=clamp(goal.d*.338,.13,29);hold=true;dirty=true;
+    target.copy(cast(x,y,true));pivot.copy(target);goal.d=clamp(goal.d*.338,.13,29);hold=true;dirty=true;
   }
   function update(dt,force=false){
-    if(v.spin&&!fixed){goal.yaw+=dt*.241;dirty=true;hold=true}
+    if(v.spin&&!fixed){const was=goal.yaw;goal.yaw+=dt*.241;swing(was,goal.pitch);dirty=true;hold=true}
     const k=force||reduce?1:1-Math.exp(-dt*(v.drag?35:14));
     let changing=dirty;dirty=false;
     for(const key of Object.keys(params)){
@@ -213,6 +269,7 @@ export function cameraRig(st,v,p,inst){
     const w=2*params.d*Math.tan(params.fov*D*.5)*cam.aspect;
     st.focus(at,clamp(w*.714,.14,43));
   }
-  return {home,update,cast,shadow,refit,turn,zoom,pan,focus,margins,params,goal,target,at,
+  const prime=()=>surface();
+  return {home,update,cast,shadow,refit,turn,settle,prime,zoom,pan,focus,margins,params,goal,target,at,pivot,
     get custom(){return hold||close},get base(){return baseW}};
 }

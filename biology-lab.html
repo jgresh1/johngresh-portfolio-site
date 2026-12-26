@@ -323,9 +323,9 @@
   var BIO_LOAD  = WORKER_BASE + "/bio-load";
   var BIO_SAVE  = WORKER_BASE + "/bio-save";
   var BIO_IMG   = WORKER_BASE + "/bio-image";
-  var ACCESS_CODE = "ROSEBUD";          // sign-on passcode + the server gate
+  var accessCode = "";                  // what the visitor typed; only the server knows if it is right
   var MEM_KEY = "wfbmi_memory_v1";
-  var AUTH_KEY = "wfbmi_auth";
+  var CODE_KEY = "wfbmi_code";          // kept for this tab only
 
   // ===================== MEMORY BANK (localStorage) =====================
   function defaultMem(){ return { currentUser:null, people:{} }; }
@@ -412,18 +412,21 @@
     });
     return out;
   }
+  // Signs on and loads the shared records. Gives "" when it worked, or the reason it did not.
   function loadFromServer(){
-    return fetch(BIO_LOAD, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ code:ACCESS_CODE }) })
-      .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
-      .then(function(data){
+    return fetch(BIO_LOAD, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ code:accessCode }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, status:r.status, data:d }; }); })
+      .then(function(res){
+        var data = res.data;
+        if(!res.ok) return res.status===401 ? "Access denied. Check your personal sign-on." : ((data && data.error) || "The server could not sign you on.");
         if(data && data.success && data.memory && data.memory.people){
           mem = data.memory;
           try { localStorage.setItem(MEM_KEY, JSON.stringify(mem)); } catch(e){}
           renderMemory();
         }
-        return true;
+        return "";
       })
-      .catch(function(){ return false; });
+      .catch(function(){ return "Could not reach the lab server. Try again in a moment."; });
   }
   function scheduleServerSync(){
     if(syncTimer) clearTimeout(syncTimer);
@@ -434,13 +437,13 @@
     var chain = Promise.resolve();
     unsyncedImages().forEach(function(im){
       chain = chain.then(function(){
-        return fetch(BIO_IMG, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ code:ACCESS_CODE, id:im.id, dataUrl:im.dataUrl }) })
+        return fetch(BIO_IMG, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ code:accessCode, id:im.id, dataUrl:im.dataUrl }) })
           .then(function(r){ return r.ok ? r.json() : null; })
           .then(function(res){ if(res && res.success){ im.url = BIO_IMG + "/" + im.id; delete im.dataUrl; try{ localStorage.setItem(MEM_KEY, JSON.stringify(mem)); }catch(e){} } });
       });
     });
     chain.then(function(){
-      return fetch(BIO_SAVE, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ code:ACCESS_CODE, memory:mem }) })
+      return fetch(BIO_SAVE, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ code:accessCode, memory:mem }) })
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(res){ if(res && res.success){ try{ localStorage.setItem(MEM_KEY, JSON.stringify(mem)); }catch(e){} renderMemory(); } });
     }).catch(function(){ /* offline — keep localStorage, retry on next change */ });
@@ -451,19 +454,26 @@
   var app = document.getElementById("app");
   function unlock(){
     signon.style.display="none"; app.style.display="flex";
-    sessionStorage.setItem(AUTH_KEY,"1");
     renderMemory(); autosize();
-    loadFromServer().then(function(){ if(!mem.currentUser){ setTimeout(promptForStudent, 350); } });
+    if(!mem.currentUser){ setTimeout(promptForStudent, 350); }
+  }
+  function signOn(code){
+    var err = document.getElementById("signon-err");
+    var btn = document.querySelector("#signon-form button");
+    if(!code || btn.disabled) return;
+    btn.disabled = true; err.textContent = "Checking…"; accessCode = code;
+    loadFromServer().then(function(problem){
+      btn.disabled = false; err.textContent = problem;
+      if(problem){ accessCode = ""; sessionStorage.removeItem(CODE_KEY); return; }
+      sessionStorage.setItem(CODE_KEY, code); unlock();
+    });
   }
   document.getElementById("signon-form").addEventListener("submit", function(e){
     e.preventDefault();
-    var v = document.getElementById("passcode").value.trim().toUpperCase();
-    var err = document.getElementById("signon-err");
-    if(v === ACCESS_CODE){ err.textContent=""; unlock(); }
-    else { err.textContent = "Access denied. Check your personal sign-on."; }
+    signOn(document.getElementById("passcode").value.trim().toUpperCase());
   });
   document.getElementById("signout-btn").addEventListener("click", function(){
-    sessionStorage.removeItem(AUTH_KEY); location.reload();
+    sessionStorage.removeItem(CODE_KEY); location.reload();
   });
 
   function promptForStudent(){
@@ -590,9 +600,8 @@
 
     fetch(BIO_ENDPOINT, {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ history: chatHistory, memoryContext: buildMemoryContext(), image: sendImage })
+      body: JSON.stringify({ code: accessCode, history: chatHistory, memoryContext: buildMemoryContext(), image: sendImage })
     }).then(function(r){
-      if(!r.ok) throw new Error("HTTP "+r.status);
       return r.json();
     }).then(function(data){
       if(data && data.success){
@@ -604,7 +613,7 @@
     }).catch(function(err){
       bub.innerHTML = mdLite(
         "⚠️ **Backend not reachable** ("+esc(err.message)+").\n\n"+
-        "The `/bio-chat` worker endpoint may not be deployed yet. **Everything else works offline** — your sign-on, the saved results, image storage, and recall. Deploy the worker (`wrangler deploy`) to enable AI replies."
+        "Your results and photos are still saved on this device. Try again in a moment."
       );
       scrollDown();
     }).then(function(){
@@ -744,7 +753,7 @@
 
   renderMemory();
   // auto-unlock if already signed in this tab — runs LAST, after all elements + handlers are initialized
-  if(sessionStorage.getItem(AUTH_KEY)==="1"){ unlock(); }
+  signOn(sessionStorage.getItem(CODE_KEY));
 })();
 </script>
 </body>

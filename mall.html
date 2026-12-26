@@ -2169,7 +2169,11 @@ const loader = document.getElementById('site-loader'); if (loader) setTimeout(()
 }
 }
 window.addEventListener('load', () => { setTimeout(() => { const l = document.getElementById('site-loader'); if (l && !l.classList.contains('hidden')) { l.classList.add('hidden'); setTimeout(() => l.remove(), 700); } }, 6000); });
-const ACCESS_CODE = "ROSEBUD"; let isPremiumAccessGranted = !1; function updatePremiumUIState() { const checkbox = document.getElementById('premium-model-checkbox');
+let isPremiumAccessGranted = !1, premiumPasscode = "";
+// The server holds the passcode and checks it. Returns "" when it is right, or the reason it was refused.
+async function checkPremiumPasscode(code) { try { const r = await fetch(new URL('/premium-check', WORKER_URL), { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ code }) });
+if (r.ok) return ''; const d = await r.json().catch(() => ({})); return r.status === 401 ? 'Access Denied. Incorrect code.' : (d.error || 'The server could not check that.'); } catch (e) { return 'Could not reach the server. Try again in a moment.'; } }
+function updatePremiumUIState() { const checkbox = document.getElementById('premium-model-checkbox');
 const askJohnContainer = document.getElementById('askJohnContainer'); const thinkModeLabel = document.getElementById('think-mode-label'); const title = document.getElementById('ask-john-title');
 const subtitle = document.getElementById('ask-john-subtitle'); if (!checkbox || !askJohnContainer || !thinkModeLabel || !title || !subtitle) return; if (checkbox.checked && isPremiumAccessGranted) {
 askJohnContainer.classList.add('premium-active'); thinkModeLabel.textContent = "UltraThink"; // Premium mode uses UltraThink
@@ -2194,8 +2198,9 @@ if (!checkbox.checked) { showPasswordModal(); } else { checkbox.checked = false;
 }); cancelBtn.addEventListener('click', hidePasswordModal); submitBtn.addEventListener('click', verifyPassword); passwordInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') verifyPassword(); }); function showPasswordModal() {
 modal.style.display = 'flex'; passwordInput.value = ''; errorMsg.style.display = 'none'; passwordInput.focus(); }
 function hidePasswordModal() { modal.style.display = 'none'; if (document.getElementById('askJohnOverlay').style.display === 'flex') document.getElementById('chat-input').focus(); }
-function verifyPassword() { const enteredPassword = passwordInput.value.trim().toUpperCase(); if (enteredPassword === ACCESS_CODE) { isPremiumAccessGranted = !0; checkbox.checked = !0; updatePremiumUIState(); hidePasswordModal(); } else {
-errorMsg.style.display = 'block'; passwordInput.value = ''; passwordInput.focus(); document.querySelector('.modal-content').animate([
+async function verifyPassword() { const enteredPassword = passwordInput.value.trim().toUpperCase(); if (!enteredPassword || submitBtn.disabled) return; submitBtn.disabled = !0;
+const problem = await checkPremiumPasscode(enteredPassword); submitBtn.disabled = !1; if (!problem) { premiumPasscode = enteredPassword; isPremiumAccessGranted = !0; checkbox.checked = !0; updatePremiumUIState(); hidePasswordModal(); } else {
+errorMsg.textContent = problem; errorMsg.style.display = 'block'; passwordInput.value = ''; passwordInput.focus(); document.querySelector('.modal-content').animate([
 {transform: 'translateX(0)'}, {transform: 'translateX(-10px)'}, {transform: 'translateX(10px)'}, {transform: 'translateX(0)'}
 ], {duration: 300, iterations: 1}); }}
 updatePremiumUIState(); }
@@ -2231,15 +2236,15 @@ const thinkCheckbox = document.getElementById('think-mode-checkbox'); const useP
 const persona = usePremiumModel ? "coding_assistant" : "general_assistant"; if (message === '') return; const existingGreeting = document.getElementById('chat-messages').querySelector('.initial-greeting'); if (existingGreeting) {
 existingGreeting.remove(); }
 addMessageToChat(message, 'user'); chatHistory.push({role: "user", content: message}); chatInput.value = ''; if (thinkCheckbox) thinkCheckbox.checked = false; toggleInput(!1, isUltraThink); if (!isUltraThink) showTypingIndicator(); const apiCall = fetch(WORKER_URL, {
-method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ history: chatHistory, usePremiumModel: usePremiumModel, ultraThink: isUltraThink, persona: persona
+method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ history: chatHistory, usePremiumModel: usePremiumModel, ultraThink: isUltraThink, persona: persona, code: usePremiumModel ? premiumPasscode : undefined
 }), }); const simulation = isUltraThink ? runUltraThinkSimulation() : Promise.resolve(); try { const [response] = await Promise.all([apiCall, simulation]); hideTypingIndicator(); if (!response.ok) { let errorDetails = "No details provided by server."; try {
 const errorData = await response.json(); if (errorData.error) errorDetails = errorData.error; } catch (e) { errorDetails = response.statusText; }
-throw new Error(`Server Error (Status ${response.status}): ${errorDetails}`); }
+const fromServer = new Error(errorDetails); fromServer.plain = !0; throw fromServer; }
 const data = await response.json(); if (data.success && data.response) { const isPremium = document.getElementById('askJohnContainer').classList.contains('premium-active'); const thinkName = isPremium ? "UltraThink" : "SuperThink";
 const label = data.isUltraThink ? `${thinkName} Synthesis (4-Phase Iteration)` : null; addMessageToChat(data.response, 'bot', label); chatHistory.push({role: "assistant", content: data.response});
 if (chatHistory.length > 100) chatHistory = chatHistory.slice(-100); } else { if (data.isUltraThink && data.responses) { data.responses.forEach((res, index) => { addMessageToChat(res, 'bot', `Legacy Instance ${index+1}`);
 chatHistory.push({role: "assistant", content: res}); }); } else throw new Error(data.error || "An unknown error occurred in the response data."); }
-} catch (error) { hideTypingIndicator(); let errorMessage = `Error: ${error.message}`; if (error instanceof TypeError) errorMessage = "Network Error or CORS issue. Ensure the backend (" + WORKER_URL + ") is running and accessible.";
+} catch (error) { hideTypingIndicator(); let errorMessage = error.plain ? error.message : `Error: ${error.message}`; if (error instanceof TypeError) errorMessage = "Network Error or CORS issue. Ensure the backend (" + WORKER_URL + ") is running and accessible.";
 addMessageToChat(errorMessage, 'bot'); if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'user') chatHistory.pop(); } finally { hideTypingIndicator(); toggleInput(!0); // This will hide the thinking box
 }
 }
